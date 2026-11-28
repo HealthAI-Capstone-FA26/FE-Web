@@ -10,7 +10,7 @@ import { VideoSection } from '../components/home/VideoSection';
 
 const Home = () => {
   return (
-    <div className="min-h-screen bg-slate-50 font-sans selection:bg-blue-100 selection:text-blue-900 flex flex-col">
+    <div className="min-h-screen bg-slate-50 font-sans selection:bg-blue-100 selection:text-blue-900 flex flex-col overflow-x-hidden">
       <Header />
       
       <main className="flex-grow">
