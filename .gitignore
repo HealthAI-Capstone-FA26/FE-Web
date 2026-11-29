@@ -29,3 +29,7 @@ dist-ssr
 
 # Pending task / Dev notes
 PENDING_API_TASKS.md
+
+# Playwright Usability Test artifacts
+test-results/
+playwright-report/
