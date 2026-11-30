@@ -127,12 +127,7 @@ export interface NursePatientRow {
   assignedNurseUserId?: string;
 }
 
-export type VerificationMethod =
-  | 'national_id_card'
-  | 'health_insurance_card'
-  | 'patient_card'
-  | 'phone_otp'
-  | 'manual';
+export type VerificationMethod = 'national_id_card' | 'birth_certificate';
 
 export type VerificationStatus = 'verified' | 'failed' | 'pending';
 
