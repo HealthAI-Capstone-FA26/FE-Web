@@ -197,7 +197,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         }
       }
       setIsPediatricPatient(isChild);
-      setVerificationMethod(isChild ? 'health_insurance_card' : 'national_id_card');
+      setVerificationMethod(isChild ? 'birth_certificate' : 'national_id_card');
       setVerificationStatus('verified');
       setMismatchNotes('');
       setVerifyIdentityNumber(ticket.appointment?.patient?.identityNumber || '');
@@ -286,7 +286,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       }
     }
     setIsPediatricPatient(isChild);
-    setVerificationMethod(isChild ? 'health_insurance_card' : 'national_id_card');
+    setVerificationMethod(isChild ? 'birth_certificate' : 'national_id_card');
     setVerifyIdentityNumber(appt.patient?.identityNumber || '');
     setVerifyInsuranceNumber(appt.patient?.insuranceNumber || '');
 
@@ -1085,11 +1085,8 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                   onChange={(e) => setVerificationMethod(e.target.value as VerificationMethod)}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-medium text-slate-800 text-xs focus:outline-none focus:border-teal-500"
                 >
-                  <option value="national_id_card">CCCD gắn chip / Thẻ căn cước</option>
-                  <option value="health_insurance_card">Thẻ BHYT (hoặc Thẻ BHYT Trẻ em)</option>
-                  <option value="manual">Giấy khai sinh / Đối chiếu theo phụ huynh</option>
-                  <option value="patient_card">Thẻ khám bệnh viện</option>
-                  <option value="phone_otp">Xác thực qua OTP SMS</option>
+                  <option value="national_id_card">Căn cước công dân</option>
+                  <option value="birth_certificate">Giấy khai sinh</option>
                 </select>
               </div>
 

@@ -108,19 +108,10 @@ export const IdentityVerificationHistoryModal: React.FC<IdentityVerificationHist
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      // Cách 1: Ánh xạ 'health_insurance_card' (21 ký tự) sang 'manual' (6 ký tự)
-      // kèm tag '[BHYT/VssID]' trong ghi chú để không vượt quá VARCHAR(20) của DB
-      const isBhyt = method === 'health_insurance_card';
-      const apiMethod = isBhyt ? 'manual' : method;
-      const prefix = isBhyt ? '[BHYT/VssID]' : '';
-      const finalNotes = prefix
-        ? (mismatchNotes.trim() ? `${prefix} ${mismatchNotes.trim()}` : prefix)
-        : (mismatchNotes.trim() || undefined);
-
       await encounterService.recordIdentityVerification(encounterId, {
-        verificationMethod: apiMethod,
+        verificationMethod: method,
         verificationStatus: status,
-        mismatchNotes: finalNotes,
+        mismatchNotes: mismatchNotes.trim() || undefined,
         identityNumber: identityNumber.trim(),
         insuranceNumber: insuranceNumber.trim() || undefined,
       });
@@ -182,7 +173,14 @@ export const IdentityVerificationHistoryModal: React.FC<IdentityVerificationHist
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
             <CreditCard className="w-3.5 h-3.5 text-blue-600" />
-            <span>CCCD gắn chip / CMND</span>
+            <span>Căn cước công dân</span>
+          </span>
+        );
+      case 'birth_certificate':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
+            <Baby className="w-3.5 h-3.5 text-teal-600" />
+            <span>Giấy khai sinh</span>
           </span>
         );
       case 'patient_card':
@@ -348,11 +346,8 @@ export const IdentityVerificationHistoryModal: React.FC<IdentityVerificationHist
                   onChange={(e) => setMethod(e.target.value as VerificationMethod)}
                   className="w-full p-2 bg-white border border-slate-200 rounded-xl font-medium text-slate-800 focus:outline-none focus:border-teal-500"
                 >
-                  <option value="national_id_card">CCCD gắn chip / CMND</option>
-                  <option value="health_insurance_card">Thẻ BHYT / Ứng dụng VssID</option>
-                  <option value="patient_card">Thẻ khám bệnh viện</option>
-                  <option value="manual">Giấy khai sinh / Đối chiếu thủ công</option>
-                  <option value="phone_otp">OTP số điện thoại</option>
+                  <option value="national_id_card">Căn cước công dân</option>
+                  <option value="birth_certificate">Giấy khai sinh</option>
                 </select>
               </div>
 
