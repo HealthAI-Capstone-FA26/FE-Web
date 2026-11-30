@@ -91,15 +91,19 @@ const getVietnameseVoice = (selectedVoiceURI?: string): SpeechSynthesisVoice | n
     if (found) return found;
   }
 
-  // Ưu tiên 1: Giọng Tiếng Việt chuẩn (vi-VN) như Google Tiếng Việt hoặc Microsoft HoaiMy / An
-  const viVoice = voices.find(
-    (v) =>
-      v.lang.toLowerCase().includes('vi') ||
-      v.name.toLowerCase().includes('tiếng việt') ||
-      v.name.toLowerCase().includes('vietnamese') ||
-      v.name.toLowerCase().includes('hoaimy') ||
-      v.name.toLowerCase().includes('an')
-  );
+  // Ưu tiên 1: Giọng Tiếng Việt chuẩn (vi-VN) như Google Tiếng Việt hoặc Microsoft HoaiMy / NamMinh / Microsoft An
+  const viVoice = voices.find((v) => {
+    const lang = v.lang.toLowerCase();
+    const name = v.name.toLowerCase();
+    return (
+      lang.startsWith('vi') ||
+      name.includes('tiếng việt') ||
+      name.includes('vietnamese') ||
+      name.includes('hoaimy') ||
+      name.includes('namminh') ||
+      /\bmicrosoft an\b/.test(name)
+    );
+  });
 
   return viVoice || null;
 };
@@ -198,7 +202,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         setAvailableVoices(vList);
         const defaultVi = vList.find(
           (v) =>
-            v.lang.toLowerCase().includes('vi') ||
+            v.lang.toLowerCase().startsWith('vi') ||
             v.name.toLowerCase().includes('tiếng việt') ||
             v.name.toLowerCase().includes('vietnamese')
         );
@@ -804,7 +808,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               >
                 <option value="google_tts_vi">Tiếng Việt Chuẩn (AI Voice)</option>
                 {availableVoices.map((v) => {
-                  const isVi = v.lang.toLowerCase().includes('vi') || v.name.toLowerCase().includes('vietnamese') || v.name.toLowerCase().includes('tiếng việt');
+                  const isVi = v.lang.toLowerCase().startsWith('vi') || v.name.toLowerCase().includes('vietnamese') || v.name.toLowerCase().includes('tiếng việt');
                   return (
                     <option key={v.voiceURI} value={v.voiceURI}>
                       {isVi ? '⭐ ' : ''}{v.name.replace(/Microsoft |Google /g, '')} ({v.lang})

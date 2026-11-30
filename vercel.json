@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/tts-proxy/:path*",
+      "destination": "https://translate.google.com/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
