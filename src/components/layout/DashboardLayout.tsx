@@ -213,13 +213,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                     </>
                   ) : (
                     <>
-                      <span className="sm:hidden">Hệ Thống Y Tế</span>
-                      <span className="hidden sm:inline">HỆ THỐNG QUẢN LÝ NỘI BỘ (EMR & AI)</span>
+                      <span className="sm:hidden">Khám Ngoại Tim Mạch</span>
+                      <span className="hidden sm:inline">NỀN TẢNG KHÁM NGOẠI TIM MẠCH</span>
                     </>
                   )}
                 </span>
                 <span className="text-[10px] text-slate-500 font-semibold whitespace-nowrap hidden sm:block">
-                  Phòng khám Tim mạch 4AM • Chuẩn HL7 FHIR R4
+                  Phòng khám tim mạch 4Am
                 </span>
               </div>
             </Link>
