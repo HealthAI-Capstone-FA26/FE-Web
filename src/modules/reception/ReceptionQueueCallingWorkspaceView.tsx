@@ -144,17 +144,15 @@ const speakQueueAnnouncement = (
         window.speechSynthesis.cancel();
       }
       const encodedText = encodeURIComponent(textToSpeak);
-      // Ưu tiên 1: Sử dụng proxy /tts-proxy của Vite dev server (bảo đảm 100% không bị chặn Referer/CORS)
+      // Ưu tiên 1: Sử dụng proxy /tts-proxy (Vite dev proxy hoặc Vercel rewrite -> /api/tts)
       const proxyUrl = `/tts-proxy/translate_tts?ie=UTF-8&q=${encodedText}&tl=vi&client=tw-ob`;
-      const directUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodedText}&tl=vi&client=tw-ob`;
+      // Fallback 1: Gọi trực tiếp Vercel Serverless Function /api/tts (có gắn Referer & User-Agent phía server)
+      const vercelApiUrl = `/api/tts?q=${encodedText}&tl=vi`;
 
       const audio = new Audio(proxyUrl);
       audio.play().catch(() => {
-        // Fallback 1: Thử phát trực tiếp qua audio element với referrerPolicy no-referrer
-        const directAudio = document.createElement('audio');
-        directAudio.setAttribute('referrerpolicy', 'no-referrer');
-        directAudio.src = directUrl;
-        directAudio.play().catch((err) => {
+        const apiAudio = new Audio(vercelApiUrl);
+        apiAudio.play().catch((err) => {
           console.warn('Lỗi phát âm thanh Google TTS:', err);
           // Fallback 2: Chỉ dùng Web Speech API nếu tìm thấy giọng Tiếng Việt (tránh giọng David/English đọc tiếng Việt)
           if ('speechSynthesis' in window) {
