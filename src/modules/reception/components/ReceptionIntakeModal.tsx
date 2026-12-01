@@ -306,9 +306,9 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
   const applyPatientFields = (p: {
     patientId?: string;
-    dateOfBirth?: string;
-    identityNumber?: string;
-    insuranceNumber?: string;
+    dateOfBirth?: string | null;
+    identityNumber?: string | null;
+    insuranceNumber?: string | null;
   }) => {
     const dob = p.dateOfBirth;
     let isChild = false;
