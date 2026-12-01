@@ -18,6 +18,7 @@ import {
   Loader2,
   Check,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   appointmentService,
@@ -58,6 +59,8 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [selectedAppointmentForSync, setSelectedAppointmentForSync] =
     useState<AppointmentItem | null>(null);
   const [selectedAppointmentForConfirmMain, setSelectedAppointmentForConfirmMain] =
+    useState<AppointmentItem | null>(null);
+  const [selectedAppointmentForConfirm, setSelectedAppointmentForConfirm] =
     useState<AppointmentItem | null>(null);
   const [isProcessingActionId, setIsProcessingActionId] = useState<string | null>(null);
 
@@ -833,20 +836,10 @@ export const ReceptionAppointmentsView: React.FC = () => {
                           </button>
 
                           {/* Cột 2: Nút hành động chính (Cố định 130px) */}
-                          {!app.patientId && app.suggestedPatientId ? (
+                          {isPending ? (
                             <button
                               type="button"
-                              onClick={() => setSelectedAppointmentForSync(app)}
-                              className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer"
-                              title="Đối chiếu Họ tên & SĐT để đồng bộ lịch hẹn vào hồ sơ có sẵn"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>Đồng bộ HS</span>
-                            </button>
-                          ) : isPending && app.patientId ? (
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmAppointment(app)}
+                              onClick={() => setSelectedAppointmentForConfirm(app)}
                               disabled={isProcessing}
                               className="w-[130px] h-8 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
                               title="Xác nhận lịch hẹn khám"
@@ -858,7 +851,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               )}
                               <span>Xác nhận</span>
                             </button>
-                          ) : isConfirmed && app.patientId && !app.queueTicket ? (
+                          ) : isConfirmed && !app.queueTicket ? (
                             (() => {
                               const todayStr = getLocalDateString();
                               const appDateStr = (app.appointmentDate || '').slice(0, 10);
@@ -893,6 +886,16 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                               <span>Đã check-in</span>
                             </div>
+                          ) : !app.patientId && app.suggestedPatientId ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppointmentForSync(app)}
+                              className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer"
+                              title="Đối chiếu Họ tên & SĐT để đồng bộ lịch hẹn vào hồ sơ có sẵn"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Đồng bộ HS</span>
+                            </button>
                           ) : app.queueTicket ? (
                             <div
                               className="w-[130px] h-8 text-xs font-bold text-teal-800 bg-teal-50 rounded-xl border border-teal-200 flex items-center justify-center gap-1"
@@ -945,14 +948,117 @@ export const ReceptionAppointmentsView: React.FC = () => {
         )}
       </div>
 
+      {/* Confirm Appointment Modal */}
+      {selectedAppointmentForConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="p-4 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-5 h-5 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold">Xác Nhận Lịch Hẹn Khám</h3>
+                  <p className="text-[11px] text-blue-100">
+                    Mã lịch hẹn: {selectedAppointmentForConfirm.appointmentCode}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedAppointmentForConfirm(null)}
+                disabled={isProcessingActionId === selectedAppointmentForConfirm.appointmentId}
+                className="p-1 text-white/80 hover:text-white rounded-lg bg-transparent border-none cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-xs">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <div className="grid grid-cols-2 gap-2 text-slate-700">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Bệnh nhân:</span>
+                    <span className="font-bold text-slate-900">
+                      {selectedAppointmentForConfirm.patient?.fullName ||
+                        selectedAppointmentForConfirm.suggestedPatient?.fullName ||
+                        'Khách vãng lai (chưa đồng bộ)'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Bác sĩ phụ trách:</span>
+                    <span className="font-semibold text-slate-900">
+                      {selectedAppointmentForConfirm.doctor?.user?.fullName ||
+                        selectedAppointmentForConfirm.doctor?.fullName ||
+                        'Chưa phân công'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Ngày hẹn:</span>
+                    <span className="font-semibold text-slate-900">
+                      {formatDateDisplay(selectedAppointmentForConfirm.appointmentDate)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Khung giờ:</span>
+                    <span className="font-semibold text-slate-900">
+                      {selectedAppointmentForConfirm.slot?.slotStartTime
+                        ? `${selectedAppointmentForConfirm.slot.slotStartTime.slice(0, 5)} - ${(selectedAppointmentForConfirm.slot.slotEndTime || '').slice(0, 5)}`
+                        : (selectedAppointmentForConfirm.appointmentTime || '---').slice(0, 5)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-600">
+                Xác nhận chuyển lịch hẹn{' '}
+                <strong className="text-slate-900">{selectedAppointmentForConfirm.appointmentCode}</strong>{' '}
+                sang trạng thái <strong>Đã xác nhận</strong>?
+              </p>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setSelectedAppointmentForConfirm(null)}
+                  disabled={isProcessingActionId === selectedAppointmentForConfirm.appointmentId}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 border-none bg-transparent cursor-pointer disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = selectedAppointmentForConfirm;
+                    await handleConfirmAppointment(target);
+                    setSelectedAppointmentForConfirm(null);
+                  }}
+                  disabled={isProcessingActionId === selectedAppointmentForConfirm.appointmentId}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
+                >
+                  {isProcessingActionId === selectedAppointmentForConfirm.appointmentId ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang xác nhận...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Xác Nhận Lịch Hẹn</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Detail Modal */}
       <ReceptionAppointmentDetailModal
         isOpen={!!selectedAppointmentForDetail}
         appointment={selectedAppointmentForDetail}
         onClose={() => setSelectedAppointmentForDetail(null)}
         onConfirm={(app) => {
-          handleConfirmAppointment(app);
           setSelectedAppointmentForDetail(null);
+          setSelectedAppointmentForConfirm(app);
         }}
         onCheckIn={(app) => {
           handleCheckInAppointment(app);
