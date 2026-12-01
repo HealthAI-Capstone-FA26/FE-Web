@@ -57,6 +57,19 @@ export interface SyncPatientPayload {
   appointmentId: string;
   fullName: string;
   phoneNumber: string;
+  identityNumber: string;
+}
+
+export interface CreatePatientForAppointmentPayload {
+  fullName: string;
+  phoneNumber: string;
+  dateOfBirth: string;
+  gender: 'male' | 'female' | 'other';
+  identityNumber: string;
+  insuranceNumber?: string;
+  email?: string;
+  address?: string;
+  ethnicity?: string;
 }
 
 export interface ConfirmMainPatientPayload {
@@ -368,6 +381,22 @@ export const appointmentService = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    this.invalidateCache();
+    return res;
+  },
+
+  // Tạo hồ sơ bệnh nhân mới và gắn trực tiếp vào lịch hẹn (khi đối chiếu không trùng CCCD)
+  async createPatientForAppointment(
+    appointmentId: string,
+    payload: CreatePatientForAppointmentPayload,
+  ): Promise<{ appointment: AppointmentItem; patient: PatientDetail }> {
+    const res = await apiFetch<{ appointment: AppointmentItem; patient: PatientDetail }>(
+      `/appointments/${appointmentId}/create-patient`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
     this.invalidateCache();
     return res;
   },

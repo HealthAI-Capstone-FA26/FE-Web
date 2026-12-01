@@ -24,6 +24,12 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
 
   const [fullName, setFullName] = useState<string>('');
   const [phoneNumber, setPhoneNumber] = useState<string>('');
+  const [identityNumber, setIdentityNumber] = useState<string>('');
+
+  const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
+  const [newDateOfBirth, setNewDateOfBirth] = useState<string>('');
+  const [newGender, setNewGender] = useState<'male' | 'female' | 'other'>('male');
+  const [newInsuranceNumber, setNewInsuranceNumber] = useState<string>('');
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -34,6 +40,11 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
       setSuggestedPatient(null);
       setFullName('');
       setPhoneNumber('');
+      setIdentityNumber('');
+      setIsCreatingNew(false);
+      setNewDateOfBirth('');
+      setNewGender('male');
+      setNewInsuranceNumber('');
       setErrorMessage(null);
       return;
     }
@@ -43,12 +54,14 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
       try {
         setIsLoadingSuggested(true);
         setErrorMessage(null);
+        setIsCreatingNew(false);
         const data = await appointmentService.getPatientById(appointment.suggestedPatientId!);
         if (isMounted) {
           setSuggestedPatient(data);
-          // Điền trước thông tin hồ sơ gợi ý để lễ tân tiện kiểm tra/đối chiếu
+          // Điền trước Họ tên & SĐT để tiện kiểm tra; CCCD để trống để lễ tân nhập từ thẻ gốc
           setFullName(data.fullName || '');
           setPhoneNumber(data.phoneNumber || '');
+          setIdentityNumber('');
         }
       } catch (err: any) {
         console.error('Lỗi khi tải thông tin hồ sơ gợi ý:', err);
@@ -81,6 +94,36 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
       setErrorMessage('Vui lòng nhập Số điện thoại');
       return;
     }
+    if (!identityNumber.trim()) {
+      setErrorMessage('Vui lòng nhập Số CCCD/CMND để đối chiếu');
+      return;
+    }
+
+    if (isCreatingNew) {
+      if (!newDateOfBirth) {
+        setErrorMessage('Vui lòng nhập Ngày sinh để tạo hồ sơ mới');
+        return;
+      }
+      try {
+        setIsSubmitting(true);
+        setErrorMessage(null);
+        await appointmentService.createPatientForAppointment(appointment.appointmentId, {
+          fullName: fullName.trim(),
+          phoneNumber: phoneNumber.trim(),
+          dateOfBirth: newDateOfBirth,
+          gender: newGender,
+          identityNumber: identityNumber.trim(),
+          insuranceNumber: newInsuranceNumber.trim() || undefined,
+        });
+        onSuccess();
+        onClose();
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Không thể tạo hồ sơ bệnh nhân mới cho lịch hẹn này.');
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -90,6 +133,7 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
         appointmentId: appointment.appointmentId,
         fullName: fullName.trim(),
         phoneNumber: phoneNumber.trim(),
+        identityNumber: identityNumber.trim(),
       });
 
       onSuccess();
@@ -98,7 +142,7 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
       console.error('Lỗi khi đồng bộ hồ sơ bệnh nhân:', err);
       setErrorMessage(
         err.message ||
-          'Thông tin Họ tên hoặc SĐT không khớp với hồ sơ bệnh nhân được gợi ý. Vui lòng kiểm tra lại.'
+          'Thông tin Họ tên, SĐT hoặc CCCD không khớp với hồ sơ bệnh nhân được gợi ý. Vui lòng kiểm tra lại hoặc tạo hồ sơ mới.'
       );
     } finally {
       setIsSubmitting(false);
@@ -225,16 +269,107 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
               />
             </div>
 
+            <div>
+              <label className="block text-slate-600 font-semibold mb-1 flex items-center gap-1">
+                <CreditCard className="w-3.5 h-3.5 text-slate-400" />
+                Số CCCD / CMND <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={identityNumber}
+                onChange={(e) => setIdentityNumber(e.target.value)}
+                placeholder="Ví dụ: 079090001234"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-200 text-xs font-mono font-semibold"
+                disabled={isSubmitting}
+                required
+              />
+            </div>
+
+            {isCreatingNew && (
+              <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl space-y-2.5">
+                <div className="text-[11px] font-bold text-teal-900">
+                  Thông tin bổ sung để tạo hồ sơ bệnh nhân mới:
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-1 text-[11px]">
+                      Ngày sinh <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      value={newDateOfBirth}
+                      onChange={(e) => setNewDateOfBirth(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-teal-500"
+                      disabled={isSubmitting}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-1 text-[11px]">
+                      Giới tính <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      value={newGender}
+                      onChange={(e) => setNewGender(e.target.value as 'male' | 'female' | 'other')}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:border-teal-500"
+                      disabled={isSubmitting}
+                    >
+                      <option value="male">Nam</option>
+                      <option value="female">Nữ</option>
+                      <option value="other">Khác</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1 text-[11px]">
+                    Mã thẻ BHYT (nếu có)
+                  </label>
+                  <input
+                    type="text"
+                    value={newInsuranceNumber}
+                    onChange={(e) => setNewInsuranceNumber(e.target.value)}
+                    placeholder="Ví dụ: HS4010123456789"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:border-teal-500"
+                    disabled={isSubmitting}
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Báo lỗi */}
             {errorMessage && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 flex items-start gap-2 animate-in fade-in">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{errorMessage}</span>
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 space-y-2 animate-in fade-in">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{errorMessage}</span>
+                </div>
+                {!isCreatingNew && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreatingNew(true);
+                      setErrorMessage(null);
+                    }}
+                    className="text-xs font-bold text-teal-700 hover:text-teal-900 underline bg-transparent border-none p-0 cursor-pointer"
+                  >
+                    → Không trùng hồ sơ cũ? Tạo hồ sơ bệnh nhân mới & gắn vào lịch hẹn
+                  </button>
+                )}
               </div>
             )}
 
             {/* Nút hành động */}
             <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
+              {isCreatingNew && (
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingNew(false)}
+                  disabled={isSubmitting}
+                  className="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-bold transition-all border-none bg-transparent cursor-pointer disabled:opacity-50 mr-auto"
+                >
+                  Quay lại đối chiếu
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -246,17 +381,19 @@ export const SyncPatientModal: React.FC<SyncPatientModalProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting || isLoadingSuggested}
-                className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold transition-all shadow-md hover:shadow-lg flex items-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
+                className={`px-5 py-2.5 rounded-xl text-white font-bold transition-all shadow-md hover:shadow-lg flex items-center gap-1.5 border-none cursor-pointer disabled:opacity-50 ${
+                  isCreatingNew ? 'bg-teal-600 hover:bg-teal-700' : 'bg-amber-600 hover:bg-amber-700'
+                }`}
               >
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang đối chiếu...</span>
+                    <span>{isCreatingNew ? 'Đang tạo hồ sơ...' : 'Đang đối chiếu...'}</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Xác Nhận Trùng Khớp & Đồng Bộ</span>
+                    <span>{isCreatingNew ? 'Tạo Hồ Sơ Mới & Gắn Lịch Hẹn' : 'Xác Nhận Trùng Khớp & Đồng Bộ'}</span>
                   </>
                 )}
               </button>

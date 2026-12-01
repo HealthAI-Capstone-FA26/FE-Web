@@ -31,7 +31,7 @@ import {
 } from '../../../services/encounter/encounter.service';
 import { consentService, type ConsentPolicyItem, type ConsentItem } from '../../../services/consent/consent.service';
 import { patientService, type PatientResponse } from '../../../services/patient/patient.service';
-import { appointmentService, type AppointmentItem } from '../../../services/appointment/appointment.service';
+import { appointmentService, type AppointmentItem, type PatientDetail } from '../../../services/appointment/appointment.service';
 import { getLocalDateString, formatSlotTimeRange } from '../../../utils/booking.utils';
 
 const QUICK_SYMPTOM_TAGS = [
@@ -134,6 +134,18 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const [isPediatricPatient, setIsPediatricPatient] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
+  // State đồng bộ hồ sơ bệnh nhân cũ (khi lịch hẹn có suggestedPatientId, patientId = null)
+  const [syncedPatient, setSyncedPatient] = useState<PatientResponse | null>(null);
+  const [syncFullName, setSyncFullName] = useState<string>('');
+  const [syncPhoneNumber, setSyncPhoneNumber] = useState<string>('');
+  const [syncIdentityNumber, setSyncIdentityNumber] = useState<string>('');
+  const [isSyncingPatient, setIsSyncingPatient] = useState<boolean>(false);
+  const [syncMismatchError, setSyncMismatchError] = useState<string | null>(null);
+  const [showCreateForUnsynced, setShowCreateForUnsynced] = useState<boolean>(false);
+  const [isCreatingForUnsynced, setIsCreatingForUnsynced] = useState<boolean>(false);
+  const [suggestedPatientDetail, setSuggestedPatientDetail] = useState<PatientDetail | null>(null);
+  const [confirmSyncAppt, setConfirmSyncAppt] = useState<AppointmentItem | null>(null);
+
   // State Cam Kết Đồng Ý Y Tế (Consent)
   const [policies, setPolicies] = useState<ConsentPolicyItem[]>([]);
   const [activeConsents, setActiveConsents] = useState<ConsentItem[]>([]);
@@ -185,6 +197,31 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       setNewInsuranceNumber('');
       setNewEthnicity('');
       setNewAddress('');
+      setSyncedPatient(null);
+      setSyncFullName(ticket.appointment?.suggestedPatient?.fullName || '');
+      setSyncPhoneNumber(ticket.appointment?.suggestedPatient?.phoneNumber || '');
+      setSyncIdentityNumber('');
+      setIsSyncingPatient(false);
+      setSyncMismatchError(null);
+      setShowCreateForUnsynced(false);
+      setIsCreatingForUnsynced(false);
+      setSuggestedPatientDetail(null);
+      setConfirmSyncAppt(null);
+
+      if (
+        ticket.appointment &&
+        !ticket.appointment.patientId &&
+        ticket.appointment.suggestedPatientId
+      ) {
+        appointmentService
+          .getPatientById(ticket.appointment.suggestedPatientId)
+          .then((sp) => {
+            setSuggestedPatientDetail(sp);
+            setSyncFullName((prev) => prev || sp.fullName || '');
+            setSyncPhoneNumber((prev) => prev || sp.phoneNumber || '');
+          })
+          .catch((err) => console.warn('Không tải được thông tin hồ sơ gợi ý:', err));
+      }
 
       // Tính tuổi bệnh nhân để tự động nhận diện Bệnh Nhi nhỏ tuổi (< 15 tuổi)
       const dob = ticket.appointment?.patient?.dateOfBirth;
@@ -267,8 +304,364 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
     }
   };
 
+  const applyPatientFields = (p: {
+    patientId?: string;
+    dateOfBirth?: string;
+    identityNumber?: string;
+    insuranceNumber?: string;
+  }) => {
+    const dob = p.dateOfBirth;
+    let isChild = false;
+    if (dob) {
+      const birthYear = new Date(dob).getFullYear();
+      const currentYear = new Date().getFullYear();
+      if (!isNaN(birthYear)) {
+        isChild = currentYear - birthYear < 15;
+      }
+    }
+    setIsPediatricPatient(isChild);
+    setVerificationMethod(isChild ? 'birth_certificate' : 'national_id_card');
+    setVerifyIdentityNumber(p.identityNumber || '');
+    setVerifyInsuranceNumber(p.insuranceNumber || '');
+    if (p.patientId) {
+      consentService.getConsents({ patientId: p.patientId, status: 'active' })
+        .then((fetchedConsents) => setActiveConsents(fetchedConsents))
+        .catch((err) => console.warn('Lỗi tải active consent:', err));
+    }
+  };
+
+  const handleSyncSuggestedPatient = async (appt: AppointmentItem) => {
+    if (!syncFullName.trim() || !syncPhoneNumber.trim() || !syncIdentityNumber.trim()) {
+      showToast('Vui lòng nhập đầy đủ Họ tên, Số điện thoại và Số CCCD/CMND để đối chiếu', 'error');
+      return;
+    }
+    setIsSyncingPatient(true);
+    setSyncMismatchError(null);
+    try {
+      let sp = suggestedPatientDetail;
+      if (!sp && appt.suggestedPatientId) {
+        sp = await appointmentService.getPatientById(appt.suggestedPatientId);
+        setSuggestedPatientDetail(sp);
+      }
+
+      if (
+        !sp ||
+        sp.fullName.trim().toLowerCase() !== syncFullName.trim().toLowerCase() ||
+        sp.phoneNumber !== syncPhoneNumber.trim() ||
+        !sp.identityNumber ||
+        sp.identityNumber.trim() !== syncIdentityNumber.trim()
+      ) {
+        const msg = 'Họ tên, Số điện thoại hoặc Số CCCD/CMND không khớp với hồ sơ bệnh nhân được gợi ý';
+        setSyncMismatchError(msg);
+        setNewFullName(syncFullName.trim());
+        setNewPhoneNumber(syncPhoneNumber.trim());
+        setNewIdentityNumber(syncIdentityNumber.trim());
+        showToast(msg, 'error');
+        return;
+      }
+
+      // Trùng khớp hồ sơ cũ -> mở modal xác nhận trước khi đồng bộ
+      setConfirmSyncAppt(appt);
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể kiểm tra hồ sơ bệnh nhân được gợi ý', 'error');
+    } finally {
+      setIsSyncingPatient(false);
+    }
+  };
+
+  const executeConfirmedSync = async () => {
+    if (!confirmSyncAppt) return;
+    const appt = confirmSyncAppt;
+    setIsSyncingPatient(true);
+    setSyncMismatchError(null);
+    try {
+      await appointmentService.syncPatient({
+        appointmentId: appt.appointmentId,
+        fullName: syncFullName.trim(),
+        phoneNumber: syncPhoneNumber.trim(),
+        identityNumber: syncIdentityNumber.trim(),
+      });
+      if (appt.suggestedPatientId) {
+        const loadedPatient = await patientService.getPatientById(appt.suggestedPatientId);
+        if (isWalkIn) {
+          setSelectedOnlineAppointment({
+            ...appt,
+            patientId: loadedPatient.patientId,
+            patient: loadedPatient as any,
+          });
+        } else {
+          setSyncedPatient(loadedPatient);
+        }
+        applyPatientFields(loadedPatient);
+      }
+      setConfirmSyncAppt(null);
+      showToast('Đồng bộ hồ sơ bệnh nhân cũ thành công!', 'success');
+    } catch (err: any) {
+      const msg =
+        err?.message ||
+        'Họ tên, Số điện thoại hoặc Số CCCD/CMND không khớp với hồ sơ bệnh nhân được gợi ý';
+      setConfirmSyncAppt(null);
+      setSyncMismatchError(msg);
+      setNewFullName(syncFullName.trim());
+      setNewPhoneNumber(syncPhoneNumber.trim());
+      setNewIdentityNumber(syncIdentityNumber.trim());
+      showToast(msg, 'error');
+    } finally {
+      setIsSyncingPatient(false);
+    }
+  };
+
+  const handleCreatePatientForUnsynced = async (appt: AppointmentItem) => {
+    if (!newFullName.trim() || !newPhoneNumber.trim() || !newDateOfBirth || !newIdentityNumber.trim()) {
+      showToast('Vui lòng nhập đầy đủ Họ tên, SĐT, Ngày sinh và Số CCCD/CMND để tạo hồ sơ mới', 'error');
+      return;
+    }
+    setIsCreatingForUnsynced(true);
+    try {
+      const res = await appointmentService.createPatientForAppointment(appt.appointmentId, {
+        fullName: newFullName.trim(),
+        phoneNumber: newPhoneNumber.trim(),
+        dateOfBirth: newDateOfBirth,
+        gender: newGender,
+        identityNumber: newIdentityNumber.trim(),
+        insuranceNumber: newInsuranceNumber.trim() || undefined,
+        ethnicity: newEthnicity.trim() || undefined,
+        address: newAddress.trim() || undefined,
+      });
+      const created = res.patient as unknown as PatientResponse;
+      if (isWalkIn) {
+        setSelectedOnlineAppointment({
+          ...appt,
+          patientId: created.patientId,
+          suggestedPatientId: null as any,
+          patient: created as any,
+        });
+      } else {
+        setSyncedPatient(created);
+      }
+      applyPatientFields(created);
+      setShowCreateForUnsynced(false);
+      setSyncMismatchError(null);
+      showToast('Đã tạo hồ sơ bệnh nhân mới và gắn vào lịch hẹn!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tạo hồ sơ bệnh nhân mới cho lịch hẹn này', 'error');
+    } finally {
+      setIsCreatingForUnsynced(false);
+    }
+  };
+
+  const renderSyncPrompt = (appt: AppointmentItem) => {
+    if (appt.patientId || !appt.suggestedPatientId) return null;
+    if (!isWalkIn && syncedPatient) return null;
+    return (
+      <div className="p-3.5 bg-amber-50/90 border border-amber-300 rounded-xl space-y-2.5">
+        <div className="flex items-start gap-2 text-amber-900">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="text-[11px] leading-relaxed">
+            <p className="font-bold">
+              Lịch hẹn trùng với hồ sơ bệnh nhân cũ — Cần đối chiếu CCCD hoặc tạo hồ sơ mới
+            </p>
+            {appt.suggestedPatient && (
+              <p className="text-amber-800 mt-0.5">
+                Gợi ý: <strong>{appt.suggestedPatient.fullName}</strong> • SĐT:{' '}
+                <strong>{appt.suggestedPatient.phoneNumber}</strong>
+              </p>
+            )}
+          </div>
+        </div>
+
+        {!showCreateForUnsynced ? (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-amber-900 block mb-0.5">
+                  Họ và tên đối chiếu <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={syncFullName}
+                  onChange={(e) => setSyncFullName(e.target.value)}
+                  placeholder="Nhập họ tên thực tế..."
+                  className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-amber-900 block mb-0.5">
+                  Số điện thoại đối chiếu <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="tel"
+                  value={syncPhoneNumber}
+                  onChange={(e) => setSyncPhoneNumber(e.target.value)}
+                  placeholder="Nhập số điện thoại..."
+                  className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs focus:outline-none focus:border-amber-500"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-amber-900 block mb-0.5">
+                  Số CCCD/CMND đối chiếu <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={syncIdentityNumber}
+                  onChange={(e) => setSyncIdentityNumber(e.target.value)}
+                  placeholder="Nhập số CCCD..."
+                  className="w-full px-2.5 py-1.5 bg-white border border-amber-300 rounded-lg text-xs font-mono focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewFullName(syncFullName.trim());
+                  setNewPhoneNumber(syncPhoneNumber.trim());
+                  setNewIdentityNumber(syncIdentityNumber.trim());
+                  setShowCreateForUnsynced(true);
+                }}
+                className="text-[11px] font-bold text-teal-700 hover:text-teal-900 underline bg-transparent border-none p-0 cursor-pointer"
+              >
+                Không trùng CCCD / hồ sơ cũ? Tạo hồ sơ bệnh nhân mới
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSyncSuggestedPatient(appt)}
+                disabled={isSyncingPatient}
+                className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{isSyncingPatient ? 'Đang đối chiếu...' : 'Đối chiếu & Đồng bộ HS'}</span>
+              </button>
+            </div>
+
+            {syncMismatchError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-700 flex items-center justify-between gap-2">
+                <span>{syncMismatchError}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateForUnsynced(true)}
+                  className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-md text-[11px] font-bold shrink-0 cursor-pointer border-none"
+                >
+                  Tạo hồ sơ mới
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="p-3 bg-white border border-teal-200 rounded-xl space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-teal-900">
+                Tạo hồ sơ bệnh nhân mới & gắn vào lịch hẹn
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowCreateForUnsynced(false)}
+                className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 bg-transparent border-none cursor-pointer"
+              >
+                ← Quay lại đối chiếu
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              <div>
+                <label className="text-[10px] font-bold text-slate-700">Họ và tên <span className="text-rose-500">*</span></label>
+                <input
+                  type="text"
+                  value={newFullName}
+                  onChange={(e) => setNewFullName(e.target.value)}
+                  placeholder="Nguyễn Văn A"
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-700">Số điện thoại <span className="text-rose-500">*</span></label>
+                <input
+                  type="tel"
+                  value={newPhoneNumber}
+                  onChange={(e) => setNewPhoneNumber(e.target.value)}
+                  placeholder="0912345678"
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-700">Số CCCD/CMND <span className="text-rose-500">*</span></label>
+                <input
+                  type="text"
+                  value={newIdentityNumber}
+                  onChange={(e) => setNewIdentityNumber(e.target.value)}
+                  placeholder="079090001234"
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono mt-0.5 focus:border-teal-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-700">Ngày sinh <span className="text-rose-500">*</span></label>
+                <input
+                  type="date"
+                  value={newDateOfBirth}
+                  onChange={(e) => setNewDateOfBirth(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-700">Giới tính <span className="text-rose-500">*</span></label>
+                <select
+                  value={newGender}
+                  onChange={(e) => setNewGender(e.target.value as 'male' | 'female' | 'other')}
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                >
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                  <option value="other">Khác</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-slate-700">Mã BHYT (nếu có)</label>
+                <input
+                  type="text"
+                  value={newInsuranceNumber}
+                  onChange={(e) => setNewInsuranceNumber(e.target.value)}
+                  placeholder="HS4010123456789"
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono mt-0.5 focus:border-teal-500 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleCreatePatientForUnsynced(appt)}
+                disabled={isCreatingForUnsynced}
+                className="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 border-none"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isCreatingForUnsynced ? 'Đang tạo hồ sơ...' : 'Tạo Hồ Sơ Mới & Gắn Lịch Hẹn'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const handleSelectOnlineAppointment = (appt: AppointmentItem) => {
     setSelectedOnlineAppointment(appt);
+    setSyncFullName(appt.suggestedPatient?.fullName || '');
+    setSyncPhoneNumber(appt.suggestedPatient?.phoneNumber || '');
+    setSyncIdentityNumber('');
+    setSyncMismatchError(null);
+    setShowCreateForUnsynced(false);
+    setSuggestedPatientDetail(null);
+    setConfirmSyncAppt(null);
+
+    if (!appt.patientId && appt.suggestedPatientId) {
+      appointmentService
+        .getPatientById(appt.suggestedPatientId)
+        .then((sp) => {
+          setSuggestedPatientDetail(sp);
+          setSyncFullName((prev) => prev || sp.fullName || '');
+          setSyncPhoneNumber((prev) => prev || sp.phoneNumber || '');
+        })
+        .catch((err) => console.warn('Không tải được thông tin hồ sơ gợi ý:', err));
+    }
     setAppointmentResults([]);
     if (appt.doctorId) {
       setSelectedDoctorId(appt.doctorId);
@@ -444,15 +837,21 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         priority: (ticket.appointment?.priority as any) || 'normal',
       };
 
+      if (!isWalkIn && ticket.appointment && !ticket.appointment.patientId && !syncedPatient && ticket.appointment.suggestedPatientId) {
+        showToast('Lịch hẹn này trùng hồ sơ cũ. Vui lòng đối chiếu Họ tên & SĐT để đồng bộ hồ sơ trước khi hoàn tất!', 'error');
+        return;
+      }
+
       if (isWalkIn) {
         if (walkinMode === 'online_appointment' && selectedOnlineAppointment) {
           payload.appointmentId = selectedOnlineAppointment.appointmentId;
-          const pid = selectedOnlineAppointment.patientId || (selectedOnlineAppointment as any).suggestedPatientId;
-          if (pid) {
-            payload.patientId = pid;
+          if (selectedOnlineAppointment.patientId) {
+            payload.patientId = selectedOnlineAppointment.patientId;
+          } else if (selectedOnlineAppointment.suggestedPatientId) {
+            showToast('Lịch hẹn online này trùng hồ sơ cũ. Vui lòng đồng bộ hồ sơ trước khi hoàn tất!', 'error');
+            return;
           } else {
             showToast('Lịch hẹn online này chưa có hồ sơ bệnh nhân. Vui lòng tạo hồ sơ cho bệnh nhân trước!', 'error');
-            setIsSubmitting(false);
             return;
           }
         } else if (walkinMode === 'search' && selectedWalkinPatient) {
@@ -548,7 +947,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         : (walkinMode === 'search'
             ? selectedWalkinPatient
             : (newFullName ? { fullName: newFullName, phoneNumber: newPhoneNumber, dateOfBirth: newDateOfBirth, gender: newGender, identityNumber: newIdentityNumber, insuranceNumber: newInsuranceNumber, identityVerified: false } as any : null)))
-    : ticket.appointment?.patient;
+    : (syncedPatient || ticket.appointment?.patient);
   const birthYear = patient?.dateOfBirth ? new Date(patient.dateOfBirth).getFullYear() : null;
   const age = birthYear && !isNaN(birthYear) ? new Date().getFullYear() - birthYear : null;
 
@@ -699,7 +1098,8 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       )}
                     </div>
                   ) : (
-                    <div className="p-3.5 bg-emerald-50/90 rounded-xl border border-emerald-300 flex items-center justify-between shadow-2xs">
+                    <div className="space-y-2.5">
+                      <div className="p-3.5 bg-emerald-50/90 rounded-xl border border-emerald-300 flex items-center justify-between shadow-2xs">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -740,6 +1140,8 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       >
                         <X className="w-4 h-4" />
                       </button>
+                      </div>
+                      {renderSyncPrompt(selectedOnlineAppointment)}
                     </div>
                   )}
                 </div>
@@ -866,7 +1268,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] font-bold text-slate-700">Số CCCD / Định danh <span className="text-rose-500">*</span></label>
+                    <label className="text-[10px] font-bold text-slate-700">Số CCCD/ Giấy Khai Sinh <span className="text-rose-500">*</span></label>
                     <input
                       type="text"
                       value={newIdentityNumber}
@@ -917,6 +1319,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           ) : (
             /* THÔNG TIN HỒ SƠ BỆNH NHÂN ĐẶT ONLINE ĐỂ ĐỐI CHIẾU TẠI QUẦY */
             <div className="p-3.5 bg-gradient-to-br from-slate-50 to-teal-50/40 rounded-2xl border border-teal-100/90 space-y-2.5">
+              {ticket.appointment && renderSyncPrompt(ticket.appointment)}
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-800 flex items-center gap-1.5 text-xs text-teal-950">
                   <User className="w-3.5 h-3.5 text-teal-600" />
@@ -1042,7 +1445,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
               {/* Số CCCD / CMND đối chiếu */}
               <div className="space-y-1">
                 <span className="text-[11px] font-semibold text-slate-600 block">
-                  Số CCCD / CMND đối chiếu: <span className="text-rose-500">*</span>
+                  Số CCCD/ Giấy Khai Sinh đối chiếu: <span className="text-rose-500">*</span>
                 </span>
                 <input
                   type="text"
@@ -1053,7 +1456,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       setNewIdentityNumber(e.target.value);
                     }
                   }}
-                  placeholder="Nhập số CCCD/CMND thực tế..."
+                  placeholder="Nhập số CCCD/ Giấy Khai Sinh thực tế..."
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-mono font-semibold text-slate-800 text-xs focus:outline-none focus:border-teal-500"
                 />
               </div>
@@ -1449,6 +1852,84 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Modal xác nhận đồng bộ hồ sơ bệnh nhân cũ khi đối chiếu trùng khớp */}
+      {confirmSyncAppt && suggestedPatientDetail && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-amber-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="p-4 bg-gradient-to-r from-amber-500 to-amber-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-5 h-5 shrink-0" />
+                <div>
+                  <h4 className="text-sm font-bold">Xác Nhận Đồng Bộ Hồ Sơ Cũ</h4>
+                  <p className="text-[11px] text-amber-50">
+                    Thông tin đối chiếu trùng khớp với hồ sơ bệnh nhân trên hệ thống
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmSyncAppt(null)}
+                disabled={isSyncingPatient}
+                className="p-1 text-white/80 hover:text-white rounded-lg bg-transparent border-none cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 text-xs">
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <div className="text-[10px] font-bold uppercase text-slate-500">
+                  Hồ sơ bệnh nhân sẽ được gắn vào lịch hẹn
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-slate-700">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Họ và tên:</span>
+                    <span className="font-bold text-slate-900">{suggestedPatientDetail.fullName}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Mã bệnh nhân:</span>
+                    <span className="font-mono font-bold text-blue-700">{suggestedPatientDetail.patientCode}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Số CCCD/CMND:</span>
+                    <span className="font-mono font-semibold">{suggestedPatientDetail.identityNumber}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-slate-400 block">Số điện thoại:</span>
+                    <span className="font-mono font-semibold">{suggestedPatientDetail.phoneNumber}</span>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-600">
+                Bạn có chắc chắn muốn đồng bộ lịch hẹn{' '}
+                <strong className="text-slate-900">{confirmSyncAppt.appointmentCode}</strong> vào hồ sơ bệnh nhân này không?
+              </p>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setConfirmSyncAppt(null)}
+                  disabled={isSyncingPatient}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 border-none bg-transparent cursor-pointer disabled:opacity-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={executeConfirmedSync}
+                  disabled={isSyncingPatient}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold flex items-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isSyncingPatient ? 'Đang đồng bộ...' : 'Xác Nhận Đồng Bộ'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

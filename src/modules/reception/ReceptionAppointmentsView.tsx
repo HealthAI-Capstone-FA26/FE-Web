@@ -833,17 +833,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                           </button>
 
                           {/* Cột 2: Nút hành động chính (Cố định 130px) */}
-                          {!app.patientId && app.suggestedPatientId ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAppointmentForSync(app)}
-                              className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer"
-                              title="Đối chiếu Họ tên & SĐT để đồng bộ lịch hẹn vào hồ sơ có sẵn"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>Đồng bộ HS</span>
-                            </button>
-                          ) : isPending && app.patientId ? (
+                          {isPending ? (
                             <button
                               type="button"
                               onClick={() => handleConfirmAppointment(app)}
@@ -858,7 +848,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               )}
                               <span>Xác nhận</span>
                             </button>
-                          ) : isConfirmed && app.patientId && !app.queueTicket ? (
+                          ) : isConfirmed && !app.queueTicket ? (
                             (() => {
                               const todayStr = getLocalDateString();
                               const appDateStr = (app.appointmentDate || '').slice(0, 10);
@@ -893,6 +883,16 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                               <span>Đã check-in</span>
                             </div>
+                          ) : !app.patientId && app.suggestedPatientId ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAppointmentForSync(app)}
+                              className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer"
+                              title="Đối chiếu Họ tên & SĐT để đồng bộ lịch hẹn vào hồ sơ có sẵn"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>Đồng bộ HS</span>
+                            </button>
                           ) : app.queueTicket ? (
                             <div
                               className="w-[130px] h-8 text-xs font-bold text-teal-800 bg-teal-50 rounded-xl border border-teal-200 flex items-center justify-center gap-1"
