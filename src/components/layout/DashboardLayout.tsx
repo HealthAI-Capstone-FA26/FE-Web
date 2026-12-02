@@ -540,6 +540,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               )}
             </NavLink>
 
+            {/* Tạm ẩn tab Khai báo trên bottom nav mobile
             <NavLink
               to="/benh-nhan/trieu-chung"
               onClick={() => setIsProfileOpen(false)}
@@ -575,6 +576,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 </>
               )}
             </NavLink>
+            */}
 
             <NavLink
               to="/benh-nhan/lich-hen"
