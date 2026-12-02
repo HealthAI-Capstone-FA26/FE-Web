@@ -165,6 +165,39 @@ export const prescriptionService = {
   },
 
   /**
+   * Thêm 1 dòng thuốc vào đơn thuốc nháp (status=draft)
+   */
+  async addItem(prescriptionId: string, payload: PrescriptionItemInput): Promise<PrescriptionDetail> {
+    return apiFetch<PrescriptionDetail>(`/prescriptions/${prescriptionId}/items`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /**
+   * Cập nhật 1 dòng thuốc trong đơn thuốc nháp (status=draft)
+   */
+  async updateItem(
+    prescriptionId: string,
+    itemId: string,
+    payload: Partial<PrescriptionItemInput>
+  ): Promise<PrescriptionDetail> {
+    return apiFetch<PrescriptionDetail>(`/prescriptions/${prescriptionId}/items/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /**
+   * Xoá 1 dòng thuốc khỏi đơn thuốc nháp (status=draft)
+   */
+  async removeItem(prescriptionId: string, itemId: string): Promise<PrescriptionDetail> {
+    return apiFetch<PrescriptionDetail>(`/prescriptions/${prescriptionId}/items/${itemId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  /**
    * Huỷ đơn thuốc
    */
   async cancel(prescriptionId: string): Promise<PrescriptionDetail> {

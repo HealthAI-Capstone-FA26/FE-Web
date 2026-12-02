@@ -12,6 +12,24 @@ export const getLocalDateString = (d: Date = new Date()): string => {
 };
 
 /**
+ * Formats an ISO timestamp (e.g. "1970-01-01T13:14:00.000Z") or HH:mm:ss string to HH:mm in UTC
+ */
+export const formatUtcTime = (isoOrTime?: string | null): string => {
+  if (!isoOrTime) return '';
+  if (isoOrTime.includes('T')) {
+    const d = new Date(isoOrTime);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'UTC',
+      });
+    }
+  }
+  return isoOrTime.slice(0, 5);
+};
+
+/**
  * Formats Queue Ticket into standard display code (e.g., A005, B012)
  */
 export const formatTicketCode = (

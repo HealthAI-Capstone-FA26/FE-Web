@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { patientService, type PatientResponse } from '../../services/patient/patient.service';
-import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
+import { type EncounterItem } from '../../services/encounter/encounter.service';
 import {
   chiefComplaintService,
   type ChiefComplaintResponse,
@@ -159,38 +159,11 @@ export const PatientSymptomIntakeView: React.FC = () => {
     fetchMyPatients();
   }, []);
 
-  // 2. When selectedPatientId changes, fetch encounters
+  // 2. When selectedPatientId changes, reset encounter selection (GET /encounters requires staff permission)
   useEffect(() => {
-    if (!selectedPatientId) return;
-
-    let isMounted = true;
-    const fetchEncounters = async () => {
-      try {
-        setIsLoadingEncounters(true);
-        const list = await encounterService.getEncounters({ patientId: selectedPatientId });
-        if (isMounted) {
-          setEncounters(list || []);
-          if (list && list.length > 0) {
-            setSelectedEncounterId(list[0].encounterId);
-          } else {
-            setSelectedEncounterId('');
-          }
-        }
-      } catch (err: any) {
-        console.warn('Không thể tải lượt khám:', err);
-        if (isMounted) {
-          setEncounters([]);
-          setSelectedEncounterId('');
-        }
-      } finally {
-        if (isMounted) setIsLoadingEncounters(false);
-      }
-    };
-
-    fetchEncounters();
-    return () => {
-      isMounted = false;
-    };
+    setEncounters([]);
+    setSelectedEncounterId('');
+    setIsLoadingEncounters(false);
   }, [selectedPatientId]);
 
   // 3. When encounterId changes, check for existing chief complaint

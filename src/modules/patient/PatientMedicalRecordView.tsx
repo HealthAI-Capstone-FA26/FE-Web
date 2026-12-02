@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { FileText, AlertCircle, Plus, X, Save, CheckCircle2, HeartPulse, History, Calendar, Stethoscope, Clock } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
-import { getPatientEncounterHistory, type EncounterItem } from '../../services/encounter/encounter.service';
+import { type EncounterItem } from '../../services/encounter/encounter.service';
 
 export const PatientMedicalRecordView: React.FC = () => {
   const [medicalRecord, setMedicalRecord] = useState({
@@ -17,28 +17,9 @@ export const PatientMedicalRecordView: React.FC = () => {
   const [newAllergy, setNewAllergy] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
-  // Encounter History from API (GET /api/v1/encounters?patientId=UUID)
-  const [encounterHistory, setEncounterHistory] = useState<EncounterItem[]>([]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
-
-  useEffect(() => {
-    let isMounted = true;
-    async function fetchHistory() {
-      setIsLoadingHistory(true);
-      try {
-        const history = await getPatientEncounterHistory(medicalRecord.patientId);
-        if (isMounted && Array.isArray(history)) {
-          setEncounterHistory(history);
-        }
-      } catch (err) {
-        console.warn('Không thể tải lịch sử lượt khám từ Backend:', err);
-      } finally {
-        if (isMounted) setIsLoadingHistory(false);
-      }
-    }
-    fetchHistory();
-    return () => { isMounted = false; };
-  }, [medicalRecord.patientId]);
+  // Encounter History state (API GET /encounters yêu cầu quyền nhân viên, không gọi ở cổng bệnh nhân)
+  const [encounterHistory] = useState<EncounterItem[]>([]);
+  const [isLoadingHistory] = useState<boolean>(false);
 
   const handleAddAllergy = () => {
     if (newAllergy.trim() && !allergies.includes(newAllergy.trim())) {

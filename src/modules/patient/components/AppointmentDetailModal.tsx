@@ -21,7 +21,11 @@ import {
   Info
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
-import { appointmentService, type AppointmentItem } from '../../../services/appointment/appointment.service';
+import {
+  appointmentService,
+  type AppointmentItem,
+  type AppointmentSlotResponse,
+} from '../../../services/appointment/appointment.service';
 import {
   encounterService,
   type EncounterItem,
@@ -32,7 +36,7 @@ import {
   type DiagnosisConclusionItem,
   type TreatmentConsultationItem,
 } from '../../../services/doctor/post-test-consultation.service';
-import { formatTicketCode, getQueueStatusLabel, getLocalDateString } from '../../../utils/booking.utils';
+import { formatTicketCode, getQueueStatusLabel, getLocalDateString, isSlotPassed } from '../../../utils/booking.utils';
 
 interface AppointmentDetailModalProps {
   appointmentId: string;
@@ -70,6 +74,9 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
   // Reschedule state
   const [showReschedule, setShowReschedule] = useState(false);
   const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleSlots, setRescheduleSlots] = useState<AppointmentSlotResponse[]>([]);
+  const [selectedRescheduleSlotId, setSelectedRescheduleSlotId] = useState('');
+  const [loadingRescheduleSlots, setLoadingRescheduleSlots] = useState(false);
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [isRescheduling, setIsRescheduling] = useState(false);
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
@@ -79,6 +86,8 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
 
     setShowReschedule(false);
     setRescheduleDate('');
+    setRescheduleSlots([]);
+    setSelectedRescheduleSlotId('');
     setRescheduleReason('');
     setRescheduleError(null);
     setSourceEncounter(null);
@@ -123,19 +132,60 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
     fetchDetail();
   }, [isOpen, appointmentId]);
 
+  useEffect(() => {
+    const doctorId = appointment?.doctorId || appointment?.doctor?.doctorId;
+    if (!showReschedule || !doctorId || !rescheduleDate) {
+      setRescheduleSlots([]);
+      setSelectedRescheduleSlotId('');
+      return;
+    }
+
+    let cancelled = false;
+    const fetchRescheduleSlots = async () => {
+      try {
+        setLoadingRescheduleSlots(true);
+        setSelectedRescheduleSlotId('');
+        const freeSlots = await appointmentService.getFreeSlots(doctorId, rescheduleDate);
+        if (!cancelled) {
+          setRescheduleSlots(Array.isArray(freeSlots) ? freeSlots : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setRescheduleSlots([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingRescheduleSlots(false);
+        }
+      }
+    };
+
+    fetchRescheduleSlots();
+    return () => {
+      cancelled = true;
+    };
+  }, [showReschedule, appointment?.doctorId, appointment?.doctor?.doctorId, rescheduleDate]);
+
   const handleRescheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!appointment || !rescheduleDate) return;
+    if (!selectedRescheduleSlotId) {
+      setRescheduleError('Vui lòng chọn khung giờ làm việc còn trống của bác sĩ.');
+      return;
+    }
     setIsRescheduling(true);
     setRescheduleError(null);
     try {
       const updated = await appointmentService.rescheduleAppointment(appointment.appointmentId, {
+        slotId: selectedRescheduleSlotId,
         appointmentDate: rescheduleDate,
         reason: rescheduleReason.trim() || undefined,
       });
       setAppointment(updated);
       setShowReschedule(false);
       setRescheduleDate('');
+      setRescheduleSlots([]);
+      setSelectedRescheduleSlotId('');
       setRescheduleReason('');
     } catch (err: any) {
       setRescheduleError(err?.message || 'Không thể đổi lịch tái khám.');
@@ -794,6 +844,69 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
 
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                              Chọn ca / khung giờ trống của bác sĩ (*):
+                            </label>
+                            {loadingRescheduleSlots ? (
+                              <div className="p-2 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                                <span>Đang tải lịch làm việc của bác sĩ...</span>
+                              </div>
+                            ) : rescheduleSlots.length === 0 ? (
+                              <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800">
+                                Bác sĩ không có ca làm việc hoặc đã hết khung giờ trống trong ngày này.
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1">
+                                {rescheduleSlots.map((s) => {
+                                  const startStr = new Date(s.slotStartTime).toLocaleTimeString('vi-VN', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'UTC',
+                                  });
+                                  const endStr = new Date(s.slotEndTime).toLocaleTimeString('vi-VN', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'UTC',
+                                  });
+                                  const isPassed = isSlotPassed(s.slotStartTime, rescheduleDate);
+                                  const isSelected = selectedRescheduleSlotId === s.slotId;
+
+                                  if (isPassed) {
+                                    return (
+                                      <div
+                                        key={s.slotId}
+                                        className="py-1.5 px-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-400 text-[11px] flex items-center justify-between cursor-not-allowed opacity-60"
+                                      >
+                                        <span className="line-through">{startStr} - {endStr}</span>
+                                        <span className="text-[9px] uppercase">Hết giờ</span>
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <button
+                                      key={s.slotId}
+                                      type="button"
+                                      onClick={() => setSelectedRescheduleSlotId(s.slotId)}
+                                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-between transition-colors cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-teal-600 text-white border-teal-600'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400'
+                                      }`}
+                                    >
+                                      <span>{startStr} - {endStr}</span>
+                                      <span className={`text-[10px] font-normal ${isSelected ? 'text-teal-100' : 'text-slate-400'}`}>
+                                        ({s.capacity - s.bookedCount})
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                               Lý do đổi lịch (tùy chọn):
                             </label>
                             <input
@@ -816,8 +929,8 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                             </button>
                             <button
                               type="submit"
-                              disabled={isRescheduling}
-                              className="flex-1 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                              disabled={isRescheduling || loadingRescheduleSlots || !selectedRescheduleSlotId}
+                              className="flex-1 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
                             >
                               {isRescheduling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>Xác nhận</span>}
                             </button>

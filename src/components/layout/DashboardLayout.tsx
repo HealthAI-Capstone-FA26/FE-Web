@@ -74,6 +74,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     }, 3000);
   }, [clearInactivityTimer]);
 
+  // Close profile modal automatically when navigating to another route
+  useEffect(() => {
+    setIsProfileOpen(false);
+  }, [location.pathname]);
+
   // Initial load & route change: on mobile automatically close sidebar; on desktop handle countdown
   useEffect(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -288,28 +293,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 isOpen={isChangePasswordOpen}
                 onClose={() => setIsChangePasswordOpen(false)}
               />
-
-              {isProfileOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-md p-3 sm:p-5 animate-in fade-in duration-200">
-                  {/* Ambient Liquid Glow Orbs */}
-                  <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-                    <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
-                    <div className="absolute bottom-1/3 right-1/3 w-80 h-80 bg-indigo-500/20 rounded-full blur-3xl animate-pulse" />
-                  </div>
-
-                  <div className="glass-card relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col p-4 sm:p-6 shadow-2xl overflow-hidden">
-                    <button
-                      onClick={() => setIsProfileOpen(false)}
-                      className="absolute top-4 right-4 z-20 p-2 bg-slate-100/80 hover:bg-slate-200/90 backdrop-blur-md rounded-full transition-all border border-white/80 text-slate-500 hover:text-slate-900 cursor-pointer shadow-xs active:scale-95"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                    <div className="overflow-y-auto custom-scrollbar pr-1.5 space-y-4 max-h-[calc(88vh-2.5rem)] pb-2">
-                      <AccountInfoView />
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -487,6 +470,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           }`}>
             <NavLink
               to="/benh-nhan/ho-so"
+              onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
                 `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${
                   isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
@@ -522,6 +506,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
             <NavLink
               to="/benh-nhan/ho-so-y-te"
+              onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
                 `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${
                   isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
@@ -555,8 +540,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               )}
             </NavLink>
 
+            {/* Tạm ẩn tab Khai báo trên bottom nav mobile
             <NavLink
               to="/benh-nhan/trieu-chung"
+              onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
                 `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${
                   isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
@@ -589,9 +576,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 </>
               )}
             </NavLink>
+            */}
 
             <NavLink
               to="/benh-nhan/lich-hen"
+              onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
                 `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${
                   isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
@@ -647,6 +636,34 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               </span>
             </button>
           </nav>
+        </div>
+      )}
+
+      {isProfileOpen && (
+        <div
+          onClick={() => setIsProfileOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-md p-3 sm:p-5 animate-in fade-in duration-200"
+        >
+          {/* Ambient Liquid Glow Orbs */}
+          <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+            <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
+            <div className="absolute bottom-1/3 right-1/3 w-80 h-80 bg-indigo-500/20 rounded-full blur-3xl animate-pulse" />
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-card relative z-10 w-full max-w-2xl max-h-[88vh] flex flex-col p-4 sm:p-6 shadow-2xl overflow-hidden"
+          >
+            <button
+              onClick={() => setIsProfileOpen(false)}
+              className="absolute top-4 right-4 z-20 p-2 bg-slate-100/80 hover:bg-slate-200/90 backdrop-blur-md rounded-full transition-all border border-white/80 text-slate-500 hover:text-slate-900 cursor-pointer shadow-xs active:scale-95"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="overflow-y-auto custom-scrollbar pr-1.5 space-y-4 max-h-[calc(88vh-2.5rem)] pb-2">
+              <AccountInfoView />
+            </div>
+          </div>
         </div>
       )}
     </div>
