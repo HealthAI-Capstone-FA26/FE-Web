@@ -96,6 +96,11 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
 
   // Completion Modal with Next Patient button
   const [completionModal, setCompletionModal] = useState<{ isOpen: boolean; message: string } | null>(null);
+  const [followUpSuccessModal, setFollowUpSuccessModal] = useState<{
+    isOpen: boolean;
+    display: string;
+    appointmentCode?: string;
+  } | null>(null);
   const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false);
 
   // Sync selected patient from localStorage
@@ -682,6 +687,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
 
       if (!silent) {
         showToast('success', 'Lưu đơn thuốc (bản nháp) thành công!');
+        setSelectedStep(2);
       }
       return updatedPrescription;
     } catch (err: any) {
@@ -1049,13 +1055,20 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       });
       setExistingConsult(res);
       const followUpAppt = res?.encounter?.followUpAppointment;
+      let displayStr = followUpDate;
       if (followUpAppt) {
         const info = formatFollowUpAppointment(followUpAppt);
         if (info.isoDate) setFollowUpDate(info.isoDate);
-        setFollowUpDisplay(`${info.weekday}, ${info.dateText}${info.timeText ? ` • ${info.timeText}` : ''}`);
+        displayStr = `${info.weekday}, ${info.dateText}${info.timeText ? ` • ${info.timeText}` : ''}`;
+        setFollowUpDisplay(displayStr);
       }
       setIsFollowUpSynced(true);
       setIsReschedulingFollowUp(false);
+      setFollowUpSuccessModal({
+        isOpen: true,
+        display: displayStr,
+        appointmentCode: followUpAppt?.appointmentCode,
+      });
       showToast('success', 'Đã đặt lịch tái khám thành công! Bạn có thể bấm Hoàn tất & Đóng ca khám.');
     } catch (err: any) {
       showToast('error', `Lỗi khi đặt lịch tái khám: ${err?.message || 'Thao tác thất bại'}`);
@@ -1146,9 +1159,9 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   const currentStep = useMemo(() => {
     if (isEncounterFinished) return 4;
     if (isPrescriptionSigned) return 3;
-    if (prescribedList.length > 0) return 2;
+    if (currentPrescription?.prescriptionId && prescribedList.length > 0) return 2;
     return 1;
-  }, [isEncounterFinished, isPrescriptionSigned, prescribedList.length]);
+  }, [isEncounterFinished, isPrescriptionSigned, currentPrescription?.prescriptionId, prescribedList.length]);
 
   const [selectedStep, setSelectedStep] = useState<1 | 2 | 3>(1);
 
@@ -1950,26 +1963,30 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
 
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pt-2">
               <span className="text-[11px] text-slate-500 font-medium">
-                * Bác sĩ cần ký xác nhận đơn thuốc trước khi hoàn tất &amp; đóng ca khám.
+                {followUpRequired && (!isFollowUpSynced || isReschedulingFollowUp)
+                  ? '* Vui lòng hoàn tất đặt lịch tái khám (hoặc bỏ chọn yêu cầu tái khám) trước khi đóng ca khám.'
+                  : '* Bác sĩ cần ký xác nhận đơn thuốc trước khi hoàn tất & đóng ca khám.'}
               </span>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={openMedicalReportPrintWindow}
-                  disabled={!activeEncounterId}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs rounded-xl border border-slate-200 cursor-pointer flex items-center gap-1.5 shadow-2xs transition-colors disabled:opacity-50"
-                >
-                  <Printer className="w-4 h-4 text-blue-700" />
-                  <span>In / Tải Phiếu Kết Quả EMR (.PDF)</span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={handleFinishEncounter}
-                  disabled={isFinishingEncounter || !activeEncounterId || isEncounterFinished || !isPrescriptionSigned}
-                  title={!isPrescriptionSigned && !isEncounterFinished ? 'Vui lòng ký số đơn thuốc trước khi đóng ca khám' : undefined}
-                  className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs rounded-xl border-none cursor-pointer flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50"
+                  disabled={
+                    isFinishingEncounter ||
+                    !activeEncounterId ||
+                    isEncounterFinished ||
+                    !isPrescriptionSigned ||
+                    (followUpRequired && (!isFollowUpSynced || isReschedulingFollowUp))
+                  }
+                  title={
+                    !isPrescriptionSigned && !isEncounterFinished
+                      ? 'Vui lòng ký số đơn thuốc trước khi đóng ca khám'
+                      : followUpRequired && (!isFollowUpSynced || isReschedulingFollowUp)
+                        ? 'Vui lòng bấm Hoàn Tất Đặt Lịch Tái Khám hoặc bỏ chọn yêu cầu tái khám trước khi đóng ca khám'
+                        : undefined
+                  }
+                  className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs rounded-xl border-none cursor-pointer disabled:cursor-not-allowed flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50"
                 >
                   {isFinishingEncounter ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -2042,10 +2059,13 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
         footer={
           isSignedSuccess ? (
             <button
-              onClick={() => setIsDigitalSignModalOpen(false)}
+              onClick={() => {
+                setIsDigitalSignModalOpen(false);
+                setSelectedStep(3);
+              }}
               className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs rounded-xl cursor-pointer border-none"
             >
-              Hoàn Tất Quy Trình & Đóng
+              Tiếp tục Bước 3: Hẹn tái khám →
             </button>
           ) : (
             <button
@@ -2218,6 +2238,53 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                 <CheckCheck className="w-4 h-4" />
               )}
               <span>{isFinishingEncounter ? 'Đang xử lý...' : 'Xác Nhận Kết Thúc'}</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* FOLLOW-UP SCHEDULED SUCCESS MODAL */}
+      <Modal
+        isOpen={Boolean(followUpSuccessModal?.isOpen)}
+        onClose={() => setFollowUpSuccessModal(null)}
+        title="Đặt Lịch Tái Khám Thành Công"
+        subtitle="Lịch hẹn tái khám đã được giữ chỗ trên hệ thống"
+      >
+        <div className="py-4 text-center space-y-4">
+          <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto border-2 border-emerald-200 shadow-sm">
+            <Calendar className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <h4 className="text-base font-extrabold text-slate-900">
+              Đã đặt lịch tái khám thành công!
+            </h4>
+            <p className="text-xs font-bold text-emerald-800">
+              {followUpSuccessModal?.display}
+              {followUpSuccessModal?.appointmentCode ? ` • Mã lịch: ${followUpSuccessModal.appointmentCode}` : ''}
+            </p>
+            <p className="text-xs text-slate-500">
+              Bạn có thể đóng thông báo hoặc bấm &quot;Hoàn tất &amp; Đóng ca khám&quot; để kết thúc lượt khám ngay.
+            </p>
+          </div>
+          <div className="pt-2 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFollowUpSuccessModal(null)}
+              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFollowUpSuccessModal(null);
+                handleFinishEncounter();
+              }}
+              disabled={isFinishingEncounter || isEncounterFinished}
+              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs rounded-xl cursor-pointer border-none disabled:opacity-50 flex items-center gap-1.5"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>Hoàn tất &amp; Đóng ca khám</span>
             </button>
           </div>
         </div>
