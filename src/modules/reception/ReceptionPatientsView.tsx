@@ -3,12 +3,21 @@ import {
   Users, CheckCircle2, UserPlus, Search, Eye,
   X, ShieldAlert, FileText,
   Calendar, Stethoscope, Clock, Loader2, Edit3, Mail, Phone, Shield, AlertCircle,
-  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight
+  ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
+  ChevronDown, ChevronUp, HeartPulse, ClipboardList, Pill
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { patientService } from '../../services/patient/patient.service';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import { getPatientEncounterHistory, type EncounterItem } from '../../services/encounter/encounter.service';
+import {
+  postTestConsultationService,
+  type DiagnosisConclusionItem,
+  type TreatmentConsultationItem,
+} from '../../services/doctor/post-test-consultation.service';
+import { prescriptionService, type PrescriptionDetail } from '../../services/prescription/prescription.service';
+import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
+import { formatUtcTime } from '../../utils/booking.utils';
 import { EditPatientModal } from './EditPatientModal';
 import { Mascot } from 'page-mascot';
 
@@ -22,6 +31,7 @@ import { Mascot } from 'page-mascot';
  */
 
 interface Visit {
+  encounterId?: string;
   date: string;
   reason: string;
   diagnosis: string;
@@ -29,6 +39,15 @@ interface Visit {
   specialty: string;
   prescription: string;
   notes?: string;
+  vitalSignSessions?: EncounterItem['vitalSignSessions'];
+}
+
+interface VisitDetailState {
+  loading: boolean;
+  diagnoses: DiagnosisConclusionItem[];
+  treatment: TreatmentConsultationItem | null;
+  prescriptions: PrescriptionDetail[];
+  followUpAppointments: AppointmentItem[];
 }
 
 interface Patient {
@@ -100,6 +119,8 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
   const [isSubmittingAdd, setIsSubmittingAdd] = useState(false);
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
   const [isLoadingVisitHistory, setIsLoadingVisitHistory] = useState(false);
+  const [expandedEncounterId, setExpandedEncounterId] = useState<string | null>(null);
+  const [visitDetailsCache, setVisitDetailsCache] = useState<Record<string, VisitDetailState>>({});
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
 
   // Form states
@@ -183,6 +204,7 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
   // Fetch encounter history when viewing a patient's detail modal
   const selectedPatientId = selectedPatient?.patientId;
   useEffect(() => {
+    setExpandedEncounterId(null);
     if (!selectedPatientId) return;
     let cancelled = false;
     setIsLoadingVisitHistory(true);
@@ -216,6 +238,7 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
               });
           const statusLabel = statusVi[enc.status] || enc.status;
           return {
+            encounterId: enc.encounterId,
             date: `${dateStr} · ${enc.encounterCode}`,
             reason:
               enc.chiefComplaint?.reasonForVisit ||
@@ -226,6 +249,7 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
             specialty: enc.department?.departmentName || 'Khoa Tim mạch',
             prescription: '',
             notes: enc.chiefComplaint?.symptoms || undefined,
+            vitalSignSessions: enc.vitalSignSessions,
           };
         });
         setSelectedPatient((prev) =>
@@ -243,6 +267,47 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
       cancelled = true;
     };
   }, [selectedPatientId]);
+
+  const handleToggleVisitDetail = async (encounterId?: string) => {
+    if (!encounterId) return;
+    if (expandedEncounterId === encounterId) {
+      setExpandedEncounterId(null);
+      return;
+    }
+
+    setExpandedEncounterId(encounterId);
+    if (visitDetailsCache[encounterId]) return;
+
+    setVisitDetailsCache((prev) => ({
+      ...prev,
+      [encounterId]: { loading: true, diagnoses: [], treatment: null, prescriptions: [], followUpAppointments: [] },
+    }));
+
+    const [diagRes, treatRes, rxRes, apptRes] = await Promise.allSettled([
+      postTestConsultationService.getDiagnosisConclusions(encounterId),
+      postTestConsultationService.getTreatmentConsultation(encounterId),
+      prescriptionService.findMany({ encounterId }),
+      selectedPatient?.patientId
+        ? appointmentService.getAppointments({ patientId: selectedPatient.patientId })
+        : Promise.resolve([] as AppointmentItem[]),
+    ]);
+
+    const followUps =
+      apptRes.status === 'fulfilled' && Array.isArray(apptRes.value)
+        ? apptRes.value.filter((a) => a.sourceEncounterId === encounterId)
+        : [];
+
+    setVisitDetailsCache((prev) => ({
+      ...prev,
+      [encounterId]: {
+        loading: false,
+        diagnoses: diagRes.status === 'fulfilled' && Array.isArray(diagRes.value) ? diagRes.value : [],
+        treatment: treatRes.status === 'fulfilled' ? treatRes.value : null,
+        prescriptions: rxRes.status === 'fulfilled' && Array.isArray(rxRes.value) ? rxRes.value : [],
+        followUpAppointments: followUps,
+      },
+    }));
+  };
 
   // Filter patients based on search input & selected tab
   const filteredPatients = useMemo(() => {
@@ -813,57 +878,300 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
                         Bệnh nhân chưa có lượt khám nào được ghi nhận.
                       </div>
                     ) : (
-                      selectedPatient.visitHistory.map((visit, index) => (
-                        <div key={index} className="relative group">
+                      selectedPatient.visitHistory.map((visit, index) => {
+                        const isExpanded = !!visit.encounterId && expandedEncounterId === visit.encounterId;
+                        const detailState = visit.encounterId ? visitDetailsCache[visit.encounterId] : undefined;
+                        const latestVital = visit.vitalSignSessions?.[0];
+                        const getVitalVal = (...codes: string[]) => {
+                          const obs = latestVital?.observations?.find((o) =>
+                            o.item?.itemCode && codes.some((c) => c.toLowerCase() === o.item?.itemCode?.toLowerCase())
+                          );
+                          return obs?.observationValue;
+                        };
+                        const pulse = getVitalVal('HR', 'PULSE');
+                        const bpSys = getVitalVal('SBP', 'BP_SYS', 'BP_SYSTOLIC');
+                        const bpDia = getVitalVal('DBP', 'BP_DIA', 'BP_DIASTOLIC');
+                        const temp = getVitalVal('TEMP', 'TEMPERATURE');
+                        const spo2 = getVitalVal('SPO2');
+                        const resp = getVitalVal('RR', 'RESP', 'RESPIRATORY_RATE');
+                        const weight = getVitalVal('WEIGHT');
+                        const height = getVitalVal('HEIGHT');
 
-                          {/* Timeline Node Dot */}
-                          <div className="absolute -left-[31px] top-0 w-4 h-4 rounded-full bg-white border-4 border-indigo-600 flex items-center justify-center group-hover:scale-125 transition-all shadow-xs" />
+                        return (
+                          <div key={visit.encounterId || index} className="relative group">
 
-                          {/* Visit Card */}
-                          <div className="bg-white hover:bg-slate-50/50 border border-slate-200/80 rounded-2xl p-4 shadow-xs transition-all space-y-2">
-                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                              <span className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-700">
-                                <Calendar className="w-3.5 h-3.5" />
-                                <span>{visit.date}</span>
-                              </span>
-                              <span className="text-[10px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded">
-                                Lần khám {selectedPatient.visitHistory.length - index}
-                              </span>
-                            </div>
+                            {/* Timeline Node Dot */}
+                            <div className="absolute -left-[31px] top-0 w-4 h-4 rounded-full bg-white border-4 border-indigo-600 flex items-center justify-center group-hover:scale-125 transition-all shadow-xs" />
 
-                            <div className="space-y-1 text-slate-700">
-                              <p>
-                                <strong className="text-slate-800">Lý do khám:</strong> {visit.reason}
-                              </p>
-                              <p>
-                                <strong className="text-slate-800">Tình trạng lượt khám:</strong>{' '}
-                                <span className="text-[#0b3c8f] font-semibold">{visit.diagnosis}</span>
-                              </p>
-                              <p className="flex items-center gap-1 text-[11px] text-slate-500 font-semibold">
-                                <Stethoscope className="w-3.5 h-3.5 text-slate-400" />
-                                <span>Bác sĩ phụ trách: {visit.doctor} ({visit.specialty})</span>
-                              </p>
-                            </div>
-
-                            {(visit.prescription || visit.notes) && (
-                              <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1 text-[11px]">
-                                {visit.prescription && (
-                                  <p>
-                                    <strong className="text-slate-800 block">Đơn thuốc được kê:</strong>
-                                    <span className="text-slate-600 font-mono leading-relaxed">{visit.prescription}</span>
-                                  </p>
-                                )}
-                                {visit.notes && (
-                                  <p className="text-slate-500 italic mt-1 text-[10px]">
-                                    * Ghi chú tiếp nhận: {visit.notes}
-                                  </p>
-                                )}
+                            {/* Visit Card */}
+                            <div className="bg-white hover:bg-slate-50/50 border border-slate-200/80 rounded-2xl p-4 shadow-xs transition-all space-y-2">
+                              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                                <span className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-700">
+                                  <Calendar className="w-3.5 h-3.5" />
+                                  <span>{visit.date}</span>
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] bg-slate-100 text-slate-600 font-bold px-2 py-0.5 rounded">
+                                    Lần khám {selectedPatient.visitHistory.length - index}
+                                  </span>
+                                  {visit.encounterId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleVisitDetail(visit.encounterId)}
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 transition-colors cursor-pointer"
+                                    >
+                                      {isExpanded ? (
+                                        <>
+                                          <ChevronUp className="w-3.5 h-3.5" />
+                                          <span>Thu gọn</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <ChevronDown className="w-3.5 h-3.5" />
+                                          <span>Xem chi tiết</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            )}
-                          </div>
 
-                        </div>
-                      ))
+                              <div className="space-y-1 text-slate-700">
+                                <p>
+                                  <strong className="text-slate-800">Lý do khám:</strong> {visit.reason}
+                                </p>
+                                <p>
+                                  <strong className="text-slate-800">Tình trạng lượt khám:</strong>{' '}
+                                  <span className="text-[#0b3c8f] font-semibold">{visit.diagnosis}</span>
+                                </p>
+                                <p className="flex items-center gap-1 text-[11px] text-slate-500 font-semibold">
+                                  <Stethoscope className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>Bác sĩ phụ trách: {visit.doctor} ({visit.specialty})</span>
+                                </p>
+                              </div>
+
+                              {(visit.prescription || visit.notes) && (
+                                <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1 text-[11px]">
+                                  {visit.prescription && (
+                                    <p>
+                                      <strong className="text-slate-800 block">Đơn thuốc được kê:</strong>
+                                      <span className="text-slate-600 font-mono leading-relaxed">{visit.prescription}</span>
+                                    </p>
+                                  )}
+                                  {visit.notes && (
+                                    <p className="text-slate-500 italic mt-1 text-[10px]">
+                                      * Ghi chú tiếp nhận: {visit.notes}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+
+                              {isExpanded && (
+                                <div className="mt-3 pt-3 border-t border-slate-100 space-y-3 text-xs">
+                                  {/* Sinh hiệu */}
+                                  <div className="bg-rose-50/50 border border-rose-100 rounded-xl p-3 space-y-2">
+                                    <div className="text-[11px] font-extrabold text-rose-800 flex items-center gap-1.5">
+                                      <HeartPulse className="w-3.5 h-3.5 text-rose-600" />
+                                      <span>Chỉ số sinh hiệu</span>
+                                    </div>
+                                    {latestVital ? (
+                                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                                        {bpSys !== undefined && bpDia !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">Huyết áp</span>
+                                            <strong className="text-slate-800">{bpSys}/{bpDia} mmHg</strong>
+                                          </div>
+                                        )}
+                                        {pulse !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">Mạch</span>
+                                            <strong className="text-slate-800">{pulse} l/ph</strong>
+                                          </div>
+                                        )}
+                                        {temp !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">Nhiệt độ</span>
+                                            <strong className="text-slate-800">{temp} °C</strong>
+                                          </div>
+                                        )}
+                                        {spo2 !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">SpO2</span>
+                                            <strong className="text-slate-800">{spo2} %</strong>
+                                          </div>
+                                        )}
+                                        {resp !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">Nhịp thở</span>
+                                            <strong className="text-slate-800">{resp} l/ph</strong>
+                                          </div>
+                                        )}
+                                        {height !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">Chiều cao</span>
+                                            <strong className="text-slate-800">{height} cm</strong>
+                                          </div>
+                                        )}
+                                        {weight !== undefined && (
+                                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-rose-100">
+                                            <span className="text-slate-400 block text-[10px]">Cân nặng</span>
+                                            <strong className="text-slate-800">{weight} kg</strong>
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <p className="text-[11px] text-slate-500 italic">Chưa ghi nhận chỉ số sinh hiệu.</p>
+                                    )}
+                                  </div>
+
+                                  {detailState?.loading ? (
+                                    <div className="flex items-center gap-2 py-3 text-[11px] text-slate-500 font-semibold">
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                                      <span>Đang tải chẩn đoán, điều trị và đơn thuốc...</span>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      {/* Chẩn đoán & Điều trị */}
+                                      <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-3 space-y-2">
+                                        <div className="text-[11px] font-extrabold text-indigo-900 flex items-center gap-1.5">
+                                          <ClipboardList className="w-3.5 h-3.5 text-indigo-600" />
+                                          <span>Chẩn đoán & Kế hoạch điều trị</span>
+                                        </div>
+
+                                        {detailState?.diagnoses && detailState.diagnoses.length > 0 ? (
+                                          <div className="space-y-1.5">
+                                            {detailState.diagnoses.map((diag, dIdx) => (
+                                              <div
+                                                key={diag.diagnosisId || dIdx}
+                                                className="bg-white p-2 rounded-lg border border-indigo-100 text-[11px]"
+                                              >
+                                                <div className="flex items-center gap-1.5 flex-wrap font-bold text-slate-800">
+                                                  {diag.icd10Code && (
+                                                    <span className="font-mono text-[10px] bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
+                                                      {diag.icd10Code}
+                                                    </span>
+                                                  )}
+                                                  <span>{diag.diagnosisName || 'Chẩn đoán lâm sàng'}</span>
+                                                  {diag.isPrimary && (
+                                                    <span className="text-[9px] bg-rose-100 text-rose-700 font-extrabold px-1.5 py-0.5 rounded">
+                                                      Chính
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                {diag.notes && (
+                                                  <p className="text-slate-500 mt-0.5">{diag.notes}</p>
+                                                )}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        ) : (
+                                          <p className="text-[11px] text-slate-500 italic">Chưa có kết luận chẩn đoán.</p>
+                                        )}
+
+                                        {detailState?.treatment?.treatmentPlan && (
+                                          <div className="bg-white p-2 rounded-lg border border-indigo-100 text-[11px]">
+                                            <span className="text-slate-400 block text-[10px] font-bold">Kế hoạch điều trị:</span>
+                                            <p className="text-slate-800 mt-0.5">{detailState.treatment.treatmentPlan}</p>
+                                          </div>
+                                        )}
+                                      </div>
+
+                                      {/* Đơn thuốc */}
+                                      {detailState?.prescriptions && detailState.prescriptions.length > 0 && (
+                                        <div className="bg-emerald-50/50 border border-emerald-100 rounded-xl p-3 space-y-2">
+                                          <div className="text-[11px] font-extrabold text-emerald-900 flex items-center gap-1.5">
+                                            <Pill className="w-3.5 h-3.5 text-emerald-600" />
+                                            <span>Đơn thuốc đã kê</span>
+                                          </div>
+                                          {detailState.prescriptions.map((rx) => (
+                                            <div
+                                              key={rx.prescriptionId}
+                                              className="bg-white p-2.5 rounded-lg border border-emerald-100 space-y-1.5 text-[11px]"
+                                            >
+                                              <div className="flex items-center justify-between">
+                                                <span className="font-mono font-bold text-emerald-800">
+                                                  {rx.prescriptionCode}
+                                                </span>
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                                                  {rx.status === 'signed' ? 'Đã ký số' : rx.status === 'cancelled' ? 'Đã huỷ' : 'Bản nháp'}
+                                                </span>
+                                              </div>
+                                              {rx.items && rx.items.length > 0 && (
+                                                <ul className="space-y-1 text-slate-700 list-disc pl-4">
+                                                  {rx.items.map((item, iIdx) => (
+                                                    <li key={item.prescriptionItemId || iIdx}>
+                                                      <strong>{item.drug?.drugName || 'Thuốc'}</strong>
+                                                      {item.dosage ? ` · ${item.dosage}` : ''}
+                                                      {item.quantity ? ` (SL: ${item.quantity})` : ''}
+                                                    </li>
+                                                  ))}
+                                                </ul>
+                                              )}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+
+                                      {/* Lịch hẹn tái khám đã đặt */}
+                                      {detailState?.followUpAppointments && detailState.followUpAppointments.length > 0 && (
+                                        <div className="bg-purple-50/60 border border-purple-100 rounded-xl p-3 space-y-2">
+                                          <div className="text-[11px] font-extrabold text-purple-900 flex items-center gap-1.5">
+                                            <Calendar className="w-3.5 h-3.5 text-purple-600" />
+                                            <span>Lịch hẹn tái khám</span>
+                                          </div>
+                                          {detailState.followUpAppointments.map((fu) => {
+                                            const startTime = formatUtcTime(fu.slot?.slotStartTime || fu.appointmentTime);
+                                            const endTime = fu.slot?.slotEndTime ? formatUtcTime(fu.slot.slotEndTime) : '';
+                                            const timeRange = startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
+                                            const fuStatusMap: Record<string, string> = {
+                                              pending: 'Chờ xác nhận',
+                                              confirmed: 'Đã xác nhận',
+                                              checked_in: 'Đã check-in',
+                                              in_progress: 'Đang khám',
+                                              completed: 'Đã hoàn thành',
+                                              cancelled: 'Đã huỷ',
+                                              no_show: 'Vắng mặt',
+                                            };
+                                            return (
+                                              <div
+                                                key={fu.appointmentId}
+                                                className="bg-white p-2.5 rounded-lg border border-purple-100 space-y-1 text-[11px]"
+                                              >
+                                                <div className="flex items-center justify-between gap-2">
+                                                  <span className="font-mono font-bold text-purple-800">
+                                                    {fu.appointmentCode}
+                                                  </span>
+                                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                                                    {fuStatusMap[fu.status] || fu.status}
+                                                  </span>
+                                                </div>
+                                                <p className="text-slate-700">
+                                                  <strong>Thời gian:</strong>{' '}
+                                                  {new Date(fu.appointmentDate).toLocaleDateString('vi-VN')}
+                                                  {timeRange ? ` (${timeRange})` : ''}
+                                                </p>
+                                                {fu.doctor?.fullName && (
+                                                  <p className="text-slate-600">
+                                                    <strong>Bác sĩ:</strong> {fu.doctor.fullName}
+                                                  </p>
+                                                )}
+                                                {fu.reasonForVisit && (
+                                                  <p className="text-slate-500 italic">{fu.reasonForVisit}</p>
+                                                )}
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                          </div>
+                        );
+                      })
                     )}
                   </div>
 

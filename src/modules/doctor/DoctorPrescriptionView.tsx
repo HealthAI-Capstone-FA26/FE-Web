@@ -7,7 +7,7 @@ import {
   Download, Calendar, Search, Plus, Trash2, ShieldAlert,
   Award, Check, RefreshCw, User, X, Loader2, Save,
   CheckCircle, ArrowRight, Clock, FileText, CheckCheck,
-  AlertCircle
+  AlertCircle, Edit3, RotateCcw
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
@@ -20,6 +20,7 @@ import { drugCatalogService, type DrugCatalogItem as ApiDrugItem, type DrugCatal
 import {
   prescriptionService,
   type PrescriptionDetail,
+  type PrescriptionItemInput,
 } from '../../services/prescription';
 import { postTestConsultationService, formatFollowUpAppointment, type TreatmentConsultationItem } from '../../services/doctor/post-test-consultation.service';
 import { initialDiagnosisService } from '../../services/doctor/initial-diagnosis.service';
@@ -46,6 +47,7 @@ interface PrescriptionPatientInfo {
 }
 
 interface PrescribedDrugItem {
+  prescriptionItemId?: string;
   catalogCode: string;
   drugId?: string;
   name: string;
@@ -57,6 +59,36 @@ interface PrescribedDrugItem {
   duration: string;
   advice: string;
 }
+
+const mapPrescriptionItemsToUi = (items?: PrescriptionDetail['items']): PrescribedDrugItem[] => {
+  if (!items || items.length === 0) return [];
+  return items.map((item) => ({
+    prescriptionItemId: item.prescriptionItemId,
+    catalogCode: item.drug?.drugCode || item.drugId,
+    drugId: item.drugId,
+    name: item.drug?.drugName || 'Thuốc',
+    class: item.drug?.therapeuticClass || item.drug?.genericName || 'Thuốc điều trị',
+    dosage: item.dosage,
+    unit: item.drug?.unit || 'Viên',
+    quantity: Number(item.quantity),
+    route: item.routeDisplay || item.drug?.route || 'Uống',
+    duration: item.durationDays ? `${item.durationDays} ngày` : '5 ngày',
+    advice: item.instruction || '',
+  }));
+};
+
+const buildPrescriptionItemPayload = (item: PrescribedDrugItem): PrescriptionItemInput => {
+  const durationNum = parseInt(item.duration) || 5;
+  return {
+    drugId: item.drugId || item.catalogCode,
+    quantity: Number(item.quantity) || 1,
+    dosage: item.dosage || '1 viên/lần',
+    routeDisplay: item.route || 'Uống',
+    frequency: item.dosage.includes('x') ? item.dosage.split('x')[1]?.trim() || '2 lần/ngày' : '2 lần/ngày',
+    durationDays: durationNum,
+    instruction: item.advice || undefined,
+  };
+};
 
 export interface DoctorPrescriptionViewProps {
   onNavigateTab?: (tabId: string) => void;
@@ -155,6 +187,17 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
 
   // Prescription Drugs list
   const [prescribedList, setPrescribedList] = useState<PrescribedDrugItem[]>([]);
+  const [isMutatingItem, setIsMutatingItem] = useState(false);
+  const [isCancellingPrescription, setIsCancellingPrescription] = useState(false);
+  const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
+
+  // Inline edit state for a prescription item row
+  const [editingItemCode, setEditingItemCode] = useState<string | null>(null);
+  const [editDosage, setEditDosage] = useState('');
+  const [editQty, setEditQty] = useState<number>(1);
+  const [editRoute, setEditRoute] = useState('');
+  const [editDuration, setEditDuration] = useState('');
+  const [editAdvice, setEditAdvice] = useState('');
 
   // Follow-up appointment state
   const [followUpRequired, setFollowUpRequired] = useState<boolean>(false);
@@ -435,33 +478,21 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
         if (!isMounted) return;
 
         if (Array.isArray(prescriptions) && prescriptions.length > 0) {
-          const mainPrescription = prescriptions[0];
-          // Get full details
-          const detail = await prescriptionService.getById(mainPrescription.prescriptionId);
-          if (!isMounted) return;
+          const mainPrescription = prescriptions.find((p) => p.status !== 'cancelled');
+          if (mainPrescription) {
+            // Get full details
+            const detail = await prescriptionService.getById(mainPrescription.prescriptionId);
+            if (!isMounted) return;
 
-          setCurrentPrescription(detail);
+            setCurrentPrescription(detail);
 
-          if (detail.diagnosisId) {
-            setFinalDiagnosisId(detail.diagnosisId);
-          }
+            if (detail.diagnosisId) {
+              setFinalDiagnosisId(detail.diagnosisId);
+            }
 
-          // Populate prescribedList from items
-          if (detail.items && detail.items.length > 0) {
-            const mappedList: PrescribedDrugItem[] = detail.items.map((item) => ({
-              catalogCode: item.drug?.drugCode || item.drugId,
-              drugId: item.drugId,
-              name: item.drug?.drugName || 'Thuốc',
-              class: item.drug?.therapeuticClass || item.drug?.genericName || 'Thuốc điều trị',
-              dosage: item.dosage,
-              unit: item.drug?.unit || 'Viên',
-              quantity: Number(item.quantity),
-              route: item.routeDisplay || item.drug?.route || 'Uống',
-              duration: item.durationDays ? `${item.durationDays} ngày` : '5 ngày',
-              advice: item.instruction || '',
-            }));
-            setPrescribedList(mappedList);
+            setPrescribedList(mapPrescriptionItemsToUi(detail.items));
           } else {
+            setCurrentPrescription(null);
             setPrescribedList([]);
           }
 
@@ -569,9 +600,59 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
     localStorage.setItem('doctor_selected_patient_id', id);
   };
 
-  // Add drug action
-  const handleAddDrug = (e: React.FormEvent) => {
+  const syncPrescriptionState = (detail: PrescriptionDetail) => {
+    setCurrentPrescription(detail);
+    if (detail.diagnosisId) {
+      setFinalDiagnosisId(detail.diagnosisId);
+    }
+    setPrescribedList(mapPrescriptionItemsToUi(detail.items));
+  };
+
+  const resolveDiagnosisIdForEncounter = async (): Promise<string> => {
+    if (!activeEncounterId) {
+      throw new Error('Vui lòng chọn ca khám trước!');
+    }
+    let diagId = finalDiagnosisId;
+    if (!diagId) {
+      try {
+        const conclusions = await postTestConsultationService.getDiagnosisConclusions(activeEncounterId);
+        if (conclusions && conclusions.length > 0) {
+          diagId = conclusions[0].diagnosisId;
+          setFinalDiagnosisId(diagId);
+        }
+      } catch { }
+    }
+
+    if (!diagId) {
+      try {
+        const createdFinal = await postTestConsultationService.createDiagnosisConclusion(activeEncounterId, {
+          icd10Code: currentPatient?.icd10Code || 'I10',
+          diagnosisName:
+            currentPatient?.diagnosis && currentPatient.diagnosis !== 'Chưa có chẩn đoán chính thức'
+              ? currentPatient.diagnosis
+              : 'Chẩn đoán xác định chuyên khoa Tim mạch',
+          isPrimary: true,
+        });
+        diagId = createdFinal.diagnosisId;
+        setFinalDiagnosisId(diagId);
+      } catch { }
+    }
+
+    if (!diagId) {
+      throw new Error(
+        'Chưa có chẩn đoán chính thức (Final Diagnosis) cho ca khám này. Vui lòng lưu kết luận chẩn đoán ở Tab 2 trước khi kê đơn.'
+      );
+    }
+    return diagId;
+  };
+
+  // Add drug action (gọi POST /prescriptions nếu chưa có đơn nháp, hoặc POST /prescriptions/:id/items nếu đã có đơn nháp)
+  const handleAddDrug = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeEncounterId) {
+      showToast('info', 'Vui lòng chọn ca khám trước khi thêm thuốc!');
+      return;
+    }
     if (!activeDirectoryItem) {
       showToast('info', 'Vui lòng chọn thuốc từ danh mục!');
       return;
@@ -581,6 +662,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       showToast('info', 'Thuốc này đã tồn tại trong đơn thuốc!');
       return;
     }
+
     const newDrug: PrescribedDrugItem = {
       catalogCode: code,
       drugId: activeDirectoryItem.drugId,
@@ -593,12 +675,130 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       duration: customDuration,
       advice: customAdvice,
     };
-    setPrescribedList([...prescribedList, newDrug]);
+    const itemPayload = buildPrescriptionItemPayload(newDrug);
+
+    try {
+      setIsMutatingItem(true);
+      let updated: PrescriptionDetail;
+      if (currentPrescription?.prescriptionId && currentPrescription.status === 'draft') {
+        updated = await prescriptionService.addItem(currentPrescription.prescriptionId, itemPayload);
+        showToast('success', `Đã thêm ${newDrug.name} vào đơn nháp!`);
+      } else {
+        const diagId = await resolveDiagnosisIdForEncounter();
+        updated = await prescriptionService.create({
+          encounterId: activeEncounterId,
+          diagnosisId: diagId,
+          items: [itemPayload],
+        });
+        showToast('success', `Đã tạo đơn nháp và thêm ${newDrug.name}!`);
+      }
+      syncPrescriptionState(updated);
+    } catch (err: any) {
+      showToast('error', err?.message || 'Không thể thêm thuốc vào đơn.');
+    } finally {
+      setIsMutatingItem(false);
+    }
   };
 
-  // Delete drug action
-  const handleDeleteDrug = (code: string) => {
-    setPrescribedList(prescribedList.filter((item) => item.catalogCode !== code));
+  // Start editing a drug row
+  const handleStartEditDrug = (item: PrescribedDrugItem) => {
+    setEditingItemCode(item.catalogCode);
+    setEditDosage(item.dosage);
+    setEditQty(item.quantity);
+    setEditRoute(item.route);
+    setEditDuration(item.duration);
+    setEditAdvice(item.advice);
+  };
+
+  // Save edited drug row (gọi PATCH /prescriptions/:id/items/:itemId)
+  const handleSaveEditDrug = async (item: PrescribedDrugItem) => {
+    const editedItem: PrescribedDrugItem = {
+      ...item,
+      dosage: editDosage,
+      quantity: editQty,
+      route: editRoute,
+      duration: editDuration,
+      advice: editAdvice,
+    };
+
+    if (currentPrescription?.prescriptionId && currentPrescription.status === 'draft' && item.prescriptionItemId) {
+      try {
+        setIsMutatingItem(true);
+        const payload = buildPrescriptionItemPayload(editedItem);
+        const updated = await prescriptionService.updateItem(
+          currentPrescription.prescriptionId,
+          item.prescriptionItemId,
+          {
+            quantity: payload.quantity,
+            dosage: payload.dosage,
+            routeDisplay: payload.routeDisplay,
+            frequency: payload.frequency,
+            durationDays: payload.durationDays,
+            instruction: payload.instruction,
+          }
+        );
+        syncPrescriptionState(updated);
+        setEditingItemCode(null);
+        showToast('success', `Đã cập nhật dòng thuốc ${item.name}!`);
+      } catch (err: any) {
+        showToast('error', err?.message || 'Không thể cập nhật dòng thuốc.');
+      } finally {
+        setIsMutatingItem(false);
+      }
+      return;
+    }
+
+    setPrescribedList((prev) => prev.map((d) => (d.catalogCode === item.catalogCode ? editedItem : d)));
+    setEditingItemCode(null);
+  };
+
+  // Delete drug action (gọi DELETE /prescriptions/:id/items/:itemId nếu đã lưu DB)
+  const handleDeleteDrug = async (item: PrescribedDrugItem) => {
+    if (currentPrescription?.prescriptionId && currentPrescription.status === 'draft' && item.prescriptionItemId) {
+      try {
+        setIsMutatingItem(true);
+        const updated = await prescriptionService.removeItem(
+          currentPrescription.prescriptionId,
+          item.prescriptionItemId
+        );
+        syncPrescriptionState(updated);
+        if (editingItemCode === item.catalogCode) setEditingItemCode(null);
+        showToast('success', `Đã xoá ${item.name} khỏi đơn nháp!`);
+      } catch (err: any) {
+        showToast('error', err?.message || 'Không thể xoá dòng thuốc.');
+      } finally {
+        setIsMutatingItem(false);
+      }
+      return;
+    }
+
+    setPrescribedList((prev) => prev.filter((d) => d.catalogCode !== item.catalogCode));
+    if (editingItemCode === item.catalogCode) setEditingItemCode(null);
+  };
+
+  // Open cancel confirmation modal
+  const handleCancelPrescription = () => {
+    if (!currentPrescription?.prescriptionId) return;
+    setIsCancelConfirmOpen(true);
+  };
+
+  // Confirm cancelling prescription (POST /prescriptions/:id/cancel)
+  const confirmCancelPrescription = async () => {
+    if (!currentPrescription?.prescriptionId) return;
+    try {
+      setIsCancellingPrescription(true);
+      await prescriptionService.cancel(currentPrescription.prescriptionId);
+      setIsCancelConfirmOpen(false);
+      setCurrentPrescription(null);
+      setPrescribedList([]);
+      setSelectedStep(1);
+      setEditingItemCode(null);
+      showToast('success', 'Đã huỷ đơn thuốc cũ. Bạn có thể kê đơn thuốc mới.');
+    } catch (err: any) {
+      showToast('error', err?.message || 'Không thể huỷ đơn thuốc.');
+    } finally {
+      setIsCancellingPrescription(false);
+    }
   };
 
   // Save / Update Prescription to Backend API (POST /prescriptions or PATCH /prescriptions/:id/items)
@@ -615,19 +815,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
     try {
       setIsSavingPrescription(true);
 
-      const itemsPayload = prescribedList.map((item) => {
-        const durationNum = parseInt(item.duration) || 5;
-        return {
-          drugId: item.drugId || item.catalogCode,
-          quantity: Number(item.quantity) || 1,
-          dosage: item.dosage || '1 viên/lần',
-          routeDisplay: item.route || 'Uống',
-          frequency: item.dosage.includes('x') ? item.dosage.split('x')[1]?.trim() || '2 lần/ngày' : '2 lần/ngày',
-          durationDays: durationNum,
-          instruction: item.advice || undefined,
-        };
-      });
-
+      const itemsPayload = prescribedList.map(buildPrescriptionItemPayload);
       let updatedPrescription: PrescriptionDetail;
 
       if (currentPrescription?.prescriptionId && currentPrescription.status === 'draft') {
@@ -635,39 +823,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
           items: itemsPayload,
         });
       } else {
-        // Resolve final diagnosis (Backend bắt buộc diagnosisType === 'final')
-        let diagId = finalDiagnosisId;
-        if (!diagId) {
-          try {
-            const conclusions = await postTestConsultationService.getDiagnosisConclusions(activeEncounterId);
-            if (conclusions && conclusions.length > 0) {
-              diagId = conclusions[0].diagnosisId;
-              setFinalDiagnosisId(diagId);
-            }
-          } catch { }
-        }
-
-        if (!diagId) {
-          try {
-            const createdFinal = await postTestConsultationService.createDiagnosisConclusion(activeEncounterId, {
-              icd10Code: currentPatient?.icd10Code || 'I10',
-              diagnosisName:
-                currentPatient?.diagnosis && currentPatient.diagnosis !== 'Chưa có chẩn đoán chính thức'
-                  ? currentPatient.diagnosis
-                  : 'Chẩn đoán xác định chuyên khoa Tim mạch',
-              isPrimary: true,
-            });
-            diagId = createdFinal.diagnosisId;
-            setFinalDiagnosisId(diagId);
-          } catch { }
-        }
-
-        if (!diagId) {
-          throw new Error(
-            'Chưa có chẩn đoán chính thức (Final Diagnosis) cho ca khám này. Vui lòng lưu kết luận chẩn đoán ở Tab 2 trước khi kê đơn.'
-          );
-        }
-
+        const diagId = await resolveDiagnosisIdForEncounter();
         updatedPrescription = await prescriptionService.create({
           encounterId: activeEncounterId,
           diagnosisId: diagId,
@@ -675,15 +831,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
         });
       }
 
-      setCurrentPrescription(updatedPrescription);
-
-      // Refresh follow-up suggestion
-      try {
-        const sug = await prescriptionService.getFollowupSuggestion(updatedPrescription.prescriptionId);
-        if (sug?.suggestedDate) {
-          setFollowUpDate(sug.suggestedDate);
-        }
-      } catch { }
+      syncPrescriptionState(updatedPrescription);
 
       if (!silent) {
         showToast('success', 'Lưu đơn thuốc (bản nháp) thành công!');
@@ -990,40 +1138,16 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
     win.document.close();
   }, [activeEncounterId, timelineData, activeEncounter, user?.name, currentPatient, prescribedList, followUpDate, showToast]);
 
-  // Export / Print PDF (GET /prescriptions/:id/export & PATCH /prescriptions/:id/printed, fallback sang Phiếu kết quả EMR)
+  // In / Tải Phiếu kết quả khám EMR & đánh dấu đã in đơn thuốc (PATCH /prescriptions/:id/printed)
   const handlePrintPrescription = async () => {
-    if (!currentPrescription?.prescriptionId) {
-      await openMedicalReportPrintWindow();
-      return;
-    }
-    try {
-      const res = await prescriptionService.exportPdf(currentPrescription.prescriptionId);
+    if (currentPrescription?.prescriptionId) {
       await prescriptionService.markAsPrinted(currentPrescription.prescriptionId).catch(() => { });
-      if (res?.pdfUrl) {
-        window.open(res.pdfUrl, '_blank');
-      } else {
-        await openMedicalReportPrintWindow();
-      }
-    } catch {
-      await openMedicalReportPrintWindow();
     }
+    await openMedicalReportPrintWindow();
   };
 
   const handleDownloadPdf = async () => {
-    if (!currentPrescription?.prescriptionId) {
-      await openMedicalReportPrintWindow();
-      return;
-    }
-    try {
-      const res = await prescriptionService.exportPdf(currentPrescription.prescriptionId);
-      if (res?.pdfUrl) {
-        window.open(res.pdfUrl, '_blank');
-      } else {
-        await openMedicalReportPrintWindow();
-      }
-    } catch {
-      await openMedicalReportPrintWindow();
-    }
+    await openMedicalReportPrintWindow();
   };
 
   // Đặt lịch tái khám ở Bước 3 (PUT /post-test-consultation/encounters/:id/treatment-consultation)
@@ -1156,19 +1280,24 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   const isPrescriptionLocked = isPrescriptionSigned || isEncounterFinished;
 
   // Xác định bước hiện tại trong quy trình kê đơn 3 bước (4 = đã hoàn tất toàn bộ)
+  // Lưu ý: chỉ tự động chuyển sang bước 3 khi đã ký/hoàn tất; bước 1 -> 2 chỉ chuyển khi bác sĩ bấm "Lưu Bản Nháp"
   const currentStep = useMemo(() => {
     if (isEncounterFinished) return 4;
     if (isPrescriptionSigned) return 3;
-    if (currentPrescription?.prescriptionId && prescribedList.length > 0) return 2;
     return 1;
-  }, [isEncounterFinished, isPrescriptionSigned, currentPrescription?.prescriptionId, prescribedList.length]);
+  }, [isEncounterFinished, isPrescriptionSigned]);
 
   const [selectedStep, setSelectedStep] = useState<1 | 2 | 3>(1);
 
   useEffect(() => {
-    const next = (currentStep >= 3 ? 3 : currentStep) as 1 | 2 | 3;
-    setSelectedStep(next);
-  }, [currentStep, activeEncounterId]);
+    setSelectedStep(1);
+  }, [activeEncounterId]);
+
+  useEffect(() => {
+    if (currentStep >= 3) {
+      setSelectedStep(3);
+    }
+  }, [currentStep]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -1355,48 +1484,6 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                 );
               })}
             </div>
-          </div>
-
-          {/* Patient clinical details & allergy warning */}
-          <div className={`bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs space-y-4 ${isEncounterFinished ? 'flex-1' : ''}`}>
-            <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider border-b border-slate-100 pb-2">
-              Thông tin lâm sàng & Dị ứng
-            </h3>
-
-            {currentPatient ? (
-              <div className="space-y-3 text-xs">
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl space-y-1">
-                  <span className="font-extrabold text-rose-800 flex items-center gap-1.5 uppercase text-[9px] tracking-wider">
-                    <ShieldAlert className="w-4 h-4 text-rose-600" />
-                    <span>Tiền sử dị ứng thuốc:</span>
-                  </span>
-                  <p className="font-extrabold text-rose-950 leading-relaxed">
-                    {currentPatient.allergies}
-                  </p>
-                </div>
-
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                  <span className="font-extrabold text-slate-700 block uppercase text-[9px] tracking-wider">Chẩn đoán lâm sàng:</span>
-                  <div className="space-y-1 font-semibold text-slate-600">
-                    <div className="text-slate-800">
-                      Mã bệnh: <span className="font-mono bg-blue-700 text-white px-1.5 py-0.5 rounded text-[10px]">{currentPatient.icd10Code}</span>
-                    </div>
-                    <div className="text-slate-800 leading-snug">
-                      Tên bệnh: {currentPatient.diagnosis}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-blue-50/50 border border-blue-150 rounded-xl space-y-1 font-semibold text-slate-700">
-                  <span className="text-[9px] font-extrabold uppercase text-blue-800 block tracking-wider">Tiền sử bệnh án:</span>
-                  <p className="leading-snug text-slate-600">{currentPatient.history}</p>
-                </div>
-              </div>
-            ) : (
-              <div className="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                Chưa chọn ca khám
-              </div>
-            )}
           </div>
 
         </div>
@@ -1640,7 +1727,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-slate-500">{prescribedList.length} thuốc đã kê</span>
 
-                {!isPrescriptionLocked && (
+                {selectedStep === 1 && !isPrescriptionLocked && (
                   <button
                     type="button"
                     onClick={() => handleSavePrescription(false)}
@@ -1661,9 +1748,25 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                   </button>
                 )}
 
-                {/* Print/Download button if signed */}
+                {/* Print/Download & Cancel buttons if signed */}
                 {isPrescriptionSigned && (
                   <>
+                    {!isEncounterFinished && (
+                      <button
+                        type="button"
+                        onClick={handleCancelPrescription}
+                        disabled={isCancellingPrescription}
+                        className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer border border-rose-200 transition-colors disabled:opacity-50"
+                        title="Huỷ đơn đã ký để kê lại đơn mới"
+                      >
+                        {isCancellingPrescription ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        )}
+                        <span>Huỷ đơn để kê lại</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handlePrintPrescription}
@@ -1699,37 +1802,132 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                       <th className="py-2.5 px-3">Liều Dùng & Liều Lượng</th>
                       <th className="py-2.5 px-3 text-center">Số Lượng</th>
                       <th className="py-2.5 px-3">Thời gian</th>
-                      {!isPrescriptionLocked && <th className="py-2.5 px-3 text-center">Tác vụ</th>}
+                      {selectedStep === 1 && !isPrescriptionLocked && <th className="py-2.5 px-3 text-center">Tác vụ</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
-                    {prescribedList.map((d) => (
-                      <tr key={d.catalogCode} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-3">
-                          <span className="font-extrabold text-slate-850 block">{d.name}</span>
-                          <span className="text-[9px] text-slate-400 font-bold uppercase">{d.class}</span>
-                        </td>
-                        <td className="py-3 px-3">{d.route}</td>
-                        <td className="py-3 px-3">
-                          <span className="block text-slate-650">{d.dosage}</span>
-                          {d.advice && <span className="text-[9px] text-indigo-600 block italic leading-none mt-1">Lưu ý: {d.advice}</span>}
-                        </td>
-                        <td className="py-3 px-3 text-center font-black text-blue-900">{d.quantity} {d.unit}</td>
-                        <td className="py-3 px-3 font-bold text-slate-600">{d.duration}</td>
-                        {!isPrescriptionLocked && (
-                          <td className="py-3 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDrug(d.catalogCode)}
-                              className="p-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer border-none bg-transparent"
-                              title="Xóa thuốc"
-                            >
-                              <Trash2 className="w-4.5 h-4.5" />
-                            </button>
+                    {prescribedList.map((d) => {
+                      const isRowEditing = editingItemCode === d.catalogCode;
+                      return (
+                        <tr key={d.prescriptionItemId || d.catalogCode} className="hover:bg-slate-50/50">
+                          <td className="py-3 px-3">
+                            <span className="font-extrabold text-slate-850 block">{d.name}</span>
+                            <span className="text-[9px] text-slate-400 font-bold uppercase">{d.class}</span>
                           </td>
-                        )}
-                      </tr>
-                    ))}
+                          <td className="py-3 px-3">
+                            {isRowEditing ? (
+                              <input
+                                type="text"
+                                value={editRoute}
+                                onChange={(e) => setEditRoute(e.target.value)}
+                                className="w-20 p-1 rounded border border-slate-300 text-xs bg-white"
+                              />
+                            ) : (
+                              d.route
+                            )}
+                          </td>
+                          <td className="py-3 px-3">
+                            {isRowEditing ? (
+                              <div className="space-y-1">
+                                <input
+                                  type="text"
+                                  value={editDosage}
+                                  onChange={(e) => setEditDosage(e.target.value)}
+                                  placeholder="Liều dùng"
+                                  className="w-full p-1 rounded border border-slate-300 text-xs bg-white"
+                                />
+                                <input
+                                  type="text"
+                                  value={editAdvice}
+                                  onChange={(e) => setEditAdvice(e.target.value)}
+                                  placeholder="Lời dặn..."
+                                  className="w-full p-1 rounded border border-slate-200 text-[11px] bg-white"
+                                />
+                              </div>
+                            ) : (
+                              <>
+                                <span className="block text-slate-650">{d.dosage}</span>
+                                {d.advice && <span className="text-[9px] text-indigo-600 block italic leading-none mt-1">Lưu ý: {d.advice}</span>}
+                              </>
+                            )}
+                          </td>
+                          <td className="py-3 px-3 text-center font-black text-blue-900">
+                            {isRowEditing ? (
+                              <input
+                                type="number"
+                                min={1}
+                                value={editQty}
+                                onChange={(e) => setEditQty(Math.max(1, Number(e.target.value) || 1))}
+                                className="w-16 p-1 text-center rounded border border-slate-300 text-xs bg-white"
+                              />
+                            ) : (
+                              `${d.quantity} ${d.unit}`
+                            )}
+                          </td>
+                          <td className="py-3 px-3 font-bold text-slate-600">
+                            {isRowEditing ? (
+                              <input
+                                type="text"
+                                value={editDuration}
+                                onChange={(e) => setEditDuration(e.target.value)}
+                                className="w-20 p-1 rounded border border-slate-300 text-xs bg-white"
+                              />
+                            ) : (
+                              d.duration
+                            )}
+                          </td>
+                          {selectedStep === 1 && !isPrescriptionLocked && (
+                            <td className="py-3 px-3 text-center">
+                              <div className="inline-flex items-center gap-1">
+                                {isRowEditing ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveEditDrug(d)}
+                                      disabled={isMutatingItem}
+                                      className="p-1 text-emerald-600 hover:text-emerald-700 cursor-pointer border-none bg-transparent disabled:opacity-50"
+                                      title="Lưu dòng thuốc"
+                                    >
+                                      <Check className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingItemCode(null)}
+                                      disabled={isMutatingItem}
+                                      className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer border-none bg-transparent"
+                                      title="Huỷ sửa"
+                                    >
+                                      <X className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartEditDrug(d)}
+                                      disabled={isMutatingItem}
+                                      className="p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer border-none bg-transparent disabled:opacity-50"
+                                      title="Sửa thuốc"
+                                    >
+                                      <Edit3 className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteDrug(d)}
+                                      disabled={isMutatingItem}
+                                      className="p-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer border-none bg-transparent disabled:opacity-50"
+                                      title="Xóa thuốc"
+                                    >
+                                      <Trash2 className="w-4.5 h-4.5" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -2031,14 +2229,32 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <button
-                  onClick={handleOpenDigitalSignModal}
-                  disabled={prescribedList.length === 0 || isSavingPrescription || isEncounterFinished}
-                  className="px-6 py-3 bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-800 hover:to-indigo-800 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md cursor-pointer border-none flex items-center gap-2 shrink-0 transition-all uppercase tracking-wide"
-                >
-                  <FileCheck className="w-4.5 h-4.5 text-cyan-300" />
-                  <span>Ký Số Bác Sĩ & Đóng Đơn</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {currentPrescription?.prescriptionId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelPrescription}
+                      disabled={isCancellingPrescription || isSavingPrescription}
+                      className="px-4 py-3 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-extrabold text-xs rounded-xl cursor-pointer flex items-center gap-1.5 transition-all disabled:opacity-50"
+                      title="Huỷ đơn thuốc nháp này nếu muốn lập lại đơn mới"
+                    >
+                      {isCancellingPrescription ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <RotateCcw className="w-4 h-4" />
+                      )}
+                      <span>Huỷ Đơn Thuốc</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={handleOpenDigitalSignModal}
+                    disabled={prescribedList.length === 0 || isSavingPrescription || isEncounterFinished || isCancellingPrescription}
+                    className="px-6 py-3 bg-gradient-to-r from-blue-700 to-indigo-700 hover:from-blue-800 hover:to-indigo-800 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md cursor-pointer border-none flex items-center gap-2 shrink-0 transition-all uppercase tracking-wide"
+                  >
+                    <FileCheck className="w-4.5 h-4.5 text-cyan-300" />
+                    <span>Ký Số Bác Sĩ & Đóng Đơn</span>
+                  </button>
+                </div>
               )}
             </div>
           </BorderBeam>
@@ -2285,6 +2501,64 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
             >
               <CheckCheck className="w-3.5 h-3.5" />
               <span>Hoàn tất &amp; Đóng ca khám</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* CANCEL PRESCRIPTION CONFIRMATION MODAL */}
+      <Modal
+        isOpen={isCancelConfirmOpen}
+        onClose={() => {
+          if (!isCancellingPrescription) setIsCancelConfirmOpen(false);
+        }}
+        title="Xác Nhận Huỷ Đơn Thuốc"
+        subtitle={
+          currentPrescription?.prescriptionCode
+            ? `Mã đơn: ${currentPrescription.prescriptionCode}`
+            : undefined
+        }
+      >
+        <div className="py-3 text-center space-y-4">
+          <div className="w-14 h-14 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto border-2 border-rose-200 shadow-sm">
+            <AlertCircle className="w-7 h-7" />
+          </div>
+
+          <div className="space-y-1.5">
+            <h4 className="text-sm font-extrabold text-slate-900">
+              Bạn có chắc muốn huỷ đơn thuốc {currentPrescription?.prescriptionCode || ''} để kê lại đơn mới không?
+            </h4>
+            <p className="text-xs text-slate-500">
+              Đơn thuốc hiện tại sẽ chuyển sang trạng thái đã huỷ và bạn sẽ quay lại Bước 1 để kê đơn mới cho bệnh nhân.
+            </p>
+          </div>
+
+          <div className="pt-2 flex items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsCancelConfirmOpen(false)}
+              disabled={isCancellingPrescription}
+              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none disabled:opacity-50"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              onClick={confirmCancelPrescription}
+              disabled={isCancellingPrescription}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs rounded-xl cursor-pointer border-none disabled:opacity-50 flex items-center gap-1.5 shadow-xs"
+            >
+              {isCancellingPrescription ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Đang huỷ...</span>
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Xác Nhận Huỷ Đơn</span>
+                </>
+              )}
             </button>
           </div>
         </div>

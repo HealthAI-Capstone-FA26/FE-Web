@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
-  Pill, Calendar, FileText, Download, Printer, Clock,
+  Pill, Calendar, FileText, Clock,
   Stethoscope, CheckCircle2, AlertCircle, RefreshCw,
   Award, ShieldCheck, ChevronRight, User
 } from 'lucide-react';
@@ -11,6 +11,7 @@ import { prescriptionService, type PrescriptionDetail } from '../../services/pre
 import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
 import { patientService } from '../../services/patient/patient.service';
 import { RescheduleAppointmentModal } from './components/RescheduleAppointmentModal';
+import { formatUtcTime } from '../../utils/booking.utils';
 
 export const PatientPrescriptionsView: React.FC = () => {
   const [prescriptions, setPrescriptions] = useState<PrescriptionDetail[]>([]);
@@ -37,8 +38,8 @@ export const PatientPrescriptionsView: React.FC = () => {
       ]);
 
       if (prescriptionsRes.status === 'fulfilled' && Array.isArray(prescriptionsRes.value)) {
-        // Filter signed or active prescriptions
-        setPrescriptions(prescriptionsRes.value);
+        // Chỉ hiển thị đơn thuốc đã ký (ẩn đơn nháp hoặc đơn đã huỷ)
+        setPrescriptions(prescriptionsRes.value.filter((p) => p.status === 'signed'));
       } else {
         setPrescriptions([]);
       }
@@ -63,35 +64,6 @@ export const PatientPrescriptionsView: React.FC = () => {
   }, []);
 
   useWorkspaceRefresh(() => fetchData());
-
-  const handleDownloadPdf = async (prescriptionId: string) => {
-    try {
-      const res = await prescriptionService.exportPdf(prescriptionId);
-      if (res?.pdfUrl) {
-        window.open(res.pdfUrl, '_blank');
-      } else {
-        alert('Không tìm thấy tệp PDF đơn thuốc.');
-      }
-    } catch (err: any) {
-      alert(`Lỗi khi tải PDF đơn thuốc: ${err?.message || 'Thao tác thất bại'}`);
-    }
-  };
-
-  const handlePrintPrescription = async (prescriptionId: string) => {
-    try {
-      const res = await prescriptionService.exportPdf(prescriptionId);
-      if (res?.pdfUrl) {
-        const printWindow = window.open(res.pdfUrl, '_blank');
-        if (printWindow) {
-          printWindow.focus();
-        }
-      } else {
-        alert('Không tìm thấy tệp PDF để in.');
-      }
-    } catch (err: any) {
-      alert(`Lỗi khi in đơn thuốc: ${err?.message || 'Thao tác thất bại'}`);
-    }
-  };
 
   const getAppointmentStatusBadge = (status: AppointmentItem['status']) => {
     switch (status) {
@@ -226,25 +198,6 @@ export const PatientPrescriptionsView: React.FC = () => {
                         Ngày tạo: {new Date(p.createdAt).toLocaleDateString('vi-VN')} {p.signedAt ? `• Ký lúc: ${new Date(p.signedAt).toLocaleDateString('vi-VN')} ${new Date(p.signedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : ''}
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handlePrintPrescription(p.prescriptionId)}
-                        className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer border-none shadow-xs transition-colors"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-slate-600" />
-                        <span>In đơn</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadPdf(p.prescriptionId)}
-                        className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white font-extrabold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer border-none shadow-xs transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5 text-cyan-300" />
-                        <span>Tải PDF EMR</span>
-                      </button>
-                    </div>
                   </div>
 
                   {/* Body Info */}
@@ -370,7 +323,15 @@ export const PatientPrescriptionsView: React.FC = () => {
 
                     <div className="text-xs font-bold text-slate-500 flex items-center gap-1.5">
                       <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Ngày khám: {new Date(app.appointmentDate).toLocaleDateString('vi-VN')} {app.appointmentTime ? `(${app.appointmentTime.slice(0, 5)})` : ''}</span>
+                      {(() => {
+                        const timeLabel = formatUtcTime(app.slot?.slotStartTime || app.appointmentTime);
+                        return (
+                          <span>
+                            Ngày khám: {new Date(app.appointmentDate).toLocaleDateString('vi-VN')}{' '}
+                            {timeLabel ? `(${timeLabel})` : ''}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 
