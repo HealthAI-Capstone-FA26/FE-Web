@@ -9,6 +9,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { queueTicketService, type QueueTicketItem } from '../services/queue/queue-ticket.service';
+import { speakVietnameseText } from '../utils/vietnameseTts';
 
 export const KioskQueueTicketPage: React.FC = () => {
   const [currentTime, setCurrentTime] = useState<string>('');
@@ -87,18 +88,12 @@ export const KioskQueueTicketPage: React.FC = () => {
       // AudioContext có thể bị chặn nếu chưa có user gesture
     }
 
-    // Đọc số thứ tự bằng Tiếng Việt
-    if ('speechSynthesis' in window) {
-      try {
-        const text = `Số thứ tự của quý khách là ${code}. Xin vui lòng chờ gọi số tại quầy tiếp đón.`;
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.lang = 'vi-VN';
-        utterance.rate = 0.95;
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        // bỏ qua nếu browser không hỗ trợ voice
-      }
-    }
+    // Đọc số thứ tự bằng Tiếng Việt (Google TTS / voice vi-VN) sau tiếng chuông
+    const formattedCode = code.replace(/-/g, '').split('').join(' ');
+    const text = `Số thứ tự của quý khách là ${formattedCode}. Xin vui lòng chờ gọi số tại quầy tiếp đón.`;
+    setTimeout(() => {
+      speakVietnameseText(text);
+    }, 500);
   };
 
   const handleIssueTicket = async () => {

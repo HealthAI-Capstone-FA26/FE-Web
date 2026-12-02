@@ -11,6 +11,7 @@ import {
 
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
+import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import { icd10Service } from '../../services/icd10/icd10.service';
 import {
   postTestConsultationService,
@@ -94,7 +95,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   customDate,
 }) => {
   const { user } = useAuth();
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isTabActive = searchParams.get('tab') === 'icd10-diagnosis';
 
   const navigateTab = useCallback(
     (tabId: string) => {
@@ -302,7 +304,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
   // Fetch timeline có cache
   const fetchTimeline = useCallback(async (encounterId: string, forceRefresh = false) => {
-    if (!forceRefresh && timelineCache.current.has(encounterId)) {
+    const hasCached = timelineCache.current.has(encounterId);
+    if (!forceRefresh && hasCached) {
       setTimelineData(timelineCache.current.get(encounterId)!);
       setIsLoadingTimeline(false);
       postTestConsultationService.getTimeline(encounterId)
@@ -315,8 +318,10 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
         .catch(() => { /* silent fail */ });
       return;
     }
-    setTimelineData(null);
-    setIsLoadingTimeline(true);
+    if (!hasCached) {
+      setTimelineData(null);
+      setIsLoadingTimeline(true);
+    }
     try {
       const res = await postTestConsultationService.getTimeline(encounterId);
       timelineCache.current.set(encounterId, res);
@@ -325,7 +330,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       });
     } catch (err) {
       console.warn('Lỗi tải timeline ca khám:', err);
-      setTimelineData(null);
+      if (!hasCached) {
+        setTimelineData(null);
+      }
     } finally {
       setIsLoadingTimeline(false);
     }
@@ -338,6 +345,19 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
     }
     fetchTimeline(activeEncounterId);
   }, [activeEncounterId, fetchTimeline]);
+
+  // Tự động làm mới timeline mỗi khi bác sĩ chuyển sang tab Chẩn đoán bệnh (vì WorkspaceContainer giữ tab mounted)
+  useEffect(() => {
+    if (isTabActive && activeEncounterId) {
+      fetchTimeline(activeEncounterId, true);
+    }
+  }, [isTabActive, activeEncounterId, fetchTimeline]);
+
+  useWorkspaceRefresh(() => {
+    if (activeEncounterId) {
+      fetchTimeline(activeEncounterId, true);
+    }
+  });
 
   // Tải trước ngầm 2-3 ca tiếp theo trong hàng đợi
   useEffect(() => {
@@ -719,20 +739,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       return;
     }
 
-    // Giữ nguyên slot đã đặt nếu bác sĩ không chọn đổi lịch hẹn
-    const followUpSlotToSave =
-      bookedFollowUp && !isRescheduling ? bookedFollowUp.slotId : selectedSlotId;
-
-    if (followUpRequired) {
-      if (followUpIntervalDays < 1 || followUpIntervalDays > 730) {
-        setSubmitError('Số ngày hẹn tái khám phải nằm trong khoảng từ 1 đến 730 ngày.');
-        return;
-      }
-      if (!followUpSlotToSave) {
-        setSubmitError('Vui lòng chọn một khung giờ tái khám khả dụng cho bệnh nhân.');
-        return;
-      }
-    }
+    // Giữ nguyên lịch tái khám nếu đã đặt trước đó (việc đặt lịch tái khám được thực hiện tại Bước 3 ở Tab Kê đơn)
+    const hasExistingFollowUp = Boolean(bookedFollowUp && bookedFollowUp.status !== 'cancelled');
+    const followUpSlotToSave = hasExistingFollowUp ? bookedFollowUp?.slotId : undefined;
 
     setIsSubmitting(true);
     try {
@@ -744,15 +753,15 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
         notes: diagnosisNotes.trim() || undefined,
       });
 
-      // 2. Lưu tư vấn điều trị và hoàn tất lượt khám (PUT /post-test-consultation/encounters/:id/treatment-consultation)
+      // 2. Lưu tư vấn điều trị (PUT /post-test-consultation/encounters/:id/treatment-consultation)
       await postTestConsultationService.upsertTreatmentConsultation(activeEncounterId, {
         conditionExplanation: expNote.trim(),
         treatmentPlan: planNote.trim(),
         lifestyleAdvice: lifeNote.trim() || undefined,
         nutritionAdvice: nutritionNote.trim() || undefined,
-        followUpRequired,
-        followUpIntervalDays: followUpRequired ? Number(followUpIntervalDays) : undefined,
-        followUpSlotId: followUpRequired ? followUpSlotToSave : undefined,
+        followUpRequired: hasExistingFollowUp,
+        followUpIntervalDays: hasExistingFollowUp ? Number(followUpIntervalDays) : undefined,
+        followUpSlotId: followUpSlotToSave,
       });
 
       setIsSubmitSuccess(true);
@@ -1150,12 +1159,52 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     );
                   }
 
+                  if (event.type === 'ecg_recording') {
+                    return (
+                      <div key={idx} className="relative min-w-0">
+                        <span className="w-3.5 h-3.5 bg-cyan-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-cyan-100 flex items-center justify-center">
+                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
+                        </span>
+                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide">
+                          {eventTime} — Bản ghi điện tâm đồ (ECG)
+                        </span>
+                        <p className="font-extrabold text-slate-800 break-words leading-snug">
+                          {event.summary}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  if (event.type === 'ecg_ai_analysis') {
+                    const isAbnormal = /abnormal|high|critical/i.test(event.summary || '');
+                    return (
+                      <div key={idx} className="relative min-w-0">
+                        <span className={`w-3.5 h-3.5 rounded-full absolute -left-[32px] top-0.5 ring-4 flex items-center justify-center ${isAbnormal ? 'bg-rose-500 ring-rose-100' : 'bg-teal-600 ring-teal-100'
+                          }`}>
+                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
+                        </span>
+                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide">
+                          {eventTime} — Phân tích AI ECG
+                        </span>
+                        <p className={`font-extrabold break-words leading-snug ${isAbnormal ? 'text-rose-700' : 'text-slate-800'
+                          }`}>
+                          {event.summary}
+                        </p>
+                      </div>
+                    );
+                  }
+
                   return (
-                    <div key={idx} className="relative">
+                    <div key={idx} className="relative min-w-0">
                       <span className="w-3.5 h-3.5 bg-slate-400 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-slate-100 flex items-center justify-center">
                         <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
                       </span>
-                      <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">{eventTime} — {event.summary}</span>
+                      <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide">
+                        {eventTime}
+                      </span>
+                      <p className="font-extrabold text-slate-800 break-words leading-snug">
+                        {event.summary}
+                      </p>
                     </div>
                   );
                 })}
@@ -1670,189 +1719,6 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         className="w-full p-3 rounded-xl border border-slate-200 font-semibold outline-none focus:border-blue-600 text-xs text-slate-800 bg-white"
                       />
                     </div>
-
-                    {/* Follow-up appointment scheduling (SE05 followUpIntervalDays) */}
-                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <label className="flex items-center gap-2.5 text-xs font-black text-slate-800 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={followUpRequired}
-                            disabled={Boolean(bookedFollowUp) || isEncounterFinished}
-                            title={bookedFollowUp ? 'Ca khám đã có lịch tái khám đang hoạt động' : undefined}
-                            onChange={(e) => setFollowUpRequired(e.target.checked)}
-                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
-                          />
-                          <span className="flex items-center gap-1.5">
-                            <Calendar className="w-4 h-4 text-blue-600" />
-                            Yêu cầu tái khám định kỳ
-                          </span>
-                        </label>
-
-                        {bookedFollowUp && !isRescheduling ? (
-                          <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Đã đặt lịch tái khám
-                          </span>
-                        ) : followUpRequired && computedFollowUpDate ? (
-                          <span className="text-[11px] font-bold text-blue-700 bg-blue-100/70 border border-blue-200 px-3 py-1 rounded-full">
-                            Dự kiến tái khám: {computedFollowUpDate}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {bookedFollowUp && !isRescheduling && (() => {
-                        const info = formatFollowUpAppointment(bookedFollowUp);
-                        const isEditable =
-                          !isEncounterFinished &&
-                          ['pending', 'confirmed'].includes(bookedFollowUp.status);
-                        const statusLabel: Record<string, string> = {
-                          pending: 'Chờ xác nhận',
-                          confirmed: 'Đã xác nhận',
-                          checked_in: 'Đã check-in',
-                          completed: 'Đã khám',
-                          no_show: 'Không đến',
-                        };
-                        return (
-                          <div className="pt-2 border-t border-slate-200/80 animate-in fade-in duration-150">
-                            <div className="p-3.5 bg-white border border-emerald-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                              <div className="flex items-start gap-3">
-                                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-                                  <Calendar className="w-5 h-5" />
-                                </div>
-                                <div className="space-y-0.5 text-xs">
-                                  <p className="font-black text-slate-900">
-                                    {info.weekday}, {info.dateText}
-                                    {info.timeText && <span className="text-emerald-700"> • {info.timeText}</span>}
-                                  </p>
-                                  <p className="text-slate-500 font-medium flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                    <span>
-                                      Mã lịch hẹn:{' '}
-                                      <span className="font-mono font-bold text-slate-700">{bookedFollowUp.appointmentCode}</span>
-                                    </span>
-                                    <span className="text-slate-300">|</span>
-                                    <span>
-                                      Trạng thái:{' '}
-                                      <span className="font-bold text-slate-700">
-                                        {statusLabel[bookedFollowUp.status] || bookedFollowUp.status}
-                                      </span>
-                                    </span>
-                                  </p>
-                                </div>
-                              </div>
-                              {isEditable && (
-                                <button
-                                  type="button"
-                                  onClick={() => setIsRescheduling(true)}
-                                  className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-                                >
-                                  Đổi lịch hẹn
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {followUpRequired && (!bookedFollowUp || isRescheduling) && (
-                        <div className="space-y-2.5 pt-2 border-t border-slate-200/80 animate-in fade-in duration-150">
-                          {isRescheduling && bookedFollowUp && (
-                            <div className="flex items-center justify-between gap-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-800 font-semibold">
-                              <span>
-                                Đang đổi lịch hẹn {bookedFollowUp.appointmentCode}. Lịch cũ sẽ được thay thế khi bấm lưu.
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setIsRescheduling(false)}
-                                className="text-amber-900 font-bold hover:underline cursor-pointer shrink-0"
-                              >
-                                Giữ lịch cũ
-                              </button>
-                            </div>
-                          )}
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-bold text-slate-600">Chọn nhanh khoảng cách:</span>
-                            {[
-                              { label: '7 ngày (1 tuần)', days: 7 },
-                              { label: '14 ngày (2 tuần)', days: 14 },
-                              { label: '30 ngày (1 tháng)', days: 30 },
-                              { label: '60 ngày (2 tháng)', days: 60 },
-                              { label: '90 ngày (3 tháng)', days: 90 },
-                            ].map((pill) => (
-                              <button
-                                key={pill.days}
-                                type="button"
-                                onClick={() => setFollowUpIntervalDays(pill.days)}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer border transition-all ${followUpIntervalDays === pill.days
-                                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                  }`}
-                              >
-                                {pill.label}
-                              </button>
-                            ))}
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <label className="text-xs font-semibold text-slate-700">
-                              Số ngày tới lần tái khám tiếp theo:
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={730}
-                              value={followUpIntervalDays}
-                              onChange={(e) => setFollowUpIntervalDays(Math.max(1, Math.min(730, Number(e.target.value) || 1)))}
-                              className="w-24 px-3 py-1.5 rounded-xl border border-slate-200 font-mono font-bold text-xs text-slate-900 outline-none focus:border-blue-600 bg-white"
-                            />
-                            <span className="text-xs text-slate-500 font-medium">ngày (1 - 730 ngày)</span>
-                          </div>
-
-                          {/* Bộ chọn khung giờ khám khả dụng */}
-                          <div className="space-y-2 pt-2 border-t border-slate-200">
-                            <div className="flex items-center justify-between">
-                              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                                <Clock className="w-3.5 h-3.5 text-blue-600" />
-                                <span>Chọn khung giờ tái khám của Bác sĩ (Slot):</span>
-                              </label>
-                              {isLoadingSlots && (
-                                <span className="text-[11px] text-blue-600 font-medium animate-pulse flex items-center gap-1">
-                                  <Loader2 className="w-3 h-3 animate-spin" /> Đang tìm khung giờ trống...
-                                </span>
-                              )}
-                            </div>
-
-                            {availableSlots.length > 0 ? (
-                              <div className="flex flex-wrap gap-2 pt-1">
-                                {availableSlots.map((slot) => {
-                                  const isSel = selectedSlotId === slot.slotId;
-                                  const startTime = (slot.slotStartTime || '').slice(11, 16) || (slot as any).startTime || '';
-                                  const endTime = (slot.slotEndTime || '').slice(11, 16) || (slot as any).endTime || '';
-                                  return (
-                                    <button
-                                      key={slot.slotId}
-                                      type="button"
-                                      onClick={() => setSelectedSlotId(slot.slotId)}
-                                      className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${isSel
-                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs ring-2 ring-blue-300'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                                        }`}
-                                    >
-                                      {startTime} - {endTime}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            ) : !isLoadingSlots ? (
-                              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-medium flex items-center gap-2">
-                                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                                <span>Không có khung giờ làm việc còn trống trong ngày này. Vui lòng chọn số ngày khác.</span>
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                      )}
-                    </div>
                   </div>
 
                   {/* Submit Error Toast */}
@@ -1873,55 +1739,55 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
                 </fieldset>
 
-                  {/* Submit button / Finished footer (outside disabled fieldset so button stays clickable) */}
-                  <div className="pt-2 flex flex-col sm:flex-row items-end sm:items-center justify-between gap-3">
-                    {isEncounterFinished ? (
-                      <div className="w-full text-xs text-slate-700 bg-slate-100 px-4 py-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-600">
-                          Ca khám đã hoàn tất &amp; đóng hồ sơ bệnh án (Đã xong). Hồ sơ chẩn đoán &amp; tư vấn đã được khóa.
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (activeEncounterId) {
-                              localStorage.setItem('doctor_selected_patient_id', activeEncounterId);
-                            }
-                            navigateTab('prescription');
-                          }}
-                          className="px-3.5 py-1.5 bg-white text-blue-700 hover:bg-blue-50 border border-slate-300 rounded-lg font-bold text-xs cursor-pointer transition-colors shadow-2xs shrink-0"
-                        >
-                          Xem đơn thuốc &rarr;
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        {!timelineData?.readyForConclusion && (
-                          <div className="text-xs text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-200 flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                            <span>Chưa đủ điều kiện: Cần hoàn tất tất cả cận lâm sàng để ra kết luận chính thức.</span>
-                          </div>
-                        )}
+                {/* Submit button / Finished footer (outside disabled fieldset so button stays clickable) */}
+                <div className="pt-2 flex flex-col sm:flex-row items-end sm:items-center justify-between gap-3">
+                  {isEncounterFinished ? (
+                    <div className="w-full text-xs text-slate-700 bg-slate-100 px-4 py-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-600">
+                        Ca khám đã hoàn tất &amp; đóng hồ sơ bệnh án (Đã xong). Hồ sơ chẩn đoán &amp; tư vấn đã được khóa.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (activeEncounterId) {
+                            localStorage.setItem('doctor_selected_patient_id', activeEncounterId);
+                          }
+                          navigateTab('prescription');
+                        }}
+                        className="px-3.5 py-1.5 bg-white text-blue-700 hover:bg-blue-50 border border-slate-300 rounded-lg font-bold text-xs cursor-pointer transition-colors shadow-2xs shrink-0"
+                      >
+                        Xem đơn thuốc &rarr;
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {!timelineData?.readyForConclusion && (
+                        <div className="text-xs text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-200 flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>Chưa đủ điều kiện: Cần hoàn tất tất cả cận lâm sàng để ra kết luận chính thức.</span>
+                        </div>
+                      )}
 
-                        <button
-                          type="submit"
-                          disabled={isSubmitting || !timelineData?.readyForConclusion}
-                          className="px-6 py-3.5 bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-md cursor-pointer border-none flex items-center gap-2 uppercase tracking-wide transition-all active:scale-98"
-                        >
-                          {isSubmitting ? (
-                            <>
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                              <span>Đang lưu chẩn đoán &amp; tư vấn...</span>
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle2 className="w-4 h-4" />
-                              <span>Ghi Nhận Kết Luận Chẩn Đoán &amp; Chuyển Kê Đơn</span>
-                            </>
-                          )}
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || !timelineData?.readyForConclusion}
+                        className="px-6 py-3.5 bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-md cursor-pointer border-none flex items-center gap-2 uppercase tracking-wide transition-all active:scale-98"
+                      >
+                        {isSubmitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Đang lưu chẩn đoán &amp; tư vấn...</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>Ghi Nhận Kết Luận Chẩn Đoán &amp; Chuyển Kê Đơn</span>
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
               </form>
             </>
           )}

@@ -23,6 +23,7 @@ import { LiquidChromeButton } from '../../components/common/LiquidChromeButton';
 import { queueTicketService, type QueueTicketItem } from '../../services/queue/queue-ticket.service';
 import { doctorService, type DoctorResponse } from '../../services/doctor/doctor.service';
 import { encounterService } from '../../services/encounter/encounter.service';
+import { getVietnameseVoice, speakVietnameseText } from '../../utils/vietnameseTts';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
 import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
 import { patientService } from '../../services/patient/patient.service';
@@ -80,34 +81,6 @@ const playQueueChime = (): Promise<void> => {
   });
 };
 
-// Helper lấy danh sách giọng đọc và ưu tiên giọng Tiếng Việt chuẩn
-const getVietnameseVoice = (selectedVoiceURI?: string): SpeechSynthesisVoice | null => {
-  if (!('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
-  if (voices.length === 0) return null;
-
-  if (selectedVoiceURI && selectedVoiceURI !== 'google_tts_vi') {
-    const found = voices.find((v) => v.voiceURI === selectedVoiceURI);
-    if (found) return found;
-  }
-
-  // Ưu tiên 1: Giọng Tiếng Việt chuẩn (vi-VN) như Google Tiếng Việt hoặc Microsoft HoaiMy / NamMinh / Microsoft An
-  const viVoice = voices.find((v) => {
-    const lang = v.lang.toLowerCase();
-    const name = v.name.toLowerCase();
-    return (
-      lang.startsWith('vi') ||
-      name.includes('tiếng việt') ||
-      name.includes('vietnamese') ||
-      name.includes('hoaimy') ||
-      name.includes('namminh') ||
-      /\bmicrosoft an\b/.test(name)
-    );
-  });
-
-  return viVoice || null;
-};
-
 // Helper đọc loa phát thanh gọi số bằng tiếng Việt (Web Speech API + Google TTS Fallback)
 const speakQueueAnnouncement = (
   ticketCode: string,
@@ -124,54 +97,9 @@ const speakQueueAnnouncement = (
   // Câu phát thanh chuẩn bệnh viện: "Xin mời quý khách / bệnh nhân Nguyễn Văn A, số thứ tự B 0 0 1, đến Quầy 01"
   const textToSpeak = `Xin mời ${nameStr}, số thứ tự ${formattedCode}, đến ${counterStr}.`;
 
-  const nativeViVoice = getVietnameseVoice(selectedVoiceURI);
-
-  const playSpeech = () => {
-    // Trường hợp chọn giọng đọc Tiếng Việt chuẩn của Trình duyệt (nếu máy có cài)
-    if (nativeViVoice && selectedVoiceURI !== 'google_tts_vi') {
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(textToSpeak);
-        utterance.lang = 'vi-VN';
-        utterance.rate = 0.88; // Tốc độ đọc vừa phải, chuẩn loa thông báo
-        utterance.pitch = 1.0;
-        utterance.voice = nativeViVoice;
-        window.speechSynthesis.speak(utterance);
-      }
-    } else {
-      // Trường hợp máy tính chưa cài giọng Tiếng Việt trong Windows/Chrome -> Dùng Google TTS Audio Tiếng Việt chuẩn
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      const encodedText = encodeURIComponent(textToSpeak);
-      // Ưu tiên 1: Sử dụng proxy /tts-proxy (Vite dev proxy hoặc Vercel rewrite -> /api/tts)
-      const proxyUrl = `/tts-proxy/translate_tts?ie=UTF-8&q=${encodedText}&tl=vi&client=tw-ob`;
-      // Fallback 1: Gọi trực tiếp Vercel Serverless Function /api/tts (có gắn Referer & User-Agent phía server)
-      const vercelApiUrl = `/api/tts?q=${encodedText}&tl=vi`;
-
-      const audio = new Audio(proxyUrl);
-      audio.play().catch(() => {
-        const apiAudio = new Audio(vercelApiUrl);
-        apiAudio.play().catch((err) => {
-          console.warn('Lỗi phát âm thanh Google TTS:', err);
-          // Fallback 2: Chỉ dùng Web Speech API nếu tìm thấy giọng Tiếng Việt (tránh giọng David/English đọc tiếng Việt)
-          if ('speechSynthesis' in window) {
-            const viVoice = getVietnameseVoice();
-            if (viVoice) {
-              const utterance = new SpeechSynthesisUtterance(textToSpeak);
-              utterance.lang = 'vi-VN';
-              utterance.voice = viVoice;
-              window.speechSynthesis.speak(utterance);
-            }
-          }
-        });
-      });
-    }
-  };
-
   // Phát nhạc chuông trước, sau đó phát câu đọc
   playQueueChime().then(() => {
-    playSpeech();
+    speakVietnameseText(textToSpeak, selectedVoiceURI);
   });
 };
 

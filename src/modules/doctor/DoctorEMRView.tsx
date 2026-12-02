@@ -1079,6 +1079,19 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   );
 
   const [showClinicalExamAfterOrder, setShowClinicalExamAfterOrder] = useState(false);
+  const [showAdditionalOrderForm, setShowAdditionalOrderForm] = useState(false);
+  const activeEncounterStatus =
+    verifiedEncounterDetail?.status ||
+    apiEncounters.find((e) => e.encounterId === activeEncounterId)?.status;
+  const canOrderAdditionalTests =
+    activeEncounterStatus === 'in_progress' ||
+    activeEncounterStatus === 'awaiting_diagnostics' ||
+    activeEncounterStatus === 'diagnostics_in_progress' ||
+    activeEncounterStatus === 'awaiting_review';
+
+  useEffect(() => {
+    setShowAdditionalOrderForm(false);
+  }, [activeEncounterId]);
 
   const handleToggleCatalogItem = (testTypeId: string) => {
     setSelectedTestTypeIds((prev) =>
@@ -1192,6 +1205,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
         `Đã lập phiếu chỉ định ${orderResult.orderCode} thành công! Ca khám đã được chuyển sang Quầy Thu phí.`
       );
       setOrderNotes('');
+      setSelectedTestTypeIds([]);
+      setShowAdditionalOrderForm(false);
 
       // Cập nhật trạng thái quy trình & refresh danh sách phiếu
       setPatientWorkflowStates((prev) => {
@@ -1496,6 +1511,15 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                               {showClinicalExamAfterOrder ? 'Ẩn Khám lâm sàng' : 'Xem / Sửa Khám lâm sàng'}
                             </button>
                           )}
+                          {canOrderAdditionalTests && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAdditionalOrderForm((prev) => !prev)}
+                              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              {showAdditionalOrderForm ? 'Ẩn form chỉ định' : '+ Chỉ định thêm CLS'}
+                            </button>
+                          )}
                           {currentWorkflowState === 'completed' && (
                             <button
                               type="button"
@@ -1529,6 +1553,22 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                           setPreliminaryDiag={setPreliminaryDiag}
                           onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
                           examWarningMsg={examWarningMsg}
+                        />
+                      )}
+
+                      {canOrderAdditionalTests && showAdditionalOrderForm && (
+                        <TestOrderCreationCard
+                          services={servicesCatalog}
+                          isLoadingServices={isLoadingServices}
+                          selectedTestTypeIds={selectedTestTypeIds}
+                          onToggleCatalogItem={handleToggleCatalogItem}
+                          totalEstimatedCost={totalEstimatedCost}
+                          orderNotes={orderNotes}
+                          setOrderNotes={setOrderNotes}
+                          isSubmittingOrder={isSubmittingOrder}
+                          submitSuccessMsg={submitSuccessMsg}
+                          submitErrorMsg={submitErrorMsg}
+                          onSubmitOrder={handleConfirmDiagnosis}
                         />
                       )}
                     </>
