@@ -504,6 +504,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               )}
             </NavLink>
 
+            {/* Tạm ẩn tab Bệnh án (Hồ sơ Y tế & Tiền sử) trên bottom nav mobile
             <NavLink
               to="/benh-nhan/ho-so-y-te"
               onClick={() => setIsProfileOpen(false)}
@@ -539,6 +540,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 </>
               )}
             </NavLink>
+            */}
 
             {/* Tạm ẩn tab Khai báo trên bottom nav mobile
             <NavLink
