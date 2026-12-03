@@ -1,4 +1,5 @@
 import { apiFetch } from '../api';
+import { formatServiceName } from '../../utils/serviceName';
 import type { LabRoomItem } from './lab-room.service';
 import type { LabTaskExceptionReason, ResolveExceptionPayload } from '../../types/lab-exception';
 
@@ -144,7 +145,7 @@ export function normalizeLabTask(raw: any): LabTaskItem {
       ? {
           testTypeId: service.serviceId || service.testTypeId,
           testCode: service.serviceCode || service.testCode,
-          testName: service.serviceName || service.testName,
+          testName: formatServiceName(service.serviceName || service.testName),
           category: service.category || service.modality || 'blood_test',
           resultKind: service.resultKind,
           specimenType: service.specimenType || 'Máu tĩnh mạch',

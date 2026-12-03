@@ -52,7 +52,18 @@ export function useEcgRecording(taskId: string | null) {
     try {
       const d = await ecgService.getRecording(selectedId);
       setDetail(d);
-      setRecordings((prev) => prev.map((r) => (r.id === d.id ? { ...r, status: d.status, latestAnalysis: d.latestAnalysis } : r)));
+      setRecordings((prev) =>
+        prev.map((r) =>
+          r.id === d.id
+            ? {
+                ...r,
+                status: d.status,
+                latestAnalysis: d.latestAnalysis,
+                currentAnalysis: d.currentAnalysis,
+              }
+            : r,
+        ),
+      );
     } catch (err) {
       if (!silent) setListError(ecgErrorMessage(err, 'load'));
     } finally {

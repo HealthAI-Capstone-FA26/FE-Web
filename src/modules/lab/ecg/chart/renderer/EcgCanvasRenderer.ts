@@ -39,7 +39,6 @@ export interface EcgRendererOptions {
   viewStartMs: number;
   viewEndMs: number;
   anomalies: EcgAnomalyEvent[];
-  secondaryAnomalies?: EcgAnomalyEvent[];
   selectedEventId?: string | null;
   hoveredEventId?: string | null;
   colorBySeverity: boolean;
@@ -215,7 +214,6 @@ export class EcgCanvasRenderer {
       viewStartMs,
       viewEndMs,
       anomalies,
-      secondaryAnomalies,
       selectedEventId,
       hoveredEventId,
       colorBySeverity,
@@ -249,7 +247,6 @@ export class EcgCanvasRenderer {
       viewStartMs,
       viewEndMs,
       anomalies: visibleAnomalies,
-      secondaryAnomalies,
       selectedEventId,
       hoveredEventId,
       colorBySeverity,

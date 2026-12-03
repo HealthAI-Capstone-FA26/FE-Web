@@ -68,6 +68,7 @@ export interface EcgAnalysis {
   } | null;
   inferenceLatencyMs: number | null;
   errorCode?: string | null;
+  isCurrent?: boolean;
   modelName?: string;
   modelVersion?: string;
   createdAt?: string;
@@ -95,8 +96,10 @@ export interface EcgRecording {
   createdAt: string;
   patientName: string | null;
   encounterCode: string | null;
-  /** Tóm tắt analysis hiện hành (có trong list). */
+  /** Tóm tắt analysis mới nhất (kể cả queued/running/failed). */
   latestAnalysis: EcgAnalysis | null;
+  /** Analysis đang có hiệu lực hiển thị (isCurrent = true). */
+  currentAnalysis: EcgAnalysis | null;
 }
 
 export interface EcgRecordingDetail extends EcgRecording {

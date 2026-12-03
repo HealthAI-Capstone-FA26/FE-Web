@@ -6,7 +6,7 @@ import {
   Search, CheckCircle2, Clock, FileText,
   Clipboard, BookOpen, AlertCircle, ArrowRight, User, Loader2,
   Eye, Image as ImageIcon, ExternalLink, RefreshCw, X, AlertTriangle, Check, FlaskConical,
-  Stethoscope, Calendar, Activity
+  Stethoscope, Calendar, Activity, Maximize2
 } from 'lucide-react';
 
 import { Badge } from '../../components/common/Badge';
@@ -23,6 +23,8 @@ import { type TimelineEvent } from '../../services/doctor/case-timeline.service'
 import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
 import { appointmentService, type AppointmentSlotResponse } from '../../services/appointment/appointment.service';
 import { resolveAttachmentUrl } from '../../services/lab/lab-result.service';
+import { formatServiceName } from '../../utils/serviceName';
+import { EmrTimelineModal } from './components/EmrTimelineModal';
 import { useAuth } from '../../context/AuthContext';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
 
@@ -130,6 +132,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const [isLoadingEncounters, setIsLoadingEncounters] = useState(false);
   const [timelineData, setTimelineData] = useState<PostTestTimelineResponse | null>(null);
   const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
+  const [isTimelineOpen, setIsTimelineOpen] = useState(false);
+  const [timelineLastUpdatedAt, setTimelineLastUpdatedAt] = useState<Date | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
   const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null);
   const [selectedLabEvent, setSelectedLabEvent] = useState<TimelineEvent | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -304,16 +309,19 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
   // Fetch timeline có cache
   const fetchTimeline = useCallback(async (encounterId: string, forceRefresh = false) => {
+    setTimelineError(null);
     const hasCached = timelineCache.current.has(encounterId);
     if (!forceRefresh && hasCached) {
       setTimelineData(timelineCache.current.get(encounterId)!);
       setIsLoadingTimeline(false);
+      setTimelineLastUpdatedAt(new Date());
       postTestConsultationService.getTimeline(encounterId)
         .then((res) => {
           timelineCache.current.set(encounterId, res);
           setTimelineData((prev) =>
             prev?.encounter?.encounterId === encounterId ? res : prev
           );
+          setTimelineLastUpdatedAt(new Date());
         })
         .catch(() => { /* silent fail */ });
       return;
@@ -328,8 +336,10 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       setTimelineData((prev) => {
         return activeEncounterId === encounterId ? res : prev;
       });
+      setTimelineLastUpdatedAt(new Date());
     } catch (err) {
       console.warn('Lỗi tải timeline ca khám:', err);
+      setTimelineError(err instanceof Error ? err.message : 'Không tải được tiến trình bệnh án điện tử.');
       if (!hasCached) {
         setTimelineData(null);
       }
@@ -953,277 +963,80 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
           </div>
 
 
-          {/* EMR Timeline View */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-blue-700 animate-pulse shrink-0" />
-                <span>Tiến trình bệnh án điện tử</span>
-              </h3>
-              {activeEncounterId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    timelineCache.current.delete(activeEncounterId);
-                    fetchTimeline(activeEncounterId, true);
-                  }}
-                  disabled={isLoadingTimeline}
-                  className="text-xs text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <RefreshCw className={`w-3 h-3 shrink-0 ${isLoadingTimeline ? 'animate-spin' : ''}`} />
-                  <span>Cập nhật</span>
-                </button>
-              )}
-            </div>
+          {/* EMR Timeline Trigger Card */}
+          {(() => {
+            const validTl =
+              timelineData?.encounter?.encounterId === activeEncounterId ? timelineData : null;
+            const eventCount = validTl?.timeline?.length ?? 0;
+            const hasCompletedCls = Boolean(
+              validTl?.timeline?.some(
+                (ev) =>
+                  ev.type === 'lab_result' ||
+                  ev.type === 'diagnostic_result' ||
+                  ev.type === 'ecg_ai_analysis',
+              ),
+            );
+            const updatedTimeText = timelineLastUpdatedAt
+              ? timelineLastUpdatedAt.toLocaleTimeString('vi-VN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : null;
 
-            {isLoadingTimeline ? (
-              <div className="py-8 flex flex-col items-center justify-center gap-2 text-slate-500 text-xs">
-                <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
-                <span className="font-semibold">Đang tải dòng thời gian và kết quả cận lâm sàng...</span>
-              </div>
-            ) : timelineData?.timeline && timelineData.encounter?.encounterId === activeEncounterId && timelineData.timeline.length > 0 ? (
-              <div className="relative pl-6 border-l-2 border-slate-200 space-y-5 text-xs">
-                {timelineData.timeline.map((event, idx) => {
-                  const eventDate = event.occurredAt ? new Date(event.occurredAt) : null;
-                  const eventTime = eventDate
-                    ? `${eventDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })} • ${eventDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })}`
-                    : '';
-
-                  if (event.type === 'chief_complaint') {
-                    return (
-                      <div key={idx} className="relative">
-                        <span className="w-3.5 h-3.5 bg-blue-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-blue-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">
-                          {eventTime} — Tiếp nhận khám
-                        </span>
-                        <div className="space-y-0.5">
-                          <p className="font-extrabold text-slate-800">
-                            {event.data?.reasonForVisit ? `Lý do khám: ${event.data.reasonForVisit}` : event.summary}
-                          </p>
-                          {event.data?.symptoms && (
-                            <p className="text-slate-500 italic">Triệu chứng: {event.data.symptoms}</p>
-                          )}
-                        </div>
+            return (
+              <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs space-y-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+                      <Clock className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
+                          Tiến trình bệnh án điện tử
+                        </h3>
+                        {hasCompletedCls && (
+                          <span
+                            className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"
+                            title="Đã có kết quả cận lâm sàng"
+                          />
+                        )}
                       </div>
-                    );
-                  }
-
-                  if (event.type === 'vital_sign_session') {
-                    const obsList = event.data?.observations || [];
-                    return (
-                      <div key={idx} className="relative">
-                        <span className="w-3.5 h-3.5 bg-emerald-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-emerald-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">
-                          {eventTime} — Đo sinh hiệu tim mạch
-                        </span>
-                        <div className="space-y-1">
-                          <p className="font-extrabold text-slate-800">{event.summary}</p>
-                          {obsList.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mt-1">
-                              {obsList.map((obs: any, oIdx: number) => (
-                                <span
-                                  key={oIdx}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${obs.isAbnormal
-                                    ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                                    : 'bg-slate-100 text-slate-700'
-                                    }`}
-                                >
-                                  {obs.item?.itemName || obs.item?.itemCode || 'Chỉ số'}: {obs.observationValue} {obs.item?.unit || ''}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  if (event.type === 'clinical_examination') {
-                    return (
-                      <div key={idx} className="relative">
-                        <span className="w-3.5 h-3.5 bg-purple-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-purple-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">
-                          {eventTime} — Khám lâm sàng tim mạch
-                        </span>
-                        <div className="space-y-0.5 text-xs">
-                          {event.data?.auscultationFindings && (
-                            <p className="font-extrabold text-slate-800">
-                              Nghe tim phổi: {event.data.auscultationFindings}
-                            </p>
-                          )}
-                          {event.data?.inspectionFindings && (
-                            <p className="text-slate-700">Nhìn: {event.data.inspectionFindings}</p>
-                          )}
-                          {event.data?.palpationFindings && (
-                            <p className="text-slate-700">Sờ: {event.data.palpationFindings}</p>
-                          )}
-                          {event.data?.percussionFindings && (
-                            <p className="text-slate-700">Gõ: {event.data.percussionFindings}</p>
-                          )}
-                          {event.data?.patientPosition && (
-                            <p className="text-slate-500 text-[11px]">Tư thế: {event.data.patientPosition}</p>
-                          )}
-                          {!event.data?.auscultationFindings && !event.data?.inspectionFindings && (
-                            <p className="font-extrabold text-slate-800">
-                              {event.data?.examinationFindings || 'Đã ghi nhận khám lâm sàng.'}
-                            </p>
-                          )}
-                          {event.data?.clinicalNotes && (
-                            <p className="text-slate-500 italic">Ghi chú: {event.data.clinicalNotes}</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  if (event.type === 'test_order' || event.type === 'diagnostic_order') {
-                    const items = event.data?.items || [];
-                    return (
-                      <div key={idx} className="relative">
-                        <span className="w-3.5 h-3.5 bg-indigo-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-indigo-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">
-                          {eventTime} — Chỉ định CLS tim mạch
-                        </span>
-                        <p className="font-extrabold text-slate-800">
-                          {items.map((i: any) => i.service?.serviceName || i.testType?.testName).filter(Boolean).join(', ') || event.summary}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (event.type === 'lab_result' || event.type === 'diagnostic_result') {
-                    const labRes = event.data?.result || event.data?.labResult;
-                    const values = labRes?.values || [];
-                    const abnormalCount = values.filter((v: any) => v.isAbnormal).length;
-                    const testTitle = event.data?.serviceName || event.data?.testName || event.summary;
-
-                    return (
-                      <div key={idx} className="relative group">
-                        <span className="w-3.5 h-3.5 bg-amber-500 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-amber-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">
-                            {eventTime} — Kết quả CLS
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedLabEvent(event)}
-                            className="text-[10px] text-blue-600 hover:text-blue-800 font-bold flex items-center gap-1 cursor-pointer bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 transition-all hover:bg-blue-100 whitespace-nowrap shrink-0"
-                          >
-                            <Eye className="w-3 h-3 shrink-0" />
-                            <span>Xem chi tiết</span>
-                          </button>
-                        </div>
-
-                        <div className="space-y-1.5 mt-1 bg-amber-50/50 p-2.5 rounded-xl border border-amber-200/80">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-extrabold text-slate-900 whitespace-nowrap truncate" title={testTitle}>
-                              {testTitle}
-                            </span>
-                            <Badge variant={abnormalCount > 0 ? 'critical' : 'normal'} size="sm" className="whitespace-nowrap shrink-0">
-                              {abnormalCount > 0 ? `${abnormalCount} chỉ số bất thường` : 'Bình thường'}
-                            </Badge>
-                          </div>
-                          {values.length > 0 && (
-                            <div className="text-[11px] text-slate-600 line-clamp-2">
-                              {values.map((v: any) => `${v.parameter?.parameterName || v.parameter?.parameterCode || 'Chỉ số'}: ${v.valueNumeric ?? v.valueText} ${v.parameter?.unit || ''}`).join(' • ')}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  if (event.type === 'diagnosis') {
-                    return (
-                      <div key={idx} className="relative">
-                        <span className="w-3.5 h-3.5 bg-rose-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-rose-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide whitespace-nowrap">
-                          {eventTime} — Chẩn đoán: {event.data?.diagnosisType === 'final' ? 'Chính thức' : 'Sơ bộ'}
-                        </span>
-                        <p className="font-extrabold text-slate-800">
-                          {event.data?.diagnosisName} ({event.data?.icd10Code})
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (event.type === 'ecg_recording') {
-                    return (
-                      <div key={idx} className="relative min-w-0">
-                        <span className="w-3.5 h-3.5 bg-cyan-600 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-cyan-100 flex items-center justify-center">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide">
-                          {eventTime} — Bản ghi điện tâm đồ (ECG)
-                        </span>
-                        <p className="font-extrabold text-slate-800 break-words leading-snug">
-                          {event.summary}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  if (event.type === 'ecg_ai_analysis') {
-                    const isAbnormal = /abnormal|high|critical/i.test(event.summary || '');
-                    return (
-                      <div key={idx} className="relative min-w-0">
-                        <span className={`w-3.5 h-3.5 rounded-full absolute -left-[32px] top-0.5 ring-4 flex items-center justify-center ${isAbnormal ? 'bg-rose-500 ring-rose-100' : 'bg-teal-600 ring-teal-100'
-                          }`}>
-                          <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                        </span>
-                        <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide">
-                          {eventTime} — Phân tích AI ECG
-                        </span>
-                        <p className={`font-extrabold break-words leading-snug ${isAbnormal ? 'text-rose-700' : 'text-slate-800'
-                          }`}>
-                          {event.summary}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div key={idx} className="relative min-w-0">
-                      <span className="w-3.5 h-3.5 bg-slate-400 rounded-full absolute -left-[32px] top-0.5 ring-4 ring-slate-100 flex items-center justify-center">
-                        <span className="w-1.5 h-1.5 bg-white rounded-full"></span>
-                      </span>
-                      <span className="font-bold text-slate-400 block text-[9px] uppercase tracking-wide">
-                        {eventTime}
-                      </span>
-                      <p className="font-extrabold text-slate-800 break-words leading-snug">
-                        {event.summary}
+                      <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                        {!activeEncounterId
+                          ? 'Chọn một ca khám để xem dòng thời gian EMR'
+                          : isLoadingTimeline
+                            ? 'Đang đồng bộ dòng thời gian...'
+                            : `${eventCount} sự kiện${updatedTimeText ? ` • Cập nhật lúc ${updatedTimeText}` : ''}`}
                       </p>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-8 text-center text-slate-400 text-xs bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
-                {isLoadingTimeline ? (
-                  <div className="flex items-center justify-center gap-2 text-slate-500">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                    <span>Đang tải dòng thời gian EMR...</span>
                   </div>
-                ) : activeEncounterId ? (
-                  'Chưa có dữ liệu tiến trình EMR cho ca khám này.'
-                ) : (
-                  'Vui lòng chọn một ca khám từ danh sách để xem dòng thời gian bệnh án.'
-                )}
+
+                  {activeEncounterId && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 tabular-nums shrink-0">
+                      {eventCount}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!activeEncounterId}
+                  onClick={() => {
+                    setIsTimelineOpen(true);
+                    if (activeEncounterId && !timelineCache.current.has(activeEncounterId)) {
+                      void fetchTimeline(activeEncounterId);
+                    }
+                  }}
+                  title={!activeEncounterId ? 'Vui lòng chọn bệnh nhân để xem tiến trình EMR' : undefined}
+                  className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-sm"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Xem tiến trình EMR</span>
+                </button>
               </div>
-            )}
-          </div>
+            );
+          })()}
 
         </div>
 
@@ -1795,6 +1608,22 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
         </div>
 
       </div>
+
+      {/* Modal Tiến trình bệnh án điện tử (EMR Timeline) */}
+      <EmrTimelineModal
+        isOpen={isTimelineOpen}
+        onClose={() => setIsTimelineOpen(false)}
+        data={timelineData?.encounter?.encounterId === activeEncounterId ? timelineData : null}
+        isLoading={isLoadingTimeline}
+        errorMessage={timelineError}
+        lastUpdatedAt={timelineLastUpdatedAt}
+        onRefresh={() => {
+          if (!activeEncounterId) return;
+          timelineCache.current.delete(activeEncounterId);
+          void fetchTimeline(activeEncounterId, true);
+        }}
+        onViewLabDetail={(ev) => setSelectedLabEvent(ev)}
+      />
 
       {/* Modal Chi Tiết Kết Quả Xét Nghiệm (Lab Result Detail) */}
       <Modal
