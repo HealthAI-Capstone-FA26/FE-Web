@@ -1,48 +1,39 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, GitCompare, HelpCircle, RefreshCw, Save, XCircle } from 'lucide-react';
-import type { EcgAnalysis, EcgAnomalyEvent, EcgReviewVerdict, EcgSignal } from '../../../types/ecg';
+import React, { useMemo, useState } from 'react';
+import { Eye, History, RefreshCw, RotateCcw } from 'lucide-react';
+import type { EcgAnalysis, EcgAnalysisStatus, EcgAnomalyEvent, EcgSignal } from '../../../types/ecg';
 import { EcgCanvas } from './chart/EcgCanvas';
-import { formatTimeMs, getAnomalyLabel, SEVERITY_LABEL_VI, VERDICT_LABEL_VI } from './ecgMeta';
+import { formatTimeMs, getAnomalyLabel, OVERALL_RESULT_META, SEVERITY_LABEL_VI } from './ecgMeta';
 
 interface EcgEventDetailPanelProps {
   event: EcgAnomalyEvent | null;
   analysis: EcgAnalysis | null;
   analyses: EcgAnalysis[];
-  comparisonAnalysisId: string | null;
-  onChangeComparisonAnalysisId: (id: string | null) => void;
+  defaultAnalysisId: string | null;
+  onSelectAnalysis: (analysisId: string | null) => void;
   signal: EcgSignal | null;
-  canReview: boolean;
   canReanalyze: boolean;
-  onSaveReview: (eventId: string, verdict: Exclude<EcgReviewVerdict, 'pending'>, note: string) => Promise<void>;
   onOpenReanalyze: () => void;
 }
+
+const ANALYSIS_STATUS_META: Record<EcgAnalysisStatus, { label: string; cls: string }> = {
+  completed: { label: 'Hoàn tất', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  running: { label: 'Đang chạy', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  queued: { label: 'Đang chờ', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+  failed: { label: 'Lỗi', cls: 'bg-red-50 text-red-700 border-red-200' },
+  skipped: { label: 'Bỏ qua', cls: 'bg-slate-100 text-slate-500 border-slate-200' },
+};
 
 export const EcgEventDetailPanel: React.FC<EcgEventDetailPanelProps> = ({
   event,
   analysis,
   analyses,
-  comparisonAnalysisId,
-  onChangeComparisonAnalysisId,
+  defaultAnalysisId,
+  onSelectAnalysis,
   signal,
-  canReview,
   canReanalyze,
-  onSaveReview,
   onOpenReanalyze,
 }) => {
-  const [activeTab, setActiveTab] = useState<'detail' | 'compare'>('detail');
-  const [verdict, setVerdict] = useState<Exclude<EcgReviewVerdict, 'pending'>>('true_positive');
-  const [note, setNote] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!event) return;
-    if (event.reviewVerdict !== 'pending') {
-      setVerdict(event.reviewVerdict);
-    } else {
-      setVerdict('true_positive');
-    }
-    setNote(event.reviewNote ?? '');
-  }, [event]);
+  const [activeTab, setActiveTab] = useState<'detail' | 'history'>('detail');
 
   const rPeaksMs = useMemo(() => {
     const raw = event?.details?.rPeaks;
@@ -68,20 +59,11 @@ export const EcgEventDetailPanel: React.FC<EcgEventDetailPanelProps> = ({
   const miniEndMs = event ? Math.min(durationMs, event.endOffsetMs + 2000) : 4000;
   const miniLead = event?.affectedLeads[0] ?? 'II';
 
-  const handleSubmitReview = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!event) return;
-    setSaving(true);
-    try {
-      await onSaveReview(event.id, verdict, note.trim());
-    } finally {
-      setSaving(false);
-    }
-  };
+  const isViewingHistory = Boolean(analysis && defaultAnalysisId && analysis.id !== defaultAnalysisId);
 
   return (
     <section className="glass-card !rounded-[20px] p-4 space-y-3.5 flex flex-col">
-      {/* Header + Tab chuyển đổi Chi tiết / So sánh phân tích + Nút Chạy lại AI */}
+      {/* Header + Tab Chi tiết / Lịch sử chạy + Nút Chạy lại AI */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80 text-xs font-semibold">
           <button
@@ -91,88 +73,130 @@ export const EcgEventDetailPanel: React.FC<EcgEventDetailPanelProps> = ({
               activeTab === 'detail' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            Chi tiết & Đánh giá
+            Chi tiết sự kiện
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('compare')}
+            onClick={() => setActiveTab('history')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg transition cursor-pointer ${
-              activeTab === 'compare' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+              activeTab === 'history' ? 'bg-white text-blue-600 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
             }`}
           >
-            <GitCompare className="w-3.5 h-3.5" />
-            <span>So sánh ({analyses.length})</span>
+            <History className="w-3.5 h-3.5" />
+            <span>Lịch sử chạy ({analyses.length})</span>
           </button>
         </div>
 
-        {canReanalyze && (
-          <button
-            type="button"
-            onClick={onOpenReanalyze}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Chạy lại AI</span>
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {isViewingHistory && (
+            <button
+              type="button"
+              onClick={() => onSelectAnalysis(null)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition cursor-pointer"
+              title="Quay lại kết quả hiện hành"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Bản hiện hành</span>
+            </button>
+          )}
+          {canReanalyze && (
+            <button
+              type="button"
+              onClick={onOpenReanalyze}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Chạy lại AI</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      {activeTab === 'compare' ? (
-        <div className="space-y-3 text-xs">
-          <p className="text-slate-600">
-            Chọn một lần phân tích trước đó để chồng 2 hàng dải màu bất thường lên cùng trục thời gian trên biểu đồ AI Anomaly (Card 1):
-          </p>
-          <div className="space-y-2">
-            {analyses.map((a, idx) => {
-              const isPrimary = a.id === analysis?.id;
-              const isCompared = a.id === comparisonAnalysisId;
+      {activeTab === 'history' ? (
+        <div className="space-y-2.5 text-xs max-h-[420px] overflow-y-auto custom-scrollbar pr-0.5">
+          {analyses.length === 0 ? (
+            <div className="py-10 text-center text-slate-400">
+              Chưa có lượt chạy phân tích AI nào cho bản ghi này.
+            </div>
+          ) : (
+            analyses.map((a, idx) => {
+              const isDefault = a.id === defaultAnalysisId;
+              const isViewing = a.id === analysis?.id;
+              const stMeta = ANALYSIS_STATUS_META[a.status];
+              const ovMeta = a.overallResult ? OVERALL_RESULT_META[a.overallResult] : null;
+              const runNumber = analyses.length - idx;
+              const timeText = a.createdAt
+                ? new Date(a.createdAt).toLocaleString('vi-VN', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    day: '2-digit',
+                    month: '2-digit',
+                  })
+                : null;
+
               return (
                 <div
                   key={a.id}
-                  className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
-                    isPrimary
-                      ? 'bg-blue-50/70 border-blue-200'
-                      : isCompared
-                        ? 'bg-indigo-50/80 border-indigo-300'
-                        : 'bg-white border-slate-200/80'
+                  className={`p-3 rounded-xl border transition flex items-start justify-between gap-2.5 ${
+                    isViewing
+                      ? 'bg-blue-50/80 border-blue-300 shadow-2xs'
+                      : 'bg-white border-slate-200/80 hover:border-slate-300'
                   }`}
                 >
-                  <div>
-                    <div className="font-semibold text-slate-900">
-                      {a.modelName ?? 'ECG-AnomalyNet'} v{a.modelVersion ?? '1.0'}{' '}
-                      {isPrimary && (
-                        <span className="ml-1 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px]">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-semibold text-slate-900">
+                        Lần #{runNumber} · {a.modelName ?? 'ECG-AnomalyNet'} v{a.modelVersion ?? '1.0'}
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${stMeta.cls}`}>
+                        {stMeta.label}
+                      </span>
+                      {ovMeta && (
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${ovMeta.bg} ${ovMeta.text} ${ovMeta.border}`}>
+                          {ovMeta.label}
+                        </span>
+                      )}
+                      {isDefault && (
+                        <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-semibold">
                           Hiện hành
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+
+                    <div className="text-[11px] text-slate-500 tabular-nums">
                       Ngưỡng: {(a.thresholdUsed ?? 0.5).toFixed(2)} · {a.anomalies.length} sự kiện · Điểm max:{' '}
-                      {a.maxAnomalyScore != null ? a.maxAnomalyScore.toFixed(2) : '—'} · Lần #{analyses.length - idx}
+                      {a.maxAnomalyScore != null ? a.maxAnomalyScore.toFixed(2) : '—'}
+                      {a.inferenceLatencyMs != null ? ` · ${a.inferenceLatencyMs}ms` : ''}
                     </div>
+
+                    {timeText && <div className="text-[10px] text-slate-400 tabular-nums">{timeText}</div>}
+                    {a.errorCode && (
+                      <div className="text-[11px] text-red-600 font-medium">Mã lỗi: {a.errorCode}</div>
+                    )}
                   </div>
 
-                  {!isPrimary && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeComparisonAnalysisId(isCompared ? null : a.id)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                        isCompared
-                          ? 'bg-indigo-600 text-white border-indigo-600'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {isCompared ? 'Đang so sánh' : 'Chọn đối chiếu'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isViewing}
+                    onClick={() => onSelectAnalysis(isDefault ? null : a.id)}
+                    className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                      isViewing
+                        ? 'bg-blue-600 text-white border-blue-600 cursor-default'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 cursor-pointer'
+                    }`}
+                  >
+                    <Eye className="w-3 h-3" />
+                    <span>{isViewing ? 'Đang xem' : 'Xem lần này'}</span>
+                  </button>
                 </div>
               );
-            })}
-          </div>
+            })
+          )}
         </div>
       ) : !event ? (
         <div className="py-10 text-center text-xs text-slate-400">
-          Chọn một dải màu trên biểu đồ hoặc một dòng trong bảng sự kiện để xem phóng to (±2 giây) và đánh giá lâm sàng.
+          Chọn một dải màu trên biểu đồ hoặc một dòng trong bảng sự kiện để xem phóng to (±2 giây).
         </div>
       ) : (
         <>
@@ -239,98 +263,6 @@ export const EcgEventDetailPanel: React.FC<EcgEventDetailPanelProps> = ({
               </span>
             </div>
           </div>
-
-          {/* Thông tin đã đánh giá trước đó (nếu có) */}
-          {event.reviewedByName && (
-            <div className="px-3 py-2 rounded-xl bg-blue-50/70 border border-blue-200/80 text-[11px] text-blue-900">
-              <div>
-                Đã đánh giá: <strong>{VERDICT_LABEL_VI[event.reviewVerdict]}</strong> bởi{' '}
-                <strong>{event.reviewedByName}</strong>
-                {event.reviewedAt && (
-                  <span className="tabular-nums">
-                    {' '}
-                    lúc {new Date(event.reviewedAt).toLocaleString('vi-VN')}
-                  </span>
-                )}
-              </div>
-              {event.reviewNote && <div className="mt-0.5 text-slate-700 italic">“{event.reviewNote}”</div>}
-            </div>
-          )}
-
-          {/* Khối Review dành riêng cho DOCTOR (ẩn hẳn với role khác theo mục 9) */}
-          {canReview && (
-            <form onSubmit={handleSubmitReview} className="space-y-2.5 pt-1 border-t border-slate-200/80">
-              <div className="text-xs font-semibold text-slate-800">
-                Thẩm định lâm sàng của Bác sĩ
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    {
-                      id: 'true_positive',
-                      label: 'AI đúng',
-                      icon: CheckCircle2,
-                      activeCls: 'bg-emerald-50 border-emerald-500 text-emerald-800 ring-1 ring-emerald-500/30',
-                    },
-                    {
-                      id: 'false_positive',
-                      label: 'AI báo nhầm',
-                      icon: XCircle,
-                      activeCls: 'bg-red-50 border-red-500 text-red-800 ring-1 ring-red-500/30',
-                    },
-                    {
-                      id: 'uncertain',
-                      label: 'Chưa chắc',
-                      icon: HelpCircle,
-                      activeCls: 'bg-amber-50 border-amber-500 text-amber-800 ring-1 ring-amber-500/30',
-                    },
-                  ] as const
-                ).map((opt) => {
-                  const Icon = opt.icon;
-                  const active = verdict === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setVerdict(opt.id)}
-                      className={`flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                        active ? opt.activeCls : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                  <label htmlFor="ecg-review-note">Ghi chú nhận định lâm sàng</label>
-                  <span className="tabular-nums">{note.length}/2000</span>
-                </div>
-                <textarea
-                  id="ecg-review-note"
-                  rows={2}
-                  maxLength={2000}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Nhập diễn giải hình thái sóng P-QRS-T, khoảng PR/QT hoặc lý do báo nhầm..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-blue-500 custom-scrollbar"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-60"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{saving ? 'Đang lưu đánh giá...' : 'Lưu đánh giá'}</span>
-              </button>
-            </form>
-          )}
         </>
       )}
     </section>

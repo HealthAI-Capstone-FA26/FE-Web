@@ -7,7 +7,6 @@ export interface BandLayerOptions {
   viewStartMs: number;
   viewEndMs: number;
   anomalies: EcgAnomalyEvent[];
-  secondaryAnomalies?: EcgAnomalyEvent[];
   selectedEventId?: string | null;
   hoveredEventId?: string | null;
   colorBySeverity: boolean;
@@ -28,7 +27,6 @@ export function drawAnomalyBands(ctx: CanvasRenderingContext2D, opts: BandLayerO
     viewStartMs,
     viewEndMs,
     anomalies,
-    secondaryAnomalies,
     selectedEventId,
     hoveredEventId,
     colorBySeverity,
@@ -39,11 +37,8 @@ export function drawAnomalyBands(ctx: CanvasRenderingContext2D, opts: BandLayerO
   } = opts;
 
   const span = Math.max(1, viewEndMs - viewStartMs);
-  const hasComparison = Array.isArray(secondaryAnomalies) && secondaryAnomalies.length > 0;
-  const primaryTop = 0;
-  const primaryHeight = hasComparison ? height * 0.5 : height;
 
-  const renderEventSet = (events: EcgAnomalyEvent[], topY: number, bandH: number, isSecondary: boolean) => {
+  const renderEventSet = (events: EcgAnomalyEvent[], topY: number, bandH: number) => {
     events.forEach((ev, idx) => {
       if (ev.endOffsetMs < viewStartMs || ev.startOffsetMs > viewEndMs) return;
       const staggerDelay = Math.min(0.6, idx * 0.04);
@@ -57,7 +52,7 @@ export function drawAnomalyBands(ctx: CanvasRenderingContext2D, opts: BandLayerO
 
       const { fill, stroke, pattern } = getBandColor(ev, colorBySeverity, tokens);
       ctx.save();
-      ctx.globalAlpha = (isSecondary ? 0.42 : 0.55) * localAlpha;
+      ctx.globalAlpha = 0.55 * localAlpha;
       ctx.fillStyle = fill;
       ctx.fillRect(x1, topY, w, bandH);
 
@@ -95,18 +90,7 @@ export function drawAnomalyBands(ctx: CanvasRenderingContext2D, opts: BandLayerO
     });
   };
 
-  renderEventSet(anomalies, primaryTop, primaryHeight, false);
-  if (hasComparison && secondaryAnomalies) {
-    ctx.save();
-    ctx.strokeStyle = '#CBD5E1';
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(0, primaryHeight);
-    ctx.lineTo(width, primaryHeight);
-    ctx.stroke();
-    ctx.restore();
-    renderEventSet(secondaryAnomalies, primaryHeight, height - primaryHeight, true);
-  }
+  renderEventSet(anomalies, 0, height);
 
   // Đường ngưỡng (threshold) nét đứt màu teal 50%
   if (typeof threshold === 'number' && threshold > 0 && threshold < 1) {

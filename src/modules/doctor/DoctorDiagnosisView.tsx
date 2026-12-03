@@ -23,6 +23,7 @@ import { type TimelineEvent } from '../../services/doctor/case-timeline.service'
 import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
 import { appointmentService, type AppointmentSlotResponse } from '../../services/appointment/appointment.service';
 import { resolveAttachmentUrl } from '../../services/lab/lab-result.service';
+import { formatServiceName } from '../../utils/serviceName';
 import { useAuth } from '../../context/AuthContext';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
 
@@ -1093,7 +1094,10 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                           {eventTime} — Chỉ định CLS tim mạch
                         </span>
                         <p className="font-extrabold text-slate-800">
-                          {items.map((i: any) => i.service?.serviceName || i.testType?.testName).filter(Boolean).join(', ') || event.summary}
+                          {items
+                            .map((i: any) => formatServiceName(i.service?.serviceName || i.testType?.testName))
+                            .filter(Boolean)
+                            .join(', ') || formatServiceName(event.summary)}
                         </p>
                       </div>
                     );
@@ -1103,7 +1107,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     const labRes = event.data?.result || event.data?.labResult;
                     const values = labRes?.values || [];
                     const abnormalCount = values.filter((v: any) => v.isAbnormal).length;
-                    const testTitle = event.data?.serviceName || event.data?.testName || event.summary;
+                    const testTitle = formatServiceName(
+                      event.data?.serviceName || event.data?.testName || event.summary,
+                    );
 
                     return (
                       <div key={idx} className="relative group">

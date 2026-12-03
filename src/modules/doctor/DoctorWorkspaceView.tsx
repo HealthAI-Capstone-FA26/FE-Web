@@ -187,7 +187,7 @@ export const DoctorWorkspaceView: React.FC = () => {
     },
     {
       id: 'ecg-review',
-      label: 'Điện tâm đồ ECG & AI Review',
+      label: 'Điện tâm đồ ECG & Review',
       icon: Activity,
       badge: 'AI',
       component: <EcgWorkspacePage defaultMode="review" />
@@ -220,8 +220,8 @@ export const DoctorWorkspaceView: React.FC = () => {
             type="button"
             onClick={() => setDateFilterMode(m.key as DoctorDateFilterMode)}
             className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer text-xs shrink-0 ${isSelected
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
           >
             {m.label}

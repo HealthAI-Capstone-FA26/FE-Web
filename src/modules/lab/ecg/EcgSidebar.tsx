@@ -26,7 +26,7 @@ interface EcgSidebarProps {
 }
 
 const RECORDING_TYPE_LABEL: Record<EcgRecordingType, string> = {
-  resting_12_lead: '12 đạo trình nghỉ',
+  resting_12_lead: 'Điện tâm đồ',
   continuous_monitoring: 'Theo dõi liên tục',
   holter: 'Holter 24h',
   rhythm_strip: 'Dải nhịp (Lead II)',

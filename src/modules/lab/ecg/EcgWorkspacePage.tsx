@@ -23,10 +23,8 @@ import {
 import { labTaskService, type LabTaskItem } from '../../../services/lab/lab-task.service';
 import {
   STANDARD_12_LEADS,
-  type EcgAlertStatus,
   type EcgAnomalyEvent,
   type EcgAnomalyFilter,
-  type EcgReviewVerdict,
 } from '../../../types/ecg';
 import type { EcgGridMode } from './chart/renderer/gridLayer';
 import { EcgAnomalyChartCard } from './EcgAnomalyChartCard';
@@ -53,12 +51,9 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   defaultMode = 'anomaly',
   initialTaskId,
 }) => {
-  const { hasRole, user } = useCan();
+  const { hasRole } = useCan();
   const isLabStaff = hasRole('LAB');
-  const isDoctor = hasRole('DOCTOR');
   const canReanalyze = hasRole(['LAB', 'DOCTOR']);
-  const canAcknowledge = hasRole(['LAB', 'DOCTOR']);
-  const canReview = isDoctor;
 
   const [tasks, setTasks] = useState<LabTaskItem[]>([]);
   const [tasksLoading, setTasksLoading] = useState(false);
@@ -109,11 +104,10 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   const [multiLead, setMultiLead] = useState(false);
   const [overlayLeads, setOverlayLeads] = useState(false);
 
-  // Sự kiện đang chọn + bộ lọc + đối chiếu 2 lần phân tích
+  // Sự kiện đang chọn + bộ lọc + lần phân tích đang xem trong lịch sử
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | null>(null);
   const [filter, setFilter] = useState<EcgAnomalyFilter>({});
-  const [comparisonAnalysisId, setComparisonAnalysisId] = useState<string | null>(null);
-  const [busyEventId, setBusyEventId] = useState<string | null>(null);
 
   // Modal upload & re-analyze
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -166,21 +160,29 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     setViewRange({ startMs: 0, endMs: durationMs });
   }, [durationMs, selectedId]);
 
-  const currentAnalysis = detail?.latestAnalysis ?? detail?.analyses[0] ?? null;
-  const comparisonAnalysis = useMemo(
-    () => detail?.analyses.find((a) => a.id === comparisonAnalysisId) ?? null,
-    [detail?.analyses, comparisonAnalysisId],
+  useEffect(() => {
+    setSelectedAnalysisId(null);
+  }, [selectedId]);
+
+  const defaultAnalysis =
+    detail?.currentAnalysis ?? detail?.latestAnalysis ?? detail?.analyses[0] ?? null;
+  const currentAnalysis = useMemo(() => {
+    if (selectedAnalysisId && detail?.analyses) {
+      return detail.analyses.find((a) => a.id === selectedAnalysisId) ?? defaultAnalysis;
+    }
+    return defaultAnalysis;
+  }, [selectedAnalysisId, detail?.analyses, defaultAnalysis]);
+  const isViewingHistory = Boolean(
+    selectedAnalysisId && defaultAnalysis && currentAnalysis && currentAnalysis.id !== defaultAnalysis.id,
   );
+  const latestAnalysis = isViewingHistory
+    ? currentAnalysis
+    : (detail?.latestAnalysis ?? detail?.analyses[0] ?? null);
   const allAnomalies = useMemo(() => currentAnalysis?.anomalies ?? [], [currentAnalysis]);
 
   const filteredEvents = useMemo(
     () =>
-      allAnomalies.filter(
-        (e) =>
-          (!filter.alertStatus || e.alertStatus === filter.alertStatus) &&
-          (!filter.severity || e.severity === filter.severity) &&
-          (!filter.reviewVerdict || e.reviewVerdict === filter.reviewVerdict),
-      ),
+      allAnomalies.filter((e) => !filter.severity || e.severity === filter.severity),
     [allAnomalies, filter],
   );
 
@@ -317,64 +319,12 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [clock, durationMs, viewRange, animateResetZoom, allAnomalies, selectedEvent, handleSelectEvent]);
 
-  // Optimistic update + rollback cho Acknowledge / Resolve (mục 3.6)
-  const handleEventStatusAction = async (
-    ev: EcgAnomalyEvent,
-    action: 'acknowledge' | 'resolve',
-  ) => {
-    if (!detail) return;
-    const prevDetail = structuredClone(detail);
-    const nextStatus: EcgAlertStatus = action === 'acknowledge' ? 'acknowledged' : 'resolved';
-    setBusyEventId(ev.id);
-
-    setDetail((cur) => {
-      if (!cur) return cur;
-      const patchAnomalies = (list: EcgAnomalyEvent[]): EcgAnomalyEvent[] =>
-        list.map((item) => (item.id === ev.id ? { ...item, alertStatus: nextStatus } : item));
-      return {
-        ...cur,
-        latestAnalysis: cur.latestAnalysis
-          ? { ...cur.latestAnalysis, anomalies: patchAnomalies(cur.latestAnalysis.anomalies) }
-          : null,
-        analyses: cur.analyses.map((a) => ({ ...a, anomalies: patchAnomalies(a.anomalies) })),
-      };
-    });
-
-    try {
-      await ecgService.updateEventStatus(ev.id, action);
-      pushToast(
-        'success',
-        action === 'acknowledge' ? 'Đã tiếp nhận cảnh báo bất thường.' : 'Đã đóng cảnh báo.',
-      );
-    } catch (err) {
-      setDetail(prevDetail);
-      pushToast('error', ecgErrorMessage(err, 'alert'));
-    } finally {
-      setBusyEventId(null);
-    }
-  };
-
-  // Lưu đánh giá của Bác sĩ
-  const handleSaveReview = async (
-    eventId: string,
-    verdict: Exclude<EcgReviewVerdict, 'pending'>,
-    note: string,
-  ) => {
-    const reviewerName = user?.fullName || user?.name || 'Bác sĩ điều trị';
-    try {
-      await ecgService.reviewEvent(eventId, verdict, note, reviewerName);
-      await refreshDetail(true);
-      pushToast('success', 'Đã lưu đánh giá lâm sàng kết quả AI.');
-    } catch (err) {
-      pushToast('error', ecgErrorMessage(err, 'review'));
-    }
-  };
-
   // Chạy lại AI
   const handleReanalyze = async (payload: { modelVersionId?: string; threshold: number }) => {
     if (!detail) return;
     try {
       await ecgService.reanalyze(detail.id, payload);
+      setSelectedAnalysisId(null);
       await refreshDetail(true);
       pushToast('info', 'Đã xếp hàng phân tích lại AI.');
     } catch (err) {
@@ -485,7 +435,11 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   <span>
                     {detail
                       ? `Thiết bị: ${detail.deviceModel ?? 'Không rõ'}${detail.deviceSerial ? ` (${detail.deviceSerial})` : ''} · Tần số: ${detail.sampleRateHz} Hz`
-                      : selectedTask?.orderItem?.testType?.testName ?? 'Chưa có bản ghi ECG cho ca này'}
+                      : selectedTask?.orderItem?.testType?.testName
+                        ? (/điện tâm đồ/i.test(selectedTask.orderItem.testType.testName)
+                            ? 'Điện tâm đồ'
+                            : selectedTask.orderItem.testType.testName)
+                        : 'Chưa có bản ghi ECG cho ca này'}
                   </span>
                 </div>
               </div>
@@ -503,7 +457,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             {socketState === 'connected' && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
                 <Radio className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Realtime /lab-alerts</span>
+                <span>Realtime </span>
               </span>
             )}
 
@@ -519,11 +473,10 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   return next;
                 });
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold transition cursor-pointer ${
-                syncStreamEval
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold transition cursor-pointer ${syncStreamEval
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
+                }`}
               title="Khi bật, cứ mỗi cửa sổ 100 mẫu mà Card 2 stream xong thì Card 1 cập nhật sóng và dải màu tới vị trí đó"
             >
               <Activity className="w-3.5 h-3.5" />
@@ -535,11 +488,11 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
               onClick={() => setShowShortcuts((s) => !s)}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/90 font-medium cursor-pointer"
               title="Xem danh sách phím tắt"
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Phím tắt</span>
-          </button>
-        </div>
+            >
+              <Keyboard className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Phím tắt</span>
+            </button>
+          </div>
         </div>
 
         {/* Thanh chọn Bệnh nhân / Ca ECG cho KTV Lab & Bác sĩ */}
@@ -564,7 +517,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   const pName = t.orderItem?.order?.encounter?.patient?.fullName ?? 'Bệnh nhân';
                   const pCode = t.orderItem?.order?.encounter?.patient?.patientCode;
                   const enc = t.orderItem?.order?.encounter?.encounterCode ?? t.labTaskId.slice(0, 8);
-                  const testName = t.orderItem?.testType?.testName ?? 'ECG';
+                  const rawTestName = t.orderItem?.testType?.testName ?? 'Điện tâm đồ';
+                  const testName = /điện tâm đồ/i.test(rawTestName) ? 'Điện tâm đồ' : rawTestName;
                   const statusText =
                     t.status === 'in_progress'
                       ? 'Đang thực hiện'
@@ -814,7 +768,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   <EcgAnomalyChartCard
                     signalState={signalState}
                     analysis={currentAnalysis}
-                    comparisonAnalysis={comparisonAnalysis}
+                    latestAnalysis={latestAnalysis}
                     leadName={selectedLeads[0] ?? 'II'}
                     leadNames={selectedLeads}
                     overlayLeads={overlayLeads}
@@ -835,13 +789,13 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                     evaluatedSampleLimit={
                       syncStreamEval && signalState.kind === 'ready'
                         ? Math.max(
-                            100,
-                            Math.floor(snapshot.positionMs / (currentAnalysis?.windowMs ?? 1000)) *
-                              Math.round(
-                                ((currentAnalysis?.windowMs ?? 1000) / 1000) *
-                                  signalState.signal.sampleRateHz,
-                              ),
-                          )
+                          100,
+                          Math.floor(snapshot.positionMs / (currentAnalysis?.windowMs ?? 1000)) *
+                          Math.round(
+                            ((currentAnalysis?.windowMs ?? 1000) / 1000) *
+                            signalState.signal.sampleRateHz,
+                          ),
+                        )
                         : null
                     }
                     isStreamingEval={syncStreamEval && snapshot.playing}
@@ -888,14 +842,15 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <div className="xl:col-span-7">
                   <EcgEventsTable
                     events={filteredEvents}
+                    sampleRateHz={
+                      signalState.kind === 'ready'
+                        ? signalState.signal.sampleRateHz
+                        : (detail?.sampleRateHz ?? 100)
+                    }
                     filter={filter}
                     onChangeFilter={setFilter}
                     selectedEventId={selectedEvent?.id ?? null}
                     onSelectEvent={handleSelectEvent}
-                    canAcknowledge={canAcknowledge}
-                    onAcknowledge={(ev) => void handleEventStatusAction(ev, 'acknowledge')}
-                    onResolve={(ev) => void handleEventStatusAction(ev, 'resolve')}
-                    busyEventId={busyEventId}
                   />
                 </div>
 
@@ -904,12 +859,10 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                     event={selectedEvent}
                     analysis={currentAnalysis}
                     analyses={detail?.analyses ?? []}
-                    comparisonAnalysisId={comparisonAnalysisId}
-                    onChangeComparisonAnalysisId={setComparisonAnalysisId}
+                    defaultAnalysisId={defaultAnalysis?.id ?? null}
+                    onSelectAnalysis={setSelectedAnalysisId}
                     signal={signalState.kind === 'ready' ? signalState.signal : null}
-                    canReview={canReview}
                     canReanalyze={canReanalyze}
-                    onSaveReview={handleSaveReview}
                     onOpenReanalyze={() => setReanalyzeOpen(true)}
                   />
                 </div>
@@ -953,10 +906,10 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               className={`pointer-events-auto px-3.5 py-2.5 rounded-xl text-xs font-semibold shadow-lg border ${t.kind === 'error'
-                  ? 'bg-red-600 text-white border-red-700'
-                  : t.kind === 'success'
-                    ? 'bg-emerald-600 text-white border-emerald-700'
-                    : 'bg-slate-900 text-white border-slate-700'
+                ? 'bg-red-600 text-white border-red-700'
+                : t.kind === 'success'
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : 'bg-slate-900 text-white border-slate-700'
                 }`}
             >
               {t.text}

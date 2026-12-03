@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
 import { ResolveExceptionModal } from '../../../components/lab-exception';
+import { formatServiceName } from '../../../utils/serviceName';
 import {
   type TestOrderDetail,
   type TestOrderItemDetail,
@@ -91,7 +92,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
             ? {
                 testTypeId: item.service.serviceId,
                 testCode: item.service.serviceCode,
-                testName: item.service.serviceName,
+                testName: formatServiceName(item.service.serviceName),
                 category: 'Xét nghiệm',
                 price: item.service.price,
               }
@@ -99,7 +100,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
             ? {
                 testTypeId: item.testType.testTypeId,
                 testCode: item.testType.testCode,
-                testName: item.testType.testName,
+                testName: formatServiceName(item.testType.testName),
                 category: item.testType.category,
                 price: item.testType.price,
               }
@@ -375,7 +376,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
                 {/* Items List */}
                 <div className="divide-y divide-slate-100">
                   {orderItems.map((item, idx) => {
-                    const testName = item.service?.serviceName || item.testType?.testName || 'Xét nghiệm';
+                    const testName = formatServiceName(item.service?.serviceName || item.testType?.testName) || 'Xét nghiệm';
                     const testCode = item.service?.serviceCode || item.testType?.testCode || '---';
                     const task = item.task || item.labTask;
                     const isCancelled = item.status === 'cancelled' || task?.status === 'cancelled';
