@@ -8,7 +8,6 @@ import {
   Clock,
   Droplets,
   History,
-  Printer,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -262,16 +261,6 @@ export const EmrTimelineModal: React.FC<EmrTimelineModalProps> = ({
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
                   <span>Cập nhật</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold transition cursor-pointer"
-                  title="In hoặc xuất PDF bệnh án"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>In / PDF</span>
                 </button>
 
                 <button
