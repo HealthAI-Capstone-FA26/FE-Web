@@ -343,13 +343,6 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
                 <strong className="text-slate-700">Ngày sinh:</strong>{' '}
                 {formatDateDdMmYyyy(safeOverview?.patient?.dateOfBirth || safeEncounterDetail?.patient?.dateOfBirth || currentPatient?.dob)}
               </span>
-              <span className="text-slate-300">•</span>
-              <span>
-                <strong className="text-slate-700">Nhóm máu:</strong>{' '}
-                <span className="font-bold text-slate-800">
-                  {safeOverview?.patient?.bloodType || safeEncounterDetail?.patient?.bloodType || currentPatient?.bloodType}
-                </span>
-              </span>
             </div>
           </div>
         </div>
