@@ -410,6 +410,7 @@ export function buildMockRecordings(): EcgRecordingDetail[] {
       patientName: 'Lương Thị Hải Yến',
       encounterCode: 'KB-20261101-0412',
       latestAnalysis: ecgAAnalysis,
+      currentAnalysis: ecgAAnalysis,
       analyses: [ecgAAnalysis, ecgAOlder],
     },
     {
@@ -432,6 +433,7 @@ export function buildMockRecordings(): EcgRecordingDetail[] {
       patientName: 'Lương Thị Hải Yến',
       encounterCode: 'KB-20261101-0412',
       latestAnalysis: current,
+      currentAnalysis: current,
       analyses: [current, older],
     },
     {
@@ -454,6 +456,7 @@ export function buildMockRecordings(): EcgRecordingDetail[] {
       patientName: 'Lương Thị Hải Yến',
       encounterCode: 'KB-20261101-0412',
       latestAnalysis: null,
+      currentAnalysis: null,
       analyses: [],
     },
   ];

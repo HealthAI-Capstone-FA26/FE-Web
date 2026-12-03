@@ -39,7 +39,6 @@ export interface EcgCanvasProps {
   durationMs: number;
   onViewChange?: (startMs: number, endMs: number) => void;
   anomalies: EcgAnomalyEvent[];
-  secondaryAnomalies?: EcgAnomalyEvent[];
   selectedEventId?: string | null;
   onSelectEvent?: (event: EcgAnomalyEvent) => void;
   colorBySeverity?: boolean;
@@ -75,7 +74,6 @@ export const EcgCanvas = React.forwardRef<EcgCanvasHandle, EcgCanvasProps>((prop
     durationMs,
     onViewChange,
     anomalies,
-    secondaryAnomalies,
     selectedEventId,
     onSelectEvent,
     colorBySeverity = false,
@@ -155,7 +153,6 @@ export const EcgCanvas = React.forwardRef<EcgCanvasHandle, EcgCanvasProps>((prop
         viewStartMs,
         viewEndMs,
         anomalies,
-        secondaryAnomalies,
         selectedEventId,
         hoveredEventId: null,
         colorBySeverity,
@@ -220,7 +217,6 @@ export const EcgCanvas = React.forwardRef<EcgCanvasHandle, EcgCanvasProps>((prop
       viewStartMs,
       viewEndMs,
       anomalies,
-      secondaryAnomalies,
       selectedEventId,
       hoveredEventId,
       colorBySeverity,
@@ -247,7 +243,6 @@ export const EcgCanvas = React.forwardRef<EcgCanvasHandle, EcgCanvasProps>((prop
     viewStartMs,
     viewEndMs,
     anomalies,
-    secondaryAnomalies,
     selectedEventId,
     hoveredEventId,
     colorBySeverity,

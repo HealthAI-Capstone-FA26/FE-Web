@@ -1,4 +1,5 @@
 import { apiFetch } from '../api';
+import { formatServiceName } from '../../utils/serviceName';
 import { clinicalExamService, type UpsertClinicalExamPayload, type CaseOverviewData } from './clinical-exam.service';
 import { doctorAiService, type AiReferenceSource, type AiClinicalSummaryData, type AiDiagnosisSuggestionItem } from './doctor-ai.service';
 
@@ -98,7 +99,7 @@ export const testOrderService = {
           testTypeId: item.serviceId,
           serviceId: item.serviceId,
           testCode: item.serviceCode,
-          testName: item.serviceName,
+          testName: formatServiceName(item.serviceName),
           category: item.panelGroup || item.modality || 'blood',
           price: Number(item.price) || 0,
           room: item.defaultRoom?.diagnosticRoomName || 'Phòng Xét nghiệm Máu (BLOOD-LAB)',

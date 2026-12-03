@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Download, Link2, Link2Off, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Download, Link2, Link2Off, Loader2, RefreshCw } from 'lucide-react';
 import type { EcgAnalysis, EcgAnomalyEvent, EcgSignal } from '../../../types/ecg';
 import type { SignalState } from '../../../hooks/useEcgRecording';
 import { EcgCanvas, type EcgCanvasHandle } from './chart/EcgCanvas';
@@ -12,7 +12,7 @@ import { formatTimeMs, getAnomalyLabel, SEVERITY_LABEL_VI } from './ecgMeta';
 interface EcgAnomalyChartCardProps {
   signalState: SignalState;
   analysis: EcgAnalysis | null;
-  comparisonAnalysis?: EcgAnalysis | null;
+  latestAnalysis?: EcgAnalysis | null;
   leadName: string;
   leadNames?: string[];
   overlayLeads?: boolean;
@@ -37,7 +37,7 @@ interface EcgAnomalyChartCardProps {
 export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   signalState,
   analysis,
-  comparisonAnalysis,
+  latestAnalysis,
   leadName,
   leadNames,
   overlayLeads = false,
@@ -66,7 +66,8 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   const [revealProgress, setRevealProgress] = useState(1);
 
   const anomalies = analysis?.anomalies ?? [];
-  const status = analysis?.status;
+  const statusSource = latestAnalysis ?? analysis;
+  const status = statusSource?.status;
   const activeLeads = leadNames && leadNames.length > 0 ? leadNames : [leadName];
   const leadTitle = activeLeads.join(' + ');
 
@@ -153,7 +154,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 animate-pulse">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span>
-                Evaluating with {analysis?.modelName ?? 'anomaly-transformer'}...
+                Evaluating with {statusSource?.modelName ?? 'anomaly-transformer'}...
               </span>
             </span>
           )}
@@ -162,7 +163,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
               <span className="tabular-nums">
-                Evaluating with {analysis?.modelName ?? 'anomaly-transformer'} · Hoàn tất ({analysis?.inferenceLatencyMs ?? 142}ms)
+                Evaluating with {statusSource?.modelName ?? 'anomaly-transformer'} · Hoàn tất ({statusSource?.inferenceLatencyMs ?? 142}ms)
               </span>
             </span>
           )}
@@ -214,7 +215,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
             <span>
-              Phân tích AI lỗi ({analysis?.errorCode ?? 'ERR_INFERENCE'}). Quy trình khám vẫn tiếp tục.
+              Phân tích AI lỗi ({statusSource?.errorCode ?? 'ERR_INFERENCE'}). Quy trình khám vẫn tiếp tục.
             </span>
           </div>
           {canReanalyze && (
@@ -300,16 +301,6 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
         </div>
       </div>
 
-      {comparisonAnalysis && (
-        <div className="text-[11px] text-indigo-700 bg-indigo-50/80 border border-indigo-200 px-3 py-1.5 rounded-lg flex items-center gap-2">
-          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            Đang so sánh 2 lần phân tích: nửa trên là <strong>{analysis?.modelName} v{analysis?.modelVersion}</strong>, nửa dưới là{' '}
-            <strong>{comparisonAnalysis.modelName} v{comparisonAnalysis.modelVersion}</strong>.
-          </span>
-        </div>
-      )}
-
       {/* Vùng hiển thị biểu đồ theo trạng thái tải tín hiệu */}
       {signalState.kind === 'loading' && (
         <div className="h-[200px] rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col items-center justify-center gap-2 overflow-hidden relative">
@@ -378,7 +369,6 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
             durationMs={durationMs}
             onViewChange={onViewChange}
             anomalies={anomalies}
-            secondaryAnomalies={comparisonAnalysis?.anomalies}
             selectedEventId={selectedEventId}
             onSelectEvent={onSelectEvent}
             colorBySeverity={colorBySeverity}

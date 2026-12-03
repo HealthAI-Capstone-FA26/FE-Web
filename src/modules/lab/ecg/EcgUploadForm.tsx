@@ -23,7 +23,7 @@ interface EcgUploadFormProps {
 const MAX_BYTES = 50 * 1024 * 1024; // 50MB
 
 const RECORDING_TYPES: { id: EcgRecordingType; label: string; desc: string }[] = [
-  { id: 'resting_12_lead', label: 'ECG 12 đạo trình lúc nghỉ', desc: 'Chuẩn 10–30 giây tại giường khám' },
+  { id: 'resting_12_lead', label: 'Điện tâm đồ', desc: 'Chuẩn 10–30 giây tại giường khám' },
   { id: 'rhythm_strip', label: 'Dải nhịp (Rhythm Strip)', desc: 'Theo dõi tập trung 1–3 đạo trình (thường Lead II)' },
   { id: 'continuous_monitoring', label: 'Monitoring liên tục', desc: 'Theo dõi bệnh nhân cấp cứu / hồi sức' },
   { id: 'holter', label: 'Holter ECG dài hạn', desc: 'Ghi lưu động 24–48 giờ' },

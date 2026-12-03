@@ -141,6 +141,7 @@ export function mapEcgAnalysisDto(raw: unknown): EcgAnalysis {
       : null,
     inferenceLatencyMs: num(d.inferenceLatencyMs),
     errorCode: str(d.errorCode),
+    isCurrent: typeof d.isCurrent === 'boolean' ? d.isCurrent : undefined,
     modelName: str(d.modelName, model.modelName, model.name) ?? undefined,
     modelVersion: str(typeof d.modelVersion === 'string' ? d.modelVersion : null, model.version, model.modelVersion) ?? undefined,
     createdAt: str(d.createdAt, d.requestedAt) ?? undefined,
@@ -149,14 +150,21 @@ export function mapEcgAnalysisDto(raw: unknown): EcgAnalysis {
   };
 }
 
+function pickCurrentAnalysis(analyses: EcgAnalysis[]): EcgAnalysis | null {
+  return analyses.find((a) => a.isCurrent) ?? analyses.find((a) => a.status === 'completed') ?? null;
+}
+
 export function mapEcgRecordingDto(raw: unknown): EcgRecordingDetail {
   const d = obj(raw);
   const task = obj(d.labTask ?? d.task);
   const encounter = obj(d.encounter ?? obj(obj(obj(task.orderItem).order).encounter));
   const patient = obj(encounter.patient ?? d.patient);
   const analyses = list(d.analyses).map(mapEcgAnalysisDto);
-  const latestRaw = d.latestAnalysis ?? d.currentAnalysis ?? d.analysis;
+  const latestRaw = d.latestAnalysis ?? d.analysis;
   const latest = latestRaw ? mapEcgAnalysisDto(latestRaw) : analyses[0] ?? null;
+  const current = d.currentAnalysis
+    ? mapEcgAnalysisDto(d.currentAnalysis)
+    : pickCurrentAnalysis(analyses);
   const numLeads = num(d.numLeads) ?? 12;
   const leadNames = leadsFrom(d.leadNames);
   const fileName = str(d.originalFileName, d.fileName);
@@ -183,6 +191,7 @@ export function mapEcgRecordingDto(raw: unknown): EcgRecordingDetail {
     patientName: str(patient.fullName, d.patientName),
     encounterCode: str(encounter.encounterCode, d.encounterCode),
     latestAnalysis: latest,
+    currentAnalysis: current,
     analyses: analyses.length ? analyses : latest ? [latest] : [],
   };
 }
@@ -273,6 +282,7 @@ export const ecgService = {
       if (list2.length) {
         mapped.analyses = list2;
         mapped.latestAnalysis = list2[0];
+        mapped.currentAnalysis = pickCurrentAnalysis(list2) ?? mapped.currentAnalysis;
       }
     }
     return mapped;
