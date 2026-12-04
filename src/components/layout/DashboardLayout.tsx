@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_NAV_CONFIG, ROLE_DEFAULT_PATHS } from '../../types/dashboard';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
@@ -37,6 +37,14 @@ import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { AccountInfoView } from '../../modules/patient/AccountInfoView';
 import { UserProfilePill } from '../common/UserProfilePill';
 import { NotificationDropdown } from './NotificationDropdown';
+import { useChristmasTheme } from '../../hooks/useChristmasTheme';
+import {
+  ChristmasHeaderLights,
+  ChristmasSidebarScene,
+  ChristmasSnowflakeIcon,
+} from '../christmas/ChristmasDecor';
+
+const Snowfall = lazy(() => import('../christmas/Snowfall'));
 
 interface DashboardLayoutProps {
   children?: React.ReactNode;
@@ -44,6 +52,7 @@ interface DashboardLayoutProps {
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const { user, currentRole, logout, can } = useAuth();
+  const { isChristmas, snowEnabled, userSnowPref, toggleTheme, toggleSnow } = useChristmasTheme();
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth >= 1024;
@@ -179,9 +188,21 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   };
 
   return (
-    <div className="min-h-screen bg-slate-100/80 flex flex-col font-sans antialiased">
+    <div
+      data-theme={isChristmas ? 'christmas' : undefined}
+      className="min-h-screen bg-slate-100/80 flex flex-col font-sans antialiased"
+    >
+      {snowEnabled && (
+        <Suspense fallback={null}>
+          <Snowfall count={60} />
+        </Suspense>
+      )}
+
       {/* Main Header / Topbar */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+      <header
+        data-xmas="header"
+        className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs"
+      >
         <div className="px-4 sm:px-6 py-3 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             {/* Sidebar Toggle Button (Desktop & Mobile) */}
@@ -231,11 +252,43 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           </div>
 
           {/* Right Topbar Action & Profile */}
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <div className="flex items-center gap-1.5">
+              {isChristmas && (
+                <button
+                  type="button"
+                  onClick={toggleSnow}
+                  title={userSnowPref ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}
+                  aria-label={userSnowPref ? 'Tắt hiệu ứng tuyết rơi' : 'Bật hiệu ứng tuyết rơi'}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${
+                    userSnowPref
+                      ? 'bg-[#F0F5F2] text-[#0F3D2B] border-[#0F3D2B]/25 hover:bg-[#E2EDE7]'
+                      : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <ChristmasSnowflakeIcon className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">{userSnowPref ? 'Tắt tuyết' : 'Bật tuyết'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={isChristmas ? 'Tắt giao diện Giáng sinh' : 'Bật giao diện Giáng sinh'}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                  isChristmas
+                    ? 'bg-[#C62839] text-white border-[#A81F30] hover:bg-[#A81F30]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <span className="hidden sm:inline">{isChristmas ? 'Noel: Bật' : 'Noel: Tắt'}</span>
+                <span className="sm:hidden">Noel</span>
+              </button>
+            </div>
+
             <NotificationDropdown />
 
             {/* User Profile Card */}
-            <div className="relative">
+            <div className="relative" data-xmas="user-chip">
               <UserProfilePill
                 user={user}
                 isOpen={isRoleDropdownOpen}
@@ -296,6 +349,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             </div>
           </div>
         </div>
+        {isChristmas && <ChristmasHeaderLights />}
       </header>
 
       {/* Mobile Backdrop Overlay */}
@@ -355,19 +409,28 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           }`}
         >
           {/* Light Liquid Glass Rail Container Card */}
-          <div className="relative h-full rounded-3xl bg-white/80 backdrop-blur-2xl border border-white/80 shadow-[0_20px_50px_rgba(15,23,42,0.08),inset_0_1px_2px_rgba(255,255,255,0.9)] p-3 flex flex-col justify-between text-slate-800 overflow-hidden">
+          <div
+            data-xmas="sidebar"
+            className="relative h-full rounded-3xl bg-white/80 backdrop-blur-2xl border border-white/80 shadow-[0_20px_50px_rgba(15,23,42,0.08),inset_0_1px_2px_rgba(255,255,255,0.9)] p-3 flex flex-col justify-between text-slate-800 overflow-hidden"
+          >
             {/* Ambient Soft Glow Spheres */}
             <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full bg-blue-400/20 blur-2xl pointer-events-none" />
             <div className="absolute bottom-10 -left-10 w-40 h-40 rounded-full bg-indigo-400/15 blur-2xl pointer-events-none" />
 
             <div className="space-y-4 relative z-10">
               {/* Header inside Sidebar with quick collapse button */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200/60">
+              <div
+                data-xmas="sidebar-divider"
+                className="flex items-center justify-between pb-3 border-b border-slate-200/60"
+              >
                 <div className="flex items-center space-x-2.5">
                   <div className="w-7 h-7 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shadow-2xs shrink-0">
                     <Sparkles className="w-3.5 h-3.5 text-blue-600 animate-pulse" />
                   </div>
-                  <span className="text-xs font-black uppercase text-slate-800 tracking-wide">
+                  <span
+                    data-xmas="sidebar-title"
+                    className="text-xs font-black uppercase text-slate-800 tracking-wide"
+                  >
                     Menu điều hướng
                   </span>
                 </div>
@@ -388,7 +451,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               <div className="space-y-4">
                 {navGroups.map((group, gIdx) => (
                   <div key={gIdx} className="space-y-2">
-                    <div className="px-2 text-[10px] font-black uppercase text-slate-400 tracking-wider flex items-center justify-between">
+                    <div
+                      data-xmas="sidebar-group"
+                      className="px-2 text-[10px] font-black uppercase text-slate-400 tracking-wider flex items-center justify-between"
+                    >
                       <span>{group.groupName}</span>
                     </div>
 
@@ -400,10 +466,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                           key={item.id}
                           to={item.path}
                           title={item.label}
+                          data-xmas="nav-item"
                           className={({ isActive }) =>
                             `group relative flex items-center w-full justify-between px-3 py-2.5 rounded-2xl text-xs text-left transition-all duration-200 cursor-pointer ${
                               isActive
-                                ? 'bg-white text-blue-950 font-bold shadow-[0_10px_25px_-5px_rgba(59,130,246,0.25)] border border-blue-200/80 scale-[1.02]'
+                                ? 'xmas-nav-active bg-white text-blue-950 font-bold shadow-[0_10px_25px_-5px_rgba(59,130,246,0.25)] border border-blue-200/80 scale-[1.02]'
                                 : 'bg-white/40 hover:bg-white/80 text-slate-700 hover:text-blue-900 font-semibold border border-white/60 hover:border-blue-200/60 hover:scale-[1.01] hover:translate-x-0.5 shadow-2xs'
                             }`
                           }
@@ -412,6 +479,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                             <>
                               <div className="flex items-center space-x-2.5 min-w-0 flex-1 relative z-10">
                                 <div
+                                  data-xmas="nav-icon"
                                   className={`p-1.5 rounded-xl transition-colors shrink-0 ${
                                     isActive
                                       ? 'bg-blue-600 text-white shadow-2xs'
@@ -420,7 +488,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                                 >
                                   <Icon className="w-4 h-4 shrink-0" />
                                 </div>
-                                <span className="text-xs font-bold leading-snug tracking-tight text-slate-800 group-hover:text-blue-900 transition-colors">
+                                <span
+                                  data-xmas="nav-label"
+                                  className="text-xs font-bold leading-snug tracking-tight text-slate-800 group-hover:text-blue-900 transition-colors"
+                                >
                                   {item.label}
                                 </span>
                               </div>
@@ -446,7 +517,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               </div>
             </div>
 
-
+            {isChristmas && <ChristmasSidebarScene />}
           </div>
         </aside>
 

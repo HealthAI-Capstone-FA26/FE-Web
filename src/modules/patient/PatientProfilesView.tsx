@@ -19,6 +19,12 @@ import { getAvatarUrl } from '../../services/api';
 import { EditPatientProfileModal, type ProfileItem } from './components/EditPatientProfileModal';
 import { LinkPatientProfileModal } from './components/LinkPatientProfileModal';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
+import { useChristmasTheme } from '../../hooks/useChristmasTheme';
+import {
+  ChristmasBannerSnow,
+  ChristmasSantaHat,
+  ChristmasSnowflakeIcon,
+} from '../../components/christmas/ChristmasDecor';
 
 const mapRelationshipToFE = (rel?: string): string => {
   if (!rel) return 'Bản thân';
@@ -50,6 +56,7 @@ const formatDateForDisplay = (dobStr?: string): string => {
 
 export const PatientProfilesView: React.FC = () => {
   const { user } = useAuth();
+  const { isChristmas } = useChristmasTheme();
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
@@ -139,23 +146,31 @@ export const PatientProfilesView: React.FC = () => {
   return (
     <div className="space-y-5 w-full">
       {/* Header Banner - Full Width */}
-      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-700">
+      <div
+        data-xmas="banner"
+        className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        {isChristmas && <ChristmasBannerSnow />}
+        <div className="relative z-10">
+          <h2
+            data-xmas="banner-title"
+            className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2.5"
+          >
+            <div data-xmas="banner-icon" className="p-2 rounded-xl bg-blue-50 text-blue-700">
               <User className="w-5 h-5" />
             </div>
             <span>Hồ Sơ Y Tế Cá Nhân</span>
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p data-xmas="banner-subtitle" className="text-xs text-slate-500 mt-1">
             Quản lý thông tin định danh và hồ sơ hành chính gắn với tài khoản của bạn tại Phòng Khám Tim Mạch.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
+        <div className="relative z-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
           {!hasSelfProfile ? (
             <button
               type="button"
+              data-xmas="primary-btn"
               onClick={() => setIsLinkModalOpen(true)}
               className="w-full sm:w-auto justify-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2 shrink-0 cursor-pointer border-none"
             >
@@ -165,6 +180,7 @@ export const PatientProfilesView: React.FC = () => {
           ) : (
             <button
               type="button"
+              data-xmas="primary-btn"
               onClick={() => activeProfile && setEditingProfile(activeProfile)}
               className="w-full sm:w-auto justify-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2 shrink-0 cursor-pointer border-none"
             >
@@ -270,21 +286,31 @@ export const PatientProfilesView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="bg-white p-4 sm:p-6 lg:p-8 rounded-2xl border border-slate-200/90 shadow-xs space-y-6 animate-in fade-in duration-200">
+        <div
+          data-xmas="profile-card"
+          className="bg-white p-4 sm:p-6 lg:p-8 rounded-2xl border border-slate-200/90 shadow-xs space-y-6 animate-in fade-in duration-200"
+        >
           {/* Detail Header Banner */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
             <div className="flex items-center gap-3.5 sm:gap-4">
-              {user?.avatar ? (
-                <img
-                  src={getAvatarUrl(user.avatar)}
-                  alt={activeProfile.fullName}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-blue-200 shadow-md shrink-0"
-                />
-              ) : (
-                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-bold text-xl sm:text-2xl shadow-md shadow-blue-500/20 shrink-0">
-                  {activeProfile.fullName ? activeProfile.fullName.charAt(0).toUpperCase() : <User className="w-7 h-7 sm:w-8 sm:h-8" />}
-                </div>
-              )}
+              <div className="relative shrink-0">
+                {isChristmas && (
+                  <div className="absolute -top-3 -left-2 z-10">
+                    <ChristmasSantaHat />
+                  </div>
+                )}
+                {user?.avatar ? (
+                  <img
+                    src={getAvatarUrl(user.avatar)}
+                    alt={activeProfile.fullName}
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl object-cover border-2 border-blue-200 shadow-md"
+                  />
+                ) : (
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-bold text-xl sm:text-2xl shadow-md shadow-blue-500/20">
+                    {activeProfile.fullName ? activeProfile.fullName.charAt(0).toUpperCase() : <User className="w-7 h-7 sm:w-8 sm:h-8" />}
+                  </div>
+                )}
+              </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-extrabold text-lg sm:text-2xl text-slate-900 truncate">{activeProfile.fullName}</h3>
@@ -295,7 +321,10 @@ export const PatientProfilesView: React.FC = () => {
                 </div>
                 <p className="text-xs text-slate-500 font-medium mt-1.5 flex items-center gap-2 flex-wrap">
                   <span className="text-slate-400">Mã Bệnh Nhân:</span>
-                  <span className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100 font-mono text-[11px] sm:text-xs">
+                  <span
+                    data-xmas="patient-code-chip"
+                    className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100 font-mono text-[11px] sm:text-xs"
+                  >
                     {activeProfile.patientCode || 'Chưa cấp mã BN'}
                   </span>
                 </p>
@@ -305,10 +334,11 @@ export const PatientProfilesView: React.FC = () => {
             <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
               <button
                 type="button"
+                data-xmas="edit-secondary-btn"
                 onClick={() => setEditingProfile(activeProfile)}
                 className="w-full sm:w-auto justify-center px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl transition-all flex items-center gap-2 cursor-pointer border border-blue-200 shadow-2xs active:scale-95"
               >
-                <Edit3 className="w-4 h-4 text-blue-600" />
+                <Edit3 className="w-4 h-4" />
                 <span>Chỉnh Sửa Thông Tin</span>
               </button>
             </div>
@@ -316,8 +346,15 @@ export const PatientProfilesView: React.FC = () => {
 
           {/* Group 1: Thông tin nhân khẩu học */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-blue-600" />
+            <h4
+              data-xmas="section-title"
+              className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
+            >
+              {isChristmas ? (
+                <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-[#E0A82E]" />
+              ) : (
+                <User className="w-3.5 h-3.5 text-blue-600" />
+              )}
               <span>Thông tin cá nhân & Nhân khẩu học</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
@@ -353,8 +390,15 @@ export const PatientProfilesView: React.FC = () => {
 
           {/* Group 2: Định danh & Bảo hiểm */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+            <h4
+              data-xmas="section-title"
+              className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
+            >
+              {isChristmas ? (
+                <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-[#E0A82E]" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+              )}
               <span>Giấy tờ định danh & Bảo hiểm Y tế</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -372,8 +416,15 @@ export const PatientProfilesView: React.FC = () => {
 
           {/* Group 3: Liên hệ & Địa chỉ */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-blue-600" />
+            <h4
+              data-xmas="section-title"
+              className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
+            >
+              {isChristmas ? (
+                <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-[#E0A82E]" />
+              ) : (
+                <FileText className="w-3.5 h-3.5 text-blue-600" />
+              )}
               <span>Thông tin liên hệ & Nơi cư trú</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
