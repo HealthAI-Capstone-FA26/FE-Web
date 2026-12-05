@@ -63,7 +63,15 @@ export const queueTicketService = {
     });
   },
 
-  // Tiếp tân bấm gọi số đến quầy (chuyển sang 'called')
+  // Tiếp tân bấm "Gọi số tiếp theo": server tự chọn vé đầu hàng (online ưu tiên 15 phút, FIFO)
+  async callNext(counterNumber: string): Promise<QueueTicketItem> {
+    return apiFetch<QueueTicketItem>('/queue-tickets/call-next', {
+      method: 'PATCH',
+      body: JSON.stringify({ counterNumber }),
+    });
+  },
+
+  // Tiếp tân bấm gọi số đích danh đến quầy (chuyển sang 'called', chỉ gọi được vé đầu hàng)
   async callTicket(ticketId: string, counterNumber: string): Promise<QueueTicketItem> {
     return apiFetch<QueueTicketItem>(`/queue-tickets/${ticketId}/call`, {
       method: 'PATCH',

@@ -287,21 +287,27 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     }
     setIsCallingNext(true);
     try {
-      await queueTicketService.callTicket(stats.nextTicket.ticketId, selectedCounter);
-      const code = formatTicketCode(stats.nextTicket);
+      const calledTicket = await queueTicketService.callNext(selectedCounter);
+      const code = formatTicketCode(calledTicket);
+      const matchedTicket = tickets.find((t) => t.ticketId === calledTicket.ticketId);
+      const patientName =
+        matchedTicket?.appointment?.patient?.fullName ||
+        calledTicket.appointment?.patient?.fullName;
+
       showToast(`Đã gọi số ${code} đến ${selectedCounter}!`, 'success');
       fetchTickets(true);
 
       if (isAudioEnabled) {
         speakQueueAnnouncement(
           code,
-          stats.nextTicket.appointment?.patient?.fullName,
+          patientName,
           selectedCounter,
           selectedVoiceURI
         );
       }
     } catch (err: any) {
       showToast(err.message || 'Lỗi khi gọi số tiếp theo', 'error');
+      fetchTickets(true);
     } finally {
       setIsCallingNext(false);
     }
@@ -311,6 +317,14 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     // Nếu phiếu đã ở trạng thái đang gọi ('called'), chỉ phát lại âm thanh mà không gửi API đổi trạng thái để tránh lỗi BE
     if (ticket.status === 'called') {
       handleReplayAudio(ticket);
+      return;
+    }
+
+    if (stats.nextTicket && ticket.ticketId !== stats.nextTicket.ticketId) {
+      showToast(
+        `Hàng đợi hoạt động theo thứ tự ưu tiên: cần gọi số đầu hàng đợi (${formatTicketCode(stats.nextTicket)}) trước`,
+        'info'
+      );
       return;
     }
 
@@ -685,7 +699,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                 </h2>
                 <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
                   <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Tự động ưu tiên vé Đặt Online (A) trước vé Đăng ký tại quầy (B)</span>
+                  <span>Ưu tiên vé Đặt Online (A) trước 15 phút so với vé Đăng ký tại quầy (B)</span>
                 </div>
               </div>
             </div>
@@ -1003,7 +1017,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                 Bệnh nhân tiếp theo trong hàng chờ
               </h3>
               <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800">
-                Ưu tiên số 1
+                Dự kiến tiếp theo
               </span>
             </div>
 
@@ -1375,16 +1389,28 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                             </button>
                           )}
 
-                          {isWaiting && (
-                            <button
-                              onClick={() => handleCallSpecificTicket(ticket)}
-                              disabled={actionLoadingId === ticket.ticketId}
-                              className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                              <span>Gọi số</span>
-                            </button>
-                          )}
+                          {isWaiting && (() => {
+                            const isHeadTicket = stats.nextTicket?.ticketId === ticket.ticketId;
+                            return (
+                              <button
+                                onClick={() => handleCallSpecificTicket(ticket)}
+                                disabled={!isHeadTicket || actionLoadingId === ticket.ticketId}
+                                title={
+                                  isHeadTicket
+                                    ? 'Gọi số đầu hàng đợi'
+                                    : `Cần gọi số đầu hàng đợi (${stats.nextTicket ? formatTicketCode(stats.nextTicket) : ''}) trước`
+                                }
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-xs ${
+                                  isHeadTicket
+                                    ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer disabled:opacity-50'
+                                    : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                }`}
+                              >
+                                <Volume2 className="w-3.5 h-3.5" />
+                                <span>Gọi số</span>
+                              </button>
+                            );
+                          })()}
 
                           {isCalled && (
                             <>
@@ -1517,7 +1543,9 @@ const ReceptionQueueCallingBoard: React.FC = () => {
             setDetailModalTicket(null);
           }}
           onCallQueueTicket={
-            detailModalTicket && detailModalTicket.status === 'waiting'
+            detailModalTicket &&
+            detailModalTicket.status === 'waiting' &&
+            detailModalTicket.ticketId === stats.nextTicket?.ticketId
               ? () => handleCallSpecificTicket(detailModalTicket)
               : undefined
           }
