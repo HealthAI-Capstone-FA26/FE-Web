@@ -1,6 +1,7 @@
 import React from 'react';
-import { Shield, Sliders } from 'lucide-react';
+import { FileText, Shield, Sliders } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
+import { AdminAuditLogsView } from './AdminAuditLogsView';
 import { AdminRbacView } from './AdminRbacView';
 import { AdminSecuritySettingsView } from './AdminSecuritySettingsView';
 
@@ -17,6 +18,12 @@ export const AdminSecurityWorkspaceView: React.FC = () => {
       label: 'Phân Quyền Hệ Thống',
       icon: Shield,
       component: <AdminRbacView />
+    },
+    {
+      id: 'audit-logs',
+      label: 'Nhật Ký Hệ Thống',
+      icon: FileText,
+      component: <AdminAuditLogsView />
     }
   ];
 
