@@ -1,0 +1,207 @@
+/* ============================================================================
+ * Theme Giáng Sinh tạm thời cho Patient Portal (bật bằng [data-theme="christmas"])
+ * Gỡ bỏ dễ dàng sau mùa lễ bằng cách xoá import file này.
+ * ============================================================================ */
+
+[data-theme="christmas"] {
+  --xmas-pine: #0f3d2b;
+  --xmas-pine-btn: #14533a;
+  --xmas-pine-btn-hover: #0f422e;
+  --xmas-red: #c62839;
+  --xmas-red-dark: #a81f30;
+  --xmas-gold: #e0a82e;
+  --xmas-gold-soft: #f2cc6b;
+  --xmas-bg: #f0f5f2;
+  background-color: var(--xmas-bg) !important;
+}
+
+/* Header: viền đỏ phía trên + dây đèn phía dưới */
+[data-theme="christmas"] [data-xmas="header"] {
+  border-top: 4px solid var(--xmas-red) !important;
+  border-bottom-color: rgba(15, 61, 43, 0.14) !important;
+  background-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+/* User chip: xanh thông đậm #0F3D2B */
+[data-theme="christmas"] [data-xmas="user-chip"] button {
+  background: var(--xmas-pine) !important;
+  border: 1px solid rgba(242, 204, 107, 0.45) !important;
+}
+
+[data-theme="christmas"] [data-xmas="user-chip"] span:last-child {
+  color: var(--xmas-gold-soft) !important;
+}
+
+/* Sidebar: xanh thông đậm #0F3D2B */
+[data-theme="christmas"] [data-xmas="sidebar"] {
+  background: linear-gradient(180deg, var(--xmas-pine) 0%, #0b2e20 100%) !important;
+  border-color: rgba(224, 168, 46, 0.35) !important;
+  color: #f8fafc !important;
+}
+
+[data-theme="christmas"] [data-xmas="sidebar-title"] {
+  color: #ffffff !important;
+}
+
+[data-theme="christmas"] [data-xmas="sidebar-group"] {
+  color: var(--xmas-gold-soft) !important;
+}
+
+[data-theme="christmas"] [data-xmas="sidebar-divider"] {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Menu item thường & đang chọn (đỏ #C62839 -> #A81F30) */
+[data-theme="christmas"] [data-xmas="nav-item"] {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="christmas"] [data-xmas="nav-item"]:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+  border-color: rgba(242, 204, 107, 0.45) !important;
+}
+
+[data-theme="christmas"] [data-xmas="nav-item"] [data-xmas="nav-label"] {
+  color: #ffffff !important;
+}
+
+[data-theme="christmas"] [data-xmas="nav-item"].xmas-nav-active {
+  background: linear-gradient(135deg, var(--xmas-red) 0%, var(--xmas-red-dark) 100%) !important;
+  border-color: rgba(242, 204, 107, 0.65) !important;
+  box-shadow: 0 10px 22px -6px rgba(168, 31, 48, 0.55) !important;
+}
+
+[data-theme="christmas"] [data-xmas="nav-item"].xmas-nav-active [data-xmas="nav-icon"] {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: var(--xmas-gold-soft) !important;
+}
+
+[data-theme="christmas"] [data-xmas="nav-item"]:not(.xmas-nav-active) [data-xmas="nav-icon"] {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: var(--xmas-gold-soft) !important;
+}
+
+/* Banner tiêu đề "Hồ Sơ Y Tế Cá Nhân": nền đỏ #C62839 -> #A81F30 */
+[data-theme="christmas"] [data-xmas="banner"] {
+  background: linear-gradient(135deg, var(--xmas-red) 0%, var(--xmas-red-dark) 100%) !important;
+  border-color: rgba(242, 204, 107, 0.5) !important;
+  color: #ffffff !important;
+  position: relative;
+  overflow: hidden;
+}
+
+[data-theme="christmas"] [data-xmas="banner"] [data-xmas="banner-title"] {
+  color: #ffffff !important;
+}
+
+[data-theme="christmas"] [data-xmas="banner"] [data-xmas="banner-subtitle"] {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+[data-theme="christmas"] [data-xmas="banner"] [data-xmas="banner-icon"] {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: var(--xmas-gold-soft) !important;
+  border: 1px solid rgba(242, 204, 107, 0.45);
+}
+
+/* Nút chính: xanh thông #14533A */
+[data-theme="christmas"] [data-xmas="primary-btn"] {
+  background: var(--xmas-pine-btn) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(242, 204, 107, 0.55) !important;
+}
+
+[data-theme="christmas"] [data-xmas="primary-btn"]:hover {
+  background: var(--xmas-pine-btn-hover) !important;
+}
+
+/* Thẻ hồ sơ: nền trắng, viền trên màu vàng #E0A82E */
+[data-theme="christmas"] [data-xmas="profile-card"] {
+  background: #ffffff !important;
+  border-top: 4px solid var(--xmas-gold) !important;
+  border-color: rgba(15, 61, 43, 0.14) !important;
+  border-top-color: var(--xmas-gold) !important;
+}
+
+[data-theme="christmas"] [data-xmas="edit-secondary-btn"] {
+  background: #f0f5f2 !important;
+  color: var(--xmas-pine-btn) !important;
+  border-color: rgba(20, 83, 58, 0.25) !important;
+}
+
+[data-theme="christmas"] [data-xmas="edit-secondary-btn"]:hover {
+  background: #e2ede7 !important;
+}
+
+[data-theme="christmas"] [data-xmas="patient-code-chip"] {
+  background: rgba(242, 204, 107, 0.22) !important;
+  color: var(--xmas-pine) !important;
+  border-color: rgba(224, 168, 46, 0.55) !important;
+}
+
+[data-theme="christmas"] [data-xmas="section-title"] {
+  color: var(--xmas-pine-btn) !important;
+}
+
+/* ============================================================================
+ * Hiệu ứng tuyết rơi thuần CSS (chỉ animate transform để mượt 60fps)
+ * ============================================================================ */
+@keyframes xmas-snowfall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+  }
+  50% {
+    transform: translate3d(var(--xmas-sway, 16px), 50vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--xmas-sway, 16px) * -0.6), 108vh, 0);
+  }
+}
+
+@keyframes xmas-bulb-glow {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.52;
+  }
+}
+
+.xmas-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #bae6fd;
+  box-shadow: 0 0 4px rgba(186, 230, 253, 0.65);
+  will-change: transform;
+  animation-name: xmas-snowfall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.xmas-bulb {
+  animation: xmas-bulb-glow 2.4s ease-in-out infinite;
+}
+
+.xmas-bulb:nth-child(2n) {
+  animation-delay: 0.8s;
+}
+
+.xmas-bulb:nth-child(3n) {
+  animation-delay: 1.5s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snowflake {
+    animation: none !important;
+    display: none !important;
+  }
+  .xmas-bulb {
+    animation: none !important;
+  }
+}
