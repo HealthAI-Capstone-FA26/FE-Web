@@ -190,7 +190,13 @@ export const DoctorWorkspaceView: React.FC = () => {
       label: 'Điện tâm đồ ECG & Review',
       icon: Activity,
       badge: 'AI',
-      component: <EcgWorkspacePage defaultMode="review" />
+      component: (
+        <EcgWorkspacePage
+          defaultMode="review"
+          dateFilterMode={dateFilterMode}
+          customDate={customDate}
+        />
+      )
     },
     {
       id: 'zalo-bot-qr',

@@ -255,7 +255,17 @@ function evaluateNumericAgainstBands(
   return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal' };
 }
 
-export const LabOrdersView: React.FC = () => {
+export interface LabOrdersViewProps {
+  dateFilterMode?: LabDateFilterMode;
+  customDate?: string;
+  onChangeDateFilterMode?: (mode: LabDateFilterMode) => void;
+}
+
+export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
+  dateFilterMode: externalDateFilterMode,
+  customDate: externalCustomDate,
+  onChangeDateFilterMode,
+}) => {
   const { hasRole } = useCan();
   const isLabStaff = hasRole('LAB') || hasRole('ADMIN');
 
@@ -277,25 +287,29 @@ export const LabOrdersView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Date Filtering State
-  const [dateFilterMode, setDateFilterMode] = useState<LabDateFilterMode>('today');
-  const [customDate, setCustomDate] = useState<string>(() => {
+  const [localDateFilterMode, setLocalDateFilterMode] = useState<LabDateFilterMode>('today');
+  const [localCustomDate] = useState<string>(() => {
     const today = new Date();
     const year = today.getFullYear();
     const month = String(today.getMonth() + 1).padStart(2, '0');
     const day = String(today.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   });
+  const dateFilterMode = externalDateFilterMode ?? localDateFilterMode;
+  const customDate = externalCustomDate ?? localCustomDate;
+  const setDateFilterMode = onChangeDateFilterMode ?? setLocalDateFilterMode;
 
   // Action Loading States
   const [receivingTaskId, setReceivingTaskId] = useState<string | null>(null);
 
   // Modal 1: Nhập kết quả lần đầu (in_progress)
+  const MAX_LAB_ATTACHMENTS = 3;
+
   const [selectedTask, setSelectedTask] = useState<LabTaskItem | null>(null);
   const [isInputModalOpen, setIsInputModalOpen] = useState<boolean>(false);
   const [paramValues, setParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string }>>({});
   const [overallConclusion, setOverallConclusion] = useState<string>('');
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [attachedFileName, setAttachedFileName] = useState<string>('');
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSubmittingResult, setIsSubmittingResult] = useState<boolean>(false);
 
   // Modal 2: Xem & Bổ sung / Chỉnh sửa kết quả EMR (completed)
@@ -305,8 +319,7 @@ export const LabOrdersView: React.FC = () => {
   const [isEditingInViewModal, setIsEditingInViewModal] = useState<boolean>(false);
   const [editParamValues, setEditParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string }>>({});
   const [editConclusion, setEditConclusion] = useState<string>('');
-  const [editSelectedFile, setEditSelectedFile] = useState<File | null>(null);
-  const [editAttachedFileName, setEditAttachedFileName] = useState<string>('');
+  const [editSelectedFiles, setEditSelectedFiles] = useState<File[]>([]);
   const [previewModalUrl, setPreviewModalUrl] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
@@ -427,6 +440,20 @@ export const LabOrdersView: React.FC = () => {
     return d.getTime();
   }, []);
 
+  // Lọc toàn bộ ca theo ngày đang chọn (dùng để đếm chính xác số ca theo ngày cho từng phòng trong dropdown)
+  const allTasksForDate = useMemo(() => {
+    if (dateFilterMode === 'all') return allTasks;
+    return allTasks.filter((t) => {
+      const dStr = getTaskDateStr(t);
+      const time = getTaskTimestamp(t);
+      if (dateFilterMode === 'today') return dStr === todayStr;
+      if (dateFilterMode === 'yesterday') return dStr === yesterdayStr;
+      if (dateFilterMode === '7days') return time >= sevenDaysAgoTime;
+      if (dateFilterMode === 'custom') return dStr === customDate;
+      return true;
+    });
+  }, [allTasks, dateFilterMode, customDate, todayStr, yesterdayStr, sevenDaysAgoTime]);
+
   // Lọc tức thì trong RAM theo phòng Lab đang chọn (0ms, không tốn request mạng)
   const tasksForRoom = useMemo(() => {
     if (!selectedRoomId || selectedRoomId === 'ALL') {
@@ -520,6 +547,7 @@ export const LabOrdersView: React.FC = () => {
       await labTaskService.receiveLabTask(task.labTaskId);
       showToast(`Đã tiếp nhận mẫu xét nghiệm thành công cho bệnh nhân ${task.orderItem?.order?.encounter?.patient?.fullName || ''}!`, 'success');
       fetchTasks(true);
+      window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
     } catch (err: any) {
       showToast(err?.message || 'Tiếp nhận mẫu thất bại. Vui lòng kiểm tra phân công phòng.', 'error');
     } finally {
@@ -555,10 +583,31 @@ export const LabOrdersView: React.FC = () => {
 
     setParamValues(initialParams);
     setOverallConclusion(existingResult?.overallConclusion || existingResult?.findings || '');
-    setSelectedFile(null);
-    setAttachedFileName('');
+    setSelectedFiles([]);
     setInputModalTab('entry');
     setIsInputModalOpen(true);
+  };
+
+  const appendFilesWithLimit = (
+    currentFiles: File[],
+    incomingList: FileList | null,
+    existingCount = 0
+  ): File[] => {
+    if (!incomingList || incomingList.length === 0) return currentFiles;
+    const remainingSlots = Math.max(0, MAX_LAB_ATTACHMENTS - existingCount - currentFiles.length);
+    if (remainingSlots === 0) {
+      showToast(`Tối đa chỉ được đính kèm ${MAX_LAB_ATTACHMENTS} ảnh/tệp cho mỗi kết quả.`, 'error');
+      return currentFiles;
+    }
+    const incoming = Array.from(incomingList);
+    if (incoming.length > remainingSlots) {
+      showToast(
+        `Chỉ có thể thêm tối đa ${remainingSlots} tệp nữa (tối đa ${MAX_LAB_ATTACHMENTS} tệp).`,
+        'info'
+      );
+      return [...currentFiles, ...incoming.slice(0, remainingSlots)];
+    }
+    return [...currentFiles, ...incoming];
   };
 
   // Nạp dữ liệu vào form chỉnh sửa / bổ sung trong Modal Xem kết quả
@@ -594,8 +643,7 @@ export const LabOrdersView: React.FC = () => {
     setSelectedTask(task);
     setIsLoadingResultDetail(true);
     setIsEditingInViewModal(startInEditMode);
-    setEditSelectedFile(null);
-    setEditAttachedFileName('');
+    setEditSelectedFiles([]);
     setViewModalTab('result');
     setIsViewResultModalOpen(true);
     try {
@@ -670,7 +718,7 @@ export const LabOrdersView: React.FC = () => {
       (v) => v.valueNumeric !== undefined || (v.valueText && v.valueText.trim() !== '')
     );
 
-    if (filteredValues.length === 0 && !editSelectedFile) {
+    if (filteredValues.length === 0 && editSelectedFiles.length === 0) {
       const err = 'Vui lòng nhập ít nhất một chỉ số hoặc chọn tệp đính kèm bổ sung';
       setEditModalError(err);
       showToast(err, 'error');
@@ -687,16 +735,22 @@ export const LabOrdersView: React.FC = () => {
         });
       }
 
-      // Nếu có tệp đính kèm bổ sung được chọn, upload luôn vào ca kết quả
-      if (editSelectedFile && viewingResult.labResultId) {
-        const isEditPdf =
-          editSelectedFile.type === 'application/pdf' || editSelectedFile.name.toLowerCase().endsWith('.pdf');
-        await labResultService.uploadAttachment(
-          viewingResult.labResultId,
-          editSelectedFile,
-          isEditPdf ? 'pdf' : 'image',
-          isEditPdf ? 'Phiếu kết quả PDF bổ sung' : 'Phiếu in kết quả máy bổ sung'
-        ).catch(() => {});
+      // Nếu có tệp đính kèm bổ sung được chọn, upload tất cả vào ca kết quả (tối đa 3 tệp)
+      if (editSelectedFiles.length > 0 && viewingResult.labResultId) {
+        await Promise.all(
+          editSelectedFiles.map((file) => {
+            const isEditPdf =
+              file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+            return labResultService
+              .uploadAttachment(
+                viewingResult.labResultId,
+                file,
+                isEditPdf ? 'pdf' : 'image',
+                isEditPdf ? 'Phiếu kết quả PDF bổ sung' : 'Phiếu in kết quả máy bổ sung'
+              )
+              .catch(() => null);
+          })
+        );
         // Refresh lại chi tiết kết quả để lấy attachments mới
         const refreshed = await labResultService.getLabResultById(viewingResult.labResultId).catch(() => null);
         if (refreshed) {
@@ -711,8 +765,7 @@ export const LabOrdersView: React.FC = () => {
         populateEditData(selectedTask, updated);
       }
 
-      setEditSelectedFile(null);
-      setEditAttachedFileName('');
+      setEditSelectedFiles([]);
       setIsEditingInViewModal(false);
       showToast('Đã cập nhật và bổ sung kết quả xét nghiệm EMR thành công!', 'success');
       fetchTasks(true);
@@ -790,19 +843,23 @@ export const LabOrdersView: React.FC = () => {
         }
       }
 
-      // Nếu có đính kèm file, upload đính kèm luôn
+      // Nếu có đính kèm file, upload từng file lên (tối đa 3 tệp)
       let hasUploadedAttachment = Boolean(result.attachments && result.attachments.length > 0);
-      if (selectedFile && result.labResultId) {
-        const isPdf = selectedFile.type === 'application/pdf' || selectedFile.name.toLowerCase().endsWith('.pdf');
-        const uploaded = await labResultService
-          .uploadAttachment(
-            result.labResultId,
-            selectedFile,
-            isPdf ? 'pdf' : 'image',
-            isPdf ? 'Phiếu kết quả PDF đính kèm' : 'Hình ảnh xét nghiệm đính kèm'
-          )
-          .catch(() => null);
-        if (uploaded) hasUploadedAttachment = true;
+      if (selectedFiles.length > 0 && result.labResultId) {
+        const uploadedList = await Promise.all(
+          selectedFiles.map((file) => {
+            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+            return labResultService
+              .uploadAttachment(
+                result.labResultId,
+                file,
+                isPdf ? 'pdf' : 'image',
+                isPdf ? 'Phiếu kết quả PDF đính kèm' : 'Hình ảnh xét nghiệm đính kèm'
+              )
+              .catch(() => null);
+          })
+        );
+        if (uploadedList.some(Boolean)) hasUploadedAttachment = true;
       }
 
       // Đối với dịch vụ báo cáo hình ảnh (image_report: X-quang, Siêu âm tim), backend giữ task ở 'in_progress'
@@ -1226,7 +1283,7 @@ export const LabOrdersView: React.FC = () => {
                   onChange={(e) => setSelectedRoomId(e.target.value)}
                   className="w-full appearance-none bg-white hover:bg-slate-50 border border-slate-300 hover:border-blue-400 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 rounded-xl pl-3.5 pr-9 py-2 text-xs font-bold text-slate-800 transition-all cursor-pointer shadow-xs outline-none"
                 >
-                  <option value="ALL">🌐 Tất cả phòng xét nghiệm ({allTasks.length} ca)</option>
+                  <option value="ALL">🌐 Tất cả phòng xét nghiệm ({allTasksForDate.length} ca)</option>
                   {myAssignments.length > 0 ? (
                     <>
                       <optgroup label="⭐ Phòng bạn được phân công">
@@ -1234,7 +1291,7 @@ export const LabOrdersView: React.FC = () => {
                           .filter((r) => myAssignments.some((a) => a.labRoomId === r.labRoomId))
                           .map((room) => {
                             const isPrimary = myAssignments.find((a) => a.labRoomId === room.labRoomId)?.isPrimary;
-                            const count = allTasks.filter((t) => t.labRoomId === room.labRoomId).length;
+                            const count = allTasksForDate.filter((t) => t.labRoomId === room.labRoomId).length;
                             return (
                               <option key={room.labRoomId} value={room.labRoomId}>
                                 {room.labRoomName} {isPrimary ? '— (Phòng chính)' : '— (Phân công)'} ({count} ca)
@@ -1247,7 +1304,7 @@ export const LabOrdersView: React.FC = () => {
                           {labRooms
                             .filter((r) => !myAssignments.some((a) => a.labRoomId === r.labRoomId))
                             .map((room) => {
-                              const count = allTasks.filter((t) => t.labRoomId === room.labRoomId).length;
+                              const count = allTasksForDate.filter((t) => t.labRoomId === room.labRoomId).length;
                               return (
                                 <option key={room.labRoomId} value={room.labRoomId}>
                                   {room.labRoomName} ({count} ca)
@@ -1259,7 +1316,7 @@ export const LabOrdersView: React.FC = () => {
                     </>
                   ) : (
                     labRooms.map((room) => {
-                      const count = allTasks.filter((t) => t.labRoomId === room.labRoomId).length;
+                      const count = allTasksForDate.filter((t) => t.labRoomId === room.labRoomId).length;
                       return (
                         <option key={room.labRoomId} value={room.labRoomId}>
                           {room.labRoomName} ({count} ca)
@@ -1379,62 +1436,32 @@ export const LabOrdersView: React.FC = () => {
         </div>
       </div>
 
-      {/* Date Filter & Search Toolbar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
-        {/* Row 1: Date Filter Presets + Custom Date Input + Search Box */}
+      {/* Status Filter & Search Toolbar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 mr-1">
-              <CalendarDays className="w-4 h-4 text-blue-600" />
-              <span>Thời gian:</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {[
-                { key: 'today', label: 'Hôm nay', count: dateStats.today },
-                { key: 'yesterday', label: 'Hôm qua', count: dateStats.yesterday },
-                { key: '7days', label: '7 ngày qua', count: dateStats.sevenDays },
-                { key: 'all', label: 'Tất cả các ngày', count: dateStats.all },
-                { key: 'custom', label: 'Tùy chọn ngày', count: null },
-              ].map((tab) => {
-                const isActive = dateFilterMode === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setDateFilterMode(tab.key as LabDateFilterMode)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-                      isActive
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.count !== null && (
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
-                          isActive ? 'bg-blue-800 text-blue-100' : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {tab.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Date picker input when custom is selected */}
-            {dateFilterMode === 'custom' && (
-              <div className="flex items-center gap-1.5 pl-1 animate-in fade-in">
-                <input
-                  type="date"
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="px-2.5 py-1 text-xs font-bold text-slate-800 bg-white border border-blue-400 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-            )}
+          {/* Status Filter Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+            <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Trạng thái:</span>
+            {[
+              { key: 'ALL', label: 'Tất cả ca' },
+              { key: 'ready', label: '📥 Chờ tiếp nhận mẫu' },
+              { key: 'in_progress', label: '⚙️ Đang thực hiện' },
+              { key: 'on_hold', label: `⏸ Chờ xử lý sự cố${activeDateStats.onHold > 0 ? ` (${activeDateStats.onHold})` : ''}` },
+              { key: 'completed', label: '✅ Đã có kết quả EMR' },
+              { key: 'payment_pending', label: '⏳ Chờ thanh toán' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setStatusFilter(tab.key)}
+                className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${
+                  statusFilter === tab.key
+                    ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {/* Search Box */}
@@ -1456,31 +1483,6 @@ export const LabOrdersView: React.FC = () => {
               </button>
             )}
           </div>
-        </div>
-
-        {/* Row 2: Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 pb-1">
-          <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Trạng thái:</span>
-          {[
-            { key: 'ALL', label: 'Tất cả ca' },
-            { key: 'ready', label: '📥 Chờ tiếp nhận mẫu' },
-            { key: 'in_progress', label: '⚙️ Đang thực hiện' },
-            { key: 'on_hold', label: `⏸ Chờ xử lý sự cố${activeDateStats.onHold > 0 ? ` (${activeDateStats.onHold})` : ''}` },
-            { key: 'completed', label: '✅ Đã có kết quả EMR' },
-            { key: 'payment_pending', label: '⏳ Chờ thanh toán' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setStatusFilter(tab.key)}
-              className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${
-                statusFilter === tab.key
-                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -1908,29 +1910,62 @@ export const LabOrdersView: React.FC = () => {
 
                   {/* Tải tệp hình ảnh đính kèm */}
                   <div className="space-y-2">
-                    <label className="block font-extrabold text-slate-800 text-xs">
-                      {selectedTask.orderItem?.testType?.category === 'imaging'
-                        ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
-                        : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
-                    </label>
-                    <label className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-4 text-center cursor-pointer transition-all bg-slate-50 flex flex-col items-center justify-center gap-1 block">
+                    <div className="flex items-center justify-between">
+                      <label className="block font-extrabold text-slate-800 text-xs">
+                        {selectedTask.orderItem?.testType?.category === 'imaging'
+                          ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
+                          : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
+                      </label>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {selectedFiles.length}/{MAX_LAB_ATTACHMENTS} tệp
+                      </span>
+                    </div>
+                    <label
+                      className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${
+                        selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                          ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                          : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
+                      }`}
+                    >
                       <input
                         type="file"
+                        multiple
+                        disabled={selectedFiles.length >= MAX_LAB_ATTACHMENTS}
                         accept="image/*,.pdf"
                         className="hidden"
                         onChange={(e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            setSelectedFile(e.target.files[0]);
-                            setAttachedFileName(e.target.files[0].name);
-                          }
+                          setSelectedFiles((prev) => appendFilesWithLimit(prev, e.target.files, 0));
+                          e.target.value = '';
                         }}
                       />
                       <Upload className="w-5 h-5 text-slate-400" />
                       <span className="font-bold text-slate-700 text-xs">
-                        {attachedFileName ? attachedFileName : 'Nhấp để chọn tệp tin tải lên'}
+                        {selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                          ? `Đã chọn đủ tối đa ${MAX_LAB_ATTACHMENTS} tệp`
+                          : 'Nhấp để chọn tối đa 3 ảnh / tệp tin tải lên'}
                       </span>
-                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 20MB</span>
+                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
                     </label>
+                    {selectedFiles.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {selectedFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${file.size}-${idx}`}
+                            className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs"
+                          >
+                            <span className="truncate font-semibold text-slate-700">{file.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
+                              title="Xóa tệp này"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -2457,29 +2492,71 @@ export const LabOrdersView: React.FC = () => {
                   )}
 
                   {/* Khung tải thêm tệp đính kèm / phiếu in máy */}
-                  <div className="space-y-1.5">
-                    <label className="block font-extrabold text-slate-800 text-xs">
-                      Tải bổ sung tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):
-                    </label>
-                    <label className="border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-3.5 text-center cursor-pointer transition-all bg-slate-50 flex flex-col items-center justify-center gap-1 block">
-                      <input
-                        type="file"
-                        accept="image/*,.pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            setEditSelectedFile(e.target.files[0]);
-                            setEditAttachedFileName(e.target.files[0].name);
-                          }
-                        }}
-                      />
-                      <Upload className="w-4 h-4 text-slate-400" />
-                      <span className="font-bold text-slate-700 text-xs">
-                        {editAttachedFileName ? editAttachedFileName : 'Nhấp để chọn tệp tin tải bổ sung'}
-                      </span>
-                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 20MB</span>
-                    </label>
-                  </div>
+                  {(() => {
+                    const existingCount = viewingResult.attachments?.length || 0;
+                    const totalCount = existingCount + editSelectedFiles.length;
+                    const isLimitReached = totalCount >= MAX_LAB_ATTACHMENTS;
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="block font-extrabold text-slate-800 text-xs">
+                            Tải bổ sung tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):
+                          </label>
+                          <span className="text-[11px] font-bold text-slate-500">
+                            {totalCount}/{MAX_LAB_ATTACHMENTS} tệp
+                          </span>
+                        </div>
+                        <label
+                          className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-1 block ${
+                            isLimitReached
+                              ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                              : 'border-slate-300 hover:border-indigo-500 bg-slate-50 cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="file"
+                            multiple
+                            disabled={isLimitReached}
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={(e) => {
+                              setEditSelectedFiles((prev) =>
+                                appendFilesWithLimit(prev, e.target.files, existingCount)
+                              );
+                              e.target.value = '';
+                            }}
+                          />
+                          <Upload className="w-4 h-4 text-slate-400" />
+                          <span className="font-bold text-slate-700 text-xs">
+                            {isLimitReached
+                              ? `Đã đạt tối đa ${MAX_LAB_ATTACHMENTS} tệp đính kèm`
+                              : `Nhấp để chọn tệp tin tải bổ sung (còn ${MAX_LAB_ATTACHMENTS - totalCount} chỗ)`}
+                          </span>
+                          <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
+                        </label>
+                        {editSelectedFiles.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            {editSelectedFiles.map((file, idx) => (
+                              <div
+                                key={`${file.name}-${file.size}-${idx}`}
+                                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-200 text-xs"
+                              >
+                                <span className="truncate font-semibold text-slate-700">{file.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
+                                  title="Xóa tệp này"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             ) : (

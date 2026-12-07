@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Activity,
   FlaskConical,
@@ -39,6 +40,8 @@ import { ReanalyzeModal } from './ReanalyzeModal';
 export interface EcgWorkspacePageProps {
   defaultMode?: EcgViewMode;
   initialTaskId?: string;
+  dateFilterMode?: 'today' | 'yesterday' | '7days' | 'all' | 'custom';
+  customDate?: string;
 }
 
 interface ToastMessage {
@@ -50,15 +53,25 @@ interface ToastMessage {
 export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   defaultMode = 'anomaly',
   initialTaskId,
+  dateFilterMode: externalDateFilterMode,
+  customDate: externalCustomDate,
 }) => {
-  const { hasRole } = useCan();
+  const { hasRole, user, currentRole } = useCan();
   const isLabStaff = hasRole('LAB');
+  const isDoctorRole = currentRole === 'DOCTOR';
   const canReanalyze = hasRole(['LAB', 'DOCTOR']);
 
   const [tasks, setTasks] = useState<LabTaskItem[]>([]);
   const [tasksLoading, setTasksLoading] = useState(false);
   const [receivingTask, setReceivingTask] = useState(false);
   const [taskId, setTaskId] = useState<string>(initialTaskId ?? '');
+  const [localDateFilterMode, setLocalDateFilterMode] = useState<'today' | 'yesterday' | '7days' | 'all' | 'custom'>('today');
+  const [localCustomDate, setLocalCustomDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const dateFilterMode = externalDateFilterMode ?? localDateFilterMode;
+  const customDate = externalCustomDate ?? localCustomDate;
   const [viewMode, setViewMode] = useState<EcgViewMode>(defaultMode);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -128,17 +141,38 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     setTasksLoading(true);
     try {
       const list = await labTaskService.getLabTasks({ limit: 100 });
+      const isAssignedToCurrentDoctor = (t: LabTaskItem) => {
+        if (!isDoctorRole) return true;
+        const order = t.orderItem?.order as
+          | (NonNullable<NonNullable<LabTaskItem['orderItem']>['order']> & {
+              doctorId?: string;
+              doctor?: { doctorId?: string; userId?: string };
+            })
+          | undefined;
+        const taskDoctorId = order?.doctorId || order?.doctor?.doctorId;
+        const taskDoctorUserId = order?.orderedByUser?.userId || order?.doctor?.userId;
+        if (user?.doctorId && taskDoctorId) {
+          return taskDoctorId === user.doctorId;
+        }
+        if (user?.id && taskDoctorUserId) {
+          return taskDoctorUserId === user.id;
+        }
+        return false;
+      };
+      const scopedList = list.filter(isAssignedToCurrentDoctor);
       const isEcg = (t: LabTaskItem) => {
         const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
         const name = (t.orderItem?.testType?.testName || '').toLowerCase();
         const code = (t.orderItem?.testType?.testCode || '').toLowerCase();
         return modality === 'ecg' || name.includes('ecg') || name.includes('điện tâm đồ') || code.includes('ecg');
       };
-      const ecgOnly = list.filter(isEcg);
-      const displayList = ecgOnly.length > 0 ? ecgOnly : list;
-      const statusWeight = (s: LabTaskItem['status']) =>
-        s === 'in_progress' ? 0 : s === 'ready' ? 1 : s === 'completed' ? 2 : 3;
-      const sorted = [...displayList].sort((a, b) => statusWeight(a.status) - statusWeight(b.status));
+      const ecgOnly = scopedList.filter(isEcg);
+      const displayList = ecgOnly.length > 0 ? ecgOnly : scopedList;
+      const getTaskTimestamp = (t: LabTaskItem) => {
+        const raw = t.orderItem?.order?.orderedAt || t.createdAt;
+        return raw ? new Date(raw).getTime() : 0;
+      };
+      const sorted = [...displayList].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
       setTasks(sorted);
       setTaskId((cur) => {
         if (cur && sorted.some((t) => t.labTaskId === cur)) return cur;
@@ -149,11 +183,28 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     } finally {
       setTasksLoading(false);
     }
-  }, []);
+  }, [isDoctorRole, user?.doctorId, user?.id]);
 
-  // Tải danh sách nhiệm vụ ECG thật khi mở workspace
+  // Tải danh sách nhiệm vụ ECG thật khi mở workspace, khi chuyển sang tab ECG hoặc khi tab khác cập nhật ca
+  const [searchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab');
+
   useEffect(() => {
     void loadEcgTasks();
+  }, [loadEcgTasks]);
+
+  useEffect(() => {
+    if (activeTab === 'ecg-ai') {
+      void loadEcgTasks();
+    }
+  }, [activeTab, loadEcgTasks]);
+
+  useEffect(() => {
+    const onTasksUpdated = () => {
+      void loadEcgTasks();
+    };
+    window.addEventListener('lab-tasks-updated', onTasksUpdated);
+    return () => window.removeEventListener('lab-tasks-updated', onTasksUpdated);
   }, [loadEcgTasks]);
 
   useEffect(() => {
@@ -363,9 +414,43 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     });
   };
 
+  const filteredTasks = useMemo(() => {
+    const toLocalDateKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const now = new Date();
+    const todayKey = toLocalDateKey(now);
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const yesterdayKey = toLocalDateKey(yesterday);
+    const sevenDaysStart = new Date(now);
+    sevenDaysStart.setHours(0, 0, 0, 0);
+    sevenDaysStart.setDate(sevenDaysStart.getDate() - 6);
+
+    return tasks.filter((t) => {
+      if (dateFilterMode === 'all') return true;
+      const raw = t.orderItem?.order?.orderedAt || t.createdAt;
+      if (!raw) return false;
+      const dt = new Date(raw);
+      if (Number.isNaN(dt.getTime())) return false;
+      const key = toLocalDateKey(dt);
+      if (dateFilterMode === 'today') return key === todayKey;
+      if (dateFilterMode === 'yesterday') return key === yesterdayKey;
+      if (dateFilterMode === '7days') return dt.getTime() >= sevenDaysStart.getTime();
+      if (dateFilterMode === 'custom') return key === customDate;
+      return true;
+    });
+  }, [tasks, dateFilterMode, customDate]);
+
+  useEffect(() => {
+    setTaskId((cur) => {
+      if (cur && filteredTasks.some((t) => t.labTaskId === cur)) return cur;
+      return filteredTasks[0]?.labTaskId ?? '';
+    });
+  }, [filteredTasks]);
+
   const selectedTask = useMemo(
-    () => tasks.find((t) => t.labTaskId === taskId) ?? null,
-    [tasks, taskId],
+    () => filteredTasks.find((t) => t.labTaskId === taskId) ?? null,
+    [filteredTasks, taskId],
   );
 
   const handleReceiveTask = async () => {
@@ -374,9 +459,16 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     try {
       await labTaskService.receiveLabTask(selectedTask.labTaskId);
       await loadEcgTasks();
+      window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
       pushToast('success', 'Đã tiếp nhận ca ECG. Bạn có thể tải bản ghi lên ngay.');
     } catch (err) {
-      pushToast('error', ecgErrorMessage(err, 'load'));
+      const msg = ecgErrorMessage(err, 'load');
+      if (msg.includes('in_progress')) {
+        await loadEcgTasks();
+        pushToast('info', 'Ca ECG này đã được tiếp nhận trước đó, bạn có thể tải bản ghi lên ngay.');
+      } else {
+        pushToast('error', msg);
+      }
     } finally {
       setReceivingTask(false);
     }
@@ -505,20 +597,29 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
               id="ecg-patient-task-select"
               value={taskId}
               onChange={(e) => setTaskId(e.target.value)}
-              disabled={tasksLoading || tasks.length === 0}
+              disabled={tasksLoading || filteredTasks.length === 0}
               className="flex-1 min-w-[220px] max-w-xl px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 disabled:opacity-60"
             >
-              {tasks.length === 0 ? (
+              {filteredTasks.length === 0 ? (
                 <option value="">
-                  {tasksLoading ? 'Đang tải danh sách bệnh nhân...' : 'Chưa có ca chỉ định ECG nào'}
+                  {tasksLoading ? 'Đang tải danh sách bệnh nhân...' : 'Không có ca ECG nào trong ngày đã chọn'}
                 </option>
               ) : (
-                tasks.map((t) => {
+                filteredTasks.map((t) => {
                   const pName = t.orderItem?.order?.encounter?.patient?.fullName ?? 'Bệnh nhân';
                   const pCode = t.orderItem?.order?.encounter?.patient?.patientCode;
                   const enc = t.orderItem?.order?.encounter?.encounterCode ?? t.labTaskId.slice(0, 8);
                   const rawTestName = t.orderItem?.testType?.testName ?? 'Điện tâm đồ';
                   const testName = /điện tâm đồ/i.test(rawTestName) ? 'Điện tâm đồ' : rawTestName;
+                  const rawTime = t.orderItem?.order?.orderedAt || t.createdAt;
+                  const timeLabel = rawTime
+                    ? new Date(rawTime).toLocaleString('vi-VN', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '';
                   const statusText =
                     t.status === 'in_progress'
                       ? 'Đang thực hiện'
@@ -529,6 +630,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                           : t.status;
                   return (
                     <option key={t.labTaskId} value={t.labTaskId}>
+                      {timeLabel ? `[${timeLabel}] ` : ''}
                       {pName}
                       {pCode ? ` (${pCode})` : ''} · {enc} · {testName} [{statusText}]
                     </option>
@@ -536,6 +638,49 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 })
               )}
             </select>
+
+            {/* Bộ lọc nhanh theo ngày (chỉ hiện khi không dùng bộ lọc chung từ DoctorWorkspaceView) */}
+            {externalDateFilterMode === undefined && (
+              <div className="flex flex-wrap items-center gap-1 bg-slate-100/80 p-1 rounded-xl border border-slate-200/80">
+                {(
+                  [
+                    { id: 'today', label: 'Hôm nay' },
+                    { id: 'yesterday', label: 'Hôm qua' },
+                    { id: '7days', label: '7 ngày' },
+                    { id: 'all', label: 'Tất cả' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLocalDateFilterMode(opt.id)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      dateFilterMode === opt.id
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <input
+                  type="date"
+                  value={customDate}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setLocalCustomDate(e.target.value);
+                      setLocalDateFilterMode('custom');
+                    }
+                  }}
+                  aria-label="Chọn ngày lọc ca ECG"
+                  className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border outline-none cursor-pointer ${
+                    dateFilterMode === 'custom'
+                      ? 'bg-blue-50 text-blue-700 border-blue-300'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  }`}
+                />
+              </div>
+            )}
 
             <button
               type="button"
