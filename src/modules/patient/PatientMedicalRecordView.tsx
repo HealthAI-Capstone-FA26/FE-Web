@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, AlertCircle, Plus, X, Save, CheckCircle2, HeartPulse, History, Calendar, Stethoscope, Clock } from 'lucide-react';
+import { FileText, AlertCircle, Plus, X, Save, CheckCircle2, HeartPulse, History, Calendar, Stethoscope, Eye } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
-import { type EncounterItem } from '../../services/encounter/encounter.service';
+import { patientService } from '../../services/patient/patient.service';
+import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
+import { AppointmentDetailModal } from './components/AppointmentDetailModal';
 
 export const PatientMedicalRecordView: React.FC = () => {
   const [medicalRecord, setMedicalRecord] = useState({
-    patientId: 'BN-2026-088',
-    bhytNumber: 'GD479085001234',
-    bloodType: 'O+',
+    patientId: 'Chưa liên kết',
+    bhytNumber: 'Chưa cập nhật',
+    bloodType: '---',
     medicalHistory: 'Tiền sử tăng huyết áp nhẹ (chẩn đoán năm 2023). Đã từng phẫu thuật ruột thừa năm 2018.',
     currentMedications: 'Amlodipine 5mg (1 viên/ngày uống buổi sáng)',
     familyHistory: 'Cha có tiền sử đái tháo đường type 2. Mẹ khỏe mạnh.'
@@ -17,9 +19,44 @@ export const PatientMedicalRecordView: React.FC = () => {
   const [newAllergy, setNewAllergy] = useState('');
   const [isSaved, setIsSaved] = useState(false);
 
-  // Encounter History state (API GET /encounters yêu cầu quyền nhân viên, không gọi ở cổng bệnh nhân)
-  const [encounterHistory] = useState<EncounterItem[]>([]);
-  const [isLoadingHistory] = useState<boolean>(false);
+  const [completedAppointments, setCompletedAppointments] = useState<AppointmentItem[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(false);
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadPatientHistory = async () => {
+      setIsLoadingHistory(true);
+      try {
+        const myPatients = await patientService.getMyPatients();
+        const selfPatient = myPatients[0];
+        if (!cancelled && selfPatient) {
+          setMedicalRecord((prev) => ({
+            ...prev,
+            patientId: selfPatient.patientCode || prev.patientId,
+            bhytNumber: selfPatient.insuranceNumber || 'Chưa cập nhật',
+          }));
+          const completed = await appointmentService.getAppointments(
+            { patientId: selfPatient.patientId, status: 'completed' },
+            true,
+          );
+          if (!cancelled) {
+            setCompletedAppointments(Array.isArray(completed) ? completed : []);
+          }
+        }
+      } catch (err) {
+        console.error('Không thể tải lịch sử khám của bệnh nhân:', err);
+      } finally {
+        if (!cancelled) {
+          setIsLoadingHistory(false);
+        }
+      }
+    };
+    loadPatientHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleAddAllergy = () => {
     if (newAllergy.trim() && !allergies.includes(newAllergy.trim())) {
@@ -110,7 +147,7 @@ export const PatientMedicalRecordView: React.FC = () => {
             <span>Lịch Sử Các Ca Khám Cũ Đã Thực Hiện (Encounter History)</span>
           </h3>
           <span className="text-xs font-bold text-slate-500">
-            {encounterHistory.length} ca khám
+            {completedAppointments.length} ca khám
           </span>
         </div>
 
@@ -118,48 +155,59 @@ export const PatientMedicalRecordView: React.FC = () => {
           <div className="p-6 text-center text-xs text-slate-500 font-bold">
             Đang tải dữ liệu ca khám từ Backend...
           </div>
-        ) : encounterHistory.length === 0 ? (
+        ) : completedAppointments.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200/80">
-            Chưa có lịch sử lượt khám nào được ghi nhận cho bệnh nhân này.
+            Chưa có lịch sử lượt khám đã hoàn thành nào được ghi nhận cho bệnh nhân này.
           </div>
         ) : (
           <div className="space-y-3">
-            {encounterHistory.map((enc) => (
+            {completedAppointments.map((app) => (
               <div
-                key={enc.encounterId}
+                key={app.appointmentId}
                 className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-all space-y-2 text-xs"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-extrabold text-slate-900">
                     <span className="font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded text-[11px]">
-                      {enc.encounterCode}
+                      {app.appointmentCode}
                     </span>
                     <span className="flex items-center gap-1 text-slate-600 font-semibold">
                       <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
-                      {enc.doctor?.fullName || 'BS. Trực chuyên khoa'}
+                      {app.doctor?.fullName || 'Bác sĩ chuyên khoa Tim mạch'}
                     </span>
                   </div>
-                  <Badge variant={getStatusVariant(enc.status)} size="sm">
-                    {formatStatusText(enc.status)}
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="normal" size="sm">
+                      Đã hoàn thành
+                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAppointmentId(app.appointmentId)}
+                      className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer border-none"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Xem kết quả</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600 pt-1 border-t border-slate-200/60">
                   <div className="flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Thời gian đến: <strong className="text-slate-800 font-mono">{enc.arrivedAt ? new Date(enc.arrivedAt).toLocaleString('vi-VN') : '---'}</strong></span>
+                    <span>
+                      Ngày khám:{' '}
+                      <strong className="text-slate-800 font-mono">
+                        {app.appointmentDate ? new Date(app.appointmentDate).toLocaleDateString('vi-VN') : '---'}
+                      </strong>
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Bác sĩ phụ trách: <strong className="text-slate-800">{enc.doctor?.fullName || 'Bác sĩ trực khoa'}</strong></span>
+                    <FileText className="w-3.5 h-3.5 text-slate-400" />
+                    <span>
+                      Lý do khám: <strong className="text-slate-800">{app.reasonForVisit || 'Khám chuyên khoa tim mạch'}</strong>
+                    </span>
                   </div>
                 </div>
-
-                {enc.chiefComplaint?.reasonForVisit && (
-                  <div className="p-2 bg-white rounded-lg border border-slate-200/70 text-slate-700 text-[11px] font-medium">
-                    <strong className="text-indigo-900 font-bold">Lý do khám:</strong> {enc.chiefComplaint.reasonForVisit}
-                  </div>
-                )}
               </div>
             ))}
           </div>
@@ -286,6 +334,14 @@ export const PatientMedicalRecordView: React.FC = () => {
           </button>
         </div>
       </form>
+
+      {selectedAppointmentId && (
+        <AppointmentDetailModal
+          appointmentId={selectedAppointmentId}
+          isOpen={!!selectedAppointmentId}
+          onClose={() => setSelectedAppointmentId(null)}
+        />
+      )}
     </div>
   );
 };
