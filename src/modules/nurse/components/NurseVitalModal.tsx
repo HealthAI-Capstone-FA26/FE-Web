@@ -58,17 +58,33 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
   const [refRangesList, setRefRangesList] = useState<VitalReferenceRangeResponse[]>([]);
   const [showRefTable, setShowRefTable] = useState<boolean>(false);
   const [isLoadingRefRanges, setIsLoadingRefRanges] = useState<boolean>(false);
+  const [existingSessionId, setExistingSessionId] = useState<string | null>(null);
 
-  // Tải danh mục chỉ số sinh hiệu active & khoảng tham chiếu sinh hiệu riêng cho bệnh nhân theo tuổi/giới tính
+  // Tải danh mục chỉ số sinh hiệu active, phiên đo gần nhất (để biết tạo mới hay sửa) & khoảng tham chiếu
   useEffect(() => {
     if (isOpen) {
       setActiveTab('vitals');
       setShowRefTable(false);
       setSaveError(null);
+      setExistingSessionId(null);
       vitalService
         .getVitalItems()
         .then((items) => setVitalItems(items))
         .catch((err) => console.warn('Could not fetch active vital items:', err));
+
+      if (patientRow?.encounterId) {
+        vitalService
+          .getLatestVitalSession(patientRow.encounterId)
+          .then((session) => {
+            if (session?.vitalSessionId) {
+              setExistingSessionId(session.vitalSessionId);
+              if (session.notes) {
+                setNotes((prev) => prev || session.notes || '');
+              }
+            }
+          })
+          .catch(() => {});
+      }
 
       if (patientRow?.patientId) {
         setIsLoadingRefRanges(true);
@@ -197,10 +213,7 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
       setIsSubmitting(true);
       const recordedByUserId = currentUserId || '00000000-0000-0000-0000-000000000000';
 
-      await vitalService.recordVitalSigns({
-        encounterId: patientRow.encounterId,
-        patientId: patientRow.patientId,
-        recordedByUserId,
+      const vitalsPayload = {
         pulse: numPulse > 0 ? numPulse : undefined,
         systolicBp: numBpSys > 0 ? numBpSys : undefined,
         diastolicBp: numBpDia > 0 ? numBpDia : undefined,
@@ -210,6 +223,20 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
         height: numHeight > 0 ? numHeight : undefined,
         weight: numWeight > 0 ? numWeight : undefined,
         notes: notes.trim() || undefined,
+      };
+
+      if (existingSessionId) {
+        await vitalService.updateVitalSession(existingSessionId, vitalsPayload);
+        onSuccess(`Đã cập nhật sinh hiệu cho bệnh nhân ${patientRow.name}!`);
+        onClose();
+        return;
+      }
+
+      await vitalService.recordVitalSigns({
+        encounterId: patientRow.encounterId,
+        patientId: patientRow.patientId,
+        recordedByUserId,
+        ...vitalsPayload,
         queueEntryId: patientRow.queueEntryId,
       });
 

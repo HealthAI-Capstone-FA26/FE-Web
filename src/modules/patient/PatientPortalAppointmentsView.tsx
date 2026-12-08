@@ -286,7 +286,26 @@ export const PatientPortalAppointmentsView: React.FC = () => {
                               month: '2-digit',
                               year: 'numeric',
                             })}{' '}
-                            — {new Date(app.appointmentTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}
+                            —{' '}
+                            {app.appointmentTime
+                              ? new Date(app.appointmentTime).toLocaleTimeString('vi-VN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'UTC',
+                                })
+                              : (() => {
+                                  const actualTime =
+                                    (app as any).checkedInAt ||
+                                    app.queueTicket?.issuedAt ||
+                                    app.createdAt;
+                                  return actualTime
+                                    ? `${new Date(actualTime).toLocaleTimeString('vi-VN', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        timeZone: 'Asia/Ho_Chi_Minh',
+                                      })} (Tiếp nhận tại quầy)`
+                                    : 'Trong ngày (Tại quầy)';
+                                })()}
                           </strong>
                         </div>
 

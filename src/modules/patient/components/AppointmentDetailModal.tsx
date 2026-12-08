@@ -576,16 +576,36 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                       </strong>
                     </div>
                     <div className="col-span-2">
-                      <span className="text-slate-400 block text-[11px]">Khung giờ slot tiếp đón:</span>
+                      <span className="text-slate-400 block text-[11px]">
+                        {appointment.appointmentTime ? 'Khung giờ slot tiếp đón:' : 'Giờ tiếp nhận thực tế:'}
+                      </span>
                       <strong className="text-blue-800 text-sm">
-                        {new Date(appointment.appointmentTime).toLocaleTimeString('vi-VN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          timeZone: 'UTC',
-                        })}
-                        {appointment.slot
-                          ? ` - ${new Date(appointment.slot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}`
-                          : ''}
+                        {appointment.appointmentTime ? (
+                          <>
+                            {new Date(appointment.appointmentTime).toLocaleTimeString('vi-VN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              timeZone: 'UTC',
+                            })}
+                            {appointment.slot
+                              ? ` - ${new Date(appointment.slot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}`
+                              : ''}
+                          </>
+                        ) : (
+                          (() => {
+                            const actualTime =
+                              (appointment as any).checkedInAt ||
+                              appointment.queueTicket?.issuedAt ||
+                              appointment.createdAt;
+                            return actualTime
+                              ? `${new Date(actualTime).toLocaleTimeString('vi-VN', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  timeZone: 'Asia/Ho_Chi_Minh',
+                                })} (Tiếp nhận tại quầy)`
+                              : 'Trong ngày (Tại quầy)';
+                          })()
+                        )}
                       </strong>
                     </div>
                   </div>

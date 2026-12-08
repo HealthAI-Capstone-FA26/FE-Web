@@ -39,19 +39,21 @@ export function useVitalAlertSocket(options: UseVitalAlertSocketOptions = {}) {
   useEffect(() => {
     if (!autoConnect) return;
 
-    // Lấy host backend từ env hoặc fallback localhost:3000
+    // Lấy host backend từ env hoặc fallback window.location.origin / localhost:3000
     const rawApiUrl = (import.meta as any).env?.VITE_API_URL || 'http://localhost:3000/api/v1';
-    let socketBaseUrl = 'http://localhost:3000';
+    let socketBaseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
     try {
-      const parsed = new URL(rawApiUrl);
+      const parsed = new URL(rawApiUrl, window.location.origin);
       socketBaseUrl = `${parsed.protocol}//${parsed.host}`;
     } catch {
       // Fallback
     }
 
+    const token = sessionStorage.getItem('access_token');
     const socketUrl = `${socketBaseUrl}/vital-alerts`;
     const socket = io(socketUrl, {
       transports: ['websocket', 'polling'],
+      auth: token ? { token } : undefined,
       reconnectionAttempts: 10,
       reconnectionDelay: 2000,
     });
