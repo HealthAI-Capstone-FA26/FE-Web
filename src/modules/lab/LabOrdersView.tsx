@@ -255,7 +255,17 @@ function evaluateNumericAgainstBands(
   return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal' };
 }
 
-export const LabOrdersView: React.FC = () => {
+export interface LabOrdersViewProps {
+  dateFilterMode?: LabDateFilterMode;
+  customDate?: string;
+  onChangeDateFilterMode?: (mode: LabDateFilterMode) => void;
+}
+
+export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
+  dateFilterMode: externalDateFilterMode,
+  customDate: externalCustomDate,
+  onChangeDateFilterMode,
+}) => {
   const { hasRole } = useCan();
   const isLabStaff = hasRole('LAB') || hasRole('ADMIN');
 
@@ -277,25 +287,29 @@ export const LabOrdersView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Date Filtering State
-  const [dateFilterMode, setDateFilterMode] = useState<LabDateFilterMode>('today');
-  const [customDate, setCustomDate] = useState<string>(() => {
+  const [localDateFilterMode, setLocalDateFilterMode] = useState<LabDateFilterMode>('today');
+  const [localCustomDate] = useState<string>(() => {
     const today = new Date();
     const year = today.getFullYear();
     const month = String(today.getMonth() + 1).padStart(2, '0');
     const day = String(today.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   });
+  const dateFilterMode = externalDateFilterMode ?? localDateFilterMode;
+  const customDate = externalCustomDate ?? localCustomDate;
+  const setDateFilterMode = onChangeDateFilterMode ?? setLocalDateFilterMode;
 
   // Action Loading States
   const [receivingTaskId, setReceivingTaskId] = useState<string | null>(null);
 
   // Modal 1: Nhập kết quả lần đầu (in_progress)
+  const MAX_LAB_ATTACHMENTS = 3;
+
   const [selectedTask, setSelectedTask] = useState<LabTaskItem | null>(null);
   const [isInputModalOpen, setIsInputModalOpen] = useState<boolean>(false);
-  const [paramValues, setParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string }>>({});
+  const [paramValues, setParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>>({});
   const [overallConclusion, setOverallConclusion] = useState<string>('');
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [attachedFileName, setAttachedFileName] = useState<string>('');
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSubmittingResult, setIsSubmittingResult] = useState<boolean>(false);
 
   // Modal 2: Xem & Bổ sung / Chỉnh sửa kết quả EMR (completed)
@@ -303,10 +317,9 @@ export const LabOrdersView: React.FC = () => {
   const [isViewResultModalOpen, setIsViewResultModalOpen] = useState<boolean>(false);
   const [isLoadingResultDetail, setIsLoadingResultDetail] = useState<boolean>(false);
   const [isEditingInViewModal, setIsEditingInViewModal] = useState<boolean>(false);
-  const [editParamValues, setEditParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string }>>({});
+  const [editParamValues, setEditParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>>({});
   const [editConclusion, setEditConclusion] = useState<string>('');
-  const [editSelectedFile, setEditSelectedFile] = useState<File | null>(null);
-  const [editAttachedFileName, setEditAttachedFileName] = useState<string>('');
+  const [editSelectedFiles, setEditSelectedFiles] = useState<File[]>([]);
   const [previewModalUrl, setPreviewModalUrl] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState<boolean>(false);
   const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
@@ -374,7 +387,10 @@ export const LabOrdersView: React.FC = () => {
       const data = await labTaskService.getLabTasks({
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
       });
-      setAllTasks(Array.isArray(data) ? data : []);
+      const paidOnly = (Array.isArray(data) ? data : []).filter(
+        (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending'
+      );
+      setAllTasks(paidOnly);
     } catch (err: any) {
       console.error('Lỗi tải danh sách chỉ định xét nghiệm:', err);
       setTaskError(err?.message || 'Không thể kết nối máy chủ để tải danh sách xét nghiệm.');
@@ -426,6 +442,20 @@ export const LabOrdersView: React.FC = () => {
     d.setHours(0, 0, 0, 0);
     return d.getTime();
   }, []);
+
+  // Lọc toàn bộ ca theo ngày đang chọn (dùng để đếm chính xác số ca theo ngày cho từng phòng trong dropdown)
+  const allTasksForDate = useMemo(() => {
+    if (dateFilterMode === 'all') return allTasks;
+    return allTasks.filter((t) => {
+      const dStr = getTaskDateStr(t);
+      const time = getTaskTimestamp(t);
+      if (dateFilterMode === 'today') return dStr === todayStr;
+      if (dateFilterMode === 'yesterday') return dStr === yesterdayStr;
+      if (dateFilterMode === '7days') return time >= sevenDaysAgoTime;
+      if (dateFilterMode === 'custom') return dStr === customDate;
+      return true;
+    });
+  }, [allTasks, dateFilterMode, customDate, todayStr, yesterdayStr, sevenDaysAgoTime]);
 
   // Lọc tức thì trong RAM theo phòng Lab đang chọn (0ms, không tốn request mạng)
   const tasksForRoom = useMemo(() => {
@@ -520,6 +550,7 @@ export const LabOrdersView: React.FC = () => {
       await labTaskService.receiveLabTask(task.labTaskId);
       showToast(`Đã tiếp nhận mẫu xét nghiệm thành công cho bệnh nhân ${task.orderItem?.order?.encounter?.patient?.fullName || ''}!`, 'success');
       fetchTasks(true);
+      window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
     } catch (err: any) {
       showToast(err?.message || 'Tiếp nhận mẫu thất bại. Vui lòng kiểm tra phân công phòng.', 'error');
     } finally {
@@ -527,18 +558,45 @@ export const LabOrdersView: React.FC = () => {
     }
   };
 
+  const normalizeAllowedOptions = (
+    allowedValues?: Array<string | { value: string; label: string }> | null
+  ): Array<{ value: string; label: string }> => {
+    if (!Array.isArray(allowedValues)) return [];
+    return allowedValues
+      .map((item) =>
+        typeof item === 'string'
+          ? { value: item, label: item }
+          : item && typeof item === 'object' && 'value' in item
+          ? { value: String(item.value), label: String(item.label ?? item.value) }
+          : null
+      )
+      .filter((x): x is { value: string; label: string } => x !== null);
+  };
+
+  const formatResultValueDisplay = (v: any, taskParam?: LabParameterItem): string | number => {
+    if (v?.valueNumeric !== null && v?.valueNumeric !== undefined) return v.valueNumeric;
+    if (typeof v?.valueBoolean === 'boolean') return v.valueBoolean ? 'Có' : 'Không';
+    if (v?.valueText) {
+      const options = normalizeAllowedOptions(v?.parameter?.allowedValues ?? taskParam?.allowedValues);
+      const matched = options.find((o) => o.value === v.valueText);
+      return matched ? matched.label : v.valueText;
+    }
+    return '-';
+  };
+
   // Mở modal nhập kết quả ban đầu (khi ca đang in_progress)
   const handleOpenInputModal = (task: LabTaskItem) => {
     setSelectedTask(task);
     setModalError(null);
     const existingResult = task.labResult;
-    const initialParams: Record<string, { valueNumeric?: number; valueText?: string }> = {};
+    const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
     const parameters = task.orderItem?.testType?.labResultParameters || [];
     parameters.forEach((p) => {
       const isPositiveNegative = p.dataType === 'positive_negative';
       initialParams[p.parameterId] = {
         valueNumeric: undefined,
         valueText: isPositiveNegative ? 'Âm tính (-)' : '',
+        valueBoolean: undefined,
       };
     });
 
@@ -548,6 +606,7 @@ export const LabOrdersView: React.FC = () => {
           initialParams[v.parameterId] = {
             valueNumeric: v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined,
             valueText: v.valueText || (v.parameter?.dataType === 'positive_negative' ? 'Âm tính (-)' : ''),
+            valueBoolean: typeof v.valueBoolean === 'boolean' ? v.valueBoolean : undefined,
           };
         }
       });
@@ -555,31 +614,54 @@ export const LabOrdersView: React.FC = () => {
 
     setParamValues(initialParams);
     setOverallConclusion(existingResult?.overallConclusion || existingResult?.findings || '');
-    setSelectedFile(null);
-    setAttachedFileName('');
+    setSelectedFiles([]);
     setInputModalTab('entry');
     setIsInputModalOpen(true);
+  };
+
+  const appendFilesWithLimit = (
+    currentFiles: File[],
+    incomingList: FileList | null,
+    existingCount = 0
+  ): File[] => {
+    if (!incomingList || incomingList.length === 0) return currentFiles;
+    const remainingSlots = Math.max(0, MAX_LAB_ATTACHMENTS - existingCount - currentFiles.length);
+    if (remainingSlots === 0) {
+      showToast(`Tối đa chỉ được đính kèm ${MAX_LAB_ATTACHMENTS} ảnh/tệp cho mỗi kết quả.`, 'error');
+      return currentFiles;
+    }
+    const incoming = Array.from(incomingList);
+    if (incoming.length > remainingSlots) {
+      showToast(
+        `Chỉ có thể thêm tối đa ${remainingSlots} tệp nữa (tối đa ${MAX_LAB_ATTACHMENTS} tệp).`,
+        'info'
+      );
+      return [...currentFiles, ...incoming.slice(0, remainingSlots)];
+    }
+    return [...currentFiles, ...incoming];
   };
 
   // Nạp dữ liệu vào form chỉnh sửa / bổ sung trong Modal Xem kết quả
   const populateEditData = (task: LabTaskItem, result: LabResultDetail) => {
     setEditModalError(null);
-    const initialParams: Record<string, { valueNumeric?: number; valueText?: string }> = {};
+    const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
     const parameters = task.orderItem?.testType?.labResultParameters || [];
     parameters.forEach((p) => {
       const isPositiveNegative = p.dataType === 'positive_negative';
       initialParams[p.parameterId] = {
         valueNumeric: undefined,
         valueText: isPositiveNegative ? 'Âm tính (-)' : '',
+        valueBoolean: undefined,
       };
     });
 
     if (result.values && result.values.length > 0) {
-      result.values.forEach((v) => {
+      result.values.forEach((v: any) => {
         if (v.parameterId) {
           initialParams[v.parameterId] = {
             valueNumeric: v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined,
             valueText: v.valueText || (v.parameter?.dataType === 'positive_negative' ? 'Âm tính (-)' : ''),
+            valueBoolean: typeof v.valueBoolean === 'boolean' ? v.valueBoolean : undefined,
           };
         }
       });
@@ -594,8 +676,7 @@ export const LabOrdersView: React.FC = () => {
     setSelectedTask(task);
     setIsLoadingResultDetail(true);
     setIsEditingInViewModal(startInEditMode);
-    setEditSelectedFile(null);
-    setEditAttachedFileName('');
+    setEditSelectedFiles([]);
     setViewModalTab('result');
     setIsViewResultModalOpen(true);
     try {
@@ -648,18 +729,23 @@ export const LabOrdersView: React.FC = () => {
       const val = editParamValues[p.parameterId];
       const dataType = p.dataType ?? 'numeric';
       const isNumeric = dataType === 'numeric';
+      const isBoolean = dataType === 'boolean';
       let valueText = val?.valueText?.trim();
-      if (!isNumeric && !valueText && dataType === 'positive_negative') {
+      if (!isNumeric && !isBoolean && !valueText && dataType === 'positive_negative') {
         valueText = 'Âm tính (-)';
       }
       return {
         parameterId: p.parameterId,
         valueNumeric: isNumeric ? (val?.valueNumeric !== undefined ? Number(val.valueNumeric) : undefined) : undefined,
-        valueText: !isNumeric ? (valueText || undefined) : undefined,
+        valueBoolean: isBoolean ? (typeof val?.valueBoolean === 'boolean' ? val.valueBoolean : undefined) : undefined,
+        valueText: !isNumeric && !isBoolean ? (valueText || undefined) : undefined,
       };
     });
 
-    if (parameters.length > 0 && valuesPayload.every((v) => v.valueNumeric === undefined && !v.valueText)) {
+    if (
+      parameters.length > 0 &&
+      valuesPayload.every((v) => v.valueNumeric === undefined && v.valueBoolean === undefined && !v.valueText)
+    ) {
       const err = 'Vui lòng nhập ít nhất một chỉ số đo đạc';
       setEditModalError(err);
       showToast(err, 'error');
@@ -667,10 +753,10 @@ export const LabOrdersView: React.FC = () => {
     }
 
     const filteredValues = valuesPayload.filter(
-      (v) => v.valueNumeric !== undefined || (v.valueText && v.valueText.trim() !== '')
+      (v) => v.valueNumeric !== undefined || v.valueBoolean !== undefined || (v.valueText && v.valueText.trim() !== '')
     );
 
-    if (filteredValues.length === 0 && !editSelectedFile) {
+    if (filteredValues.length === 0 && editSelectedFiles.length === 0) {
       const err = 'Vui lòng nhập ít nhất một chỉ số hoặc chọn tệp đính kèm bổ sung';
       setEditModalError(err);
       showToast(err, 'error');
@@ -687,16 +773,22 @@ export const LabOrdersView: React.FC = () => {
         });
       }
 
-      // Nếu có tệp đính kèm bổ sung được chọn, upload luôn vào ca kết quả
-      if (editSelectedFile && viewingResult.labResultId) {
-        const isEditPdf =
-          editSelectedFile.type === 'application/pdf' || editSelectedFile.name.toLowerCase().endsWith('.pdf');
-        await labResultService.uploadAttachment(
-          viewingResult.labResultId,
-          editSelectedFile,
-          isEditPdf ? 'pdf' : 'image',
-          isEditPdf ? 'Phiếu kết quả PDF bổ sung' : 'Phiếu in kết quả máy bổ sung'
-        ).catch(() => {});
+      // Nếu có tệp đính kèm bổ sung được chọn, upload tất cả vào ca kết quả (tối đa 3 tệp)
+      if (editSelectedFiles.length > 0 && viewingResult.labResultId) {
+        await Promise.all(
+          editSelectedFiles.map((file) => {
+            const isEditPdf =
+              file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+            return labResultService
+              .uploadAttachment(
+                viewingResult.labResultId,
+                file,
+                isEditPdf ? 'pdf' : 'image',
+                isEditPdf ? 'Phiếu kết quả PDF bổ sung' : 'Phiếu in kết quả máy bổ sung'
+              )
+              .catch(() => null);
+          })
+        );
         // Refresh lại chi tiết kết quả để lấy attachments mới
         const refreshed = await labResultService.getLabResultById(viewingResult.labResultId).catch(() => null);
         if (refreshed) {
@@ -711,8 +803,7 @@ export const LabOrdersView: React.FC = () => {
         populateEditData(selectedTask, updated);
       }
 
-      setEditSelectedFile(null);
-      setEditAttachedFileName('');
+      setEditSelectedFiles([]);
       setIsEditingInViewModal(false);
       showToast('Đã cập nhật và bổ sung kết quả xét nghiệm EMR thành công!', 'success');
       fetchTasks(true);
@@ -736,18 +827,23 @@ export const LabOrdersView: React.FC = () => {
       const val = paramValues[p.parameterId];
       const dataType = p.dataType ?? 'numeric';
       const isNumeric = dataType === 'numeric';
+      const isBoolean = dataType === 'boolean';
       let valueText = val?.valueText?.trim();
-      if (!isNumeric && !valueText && dataType === 'positive_negative') {
+      if (!isNumeric && !isBoolean && !valueText && dataType === 'positive_negative') {
         valueText = 'Âm tính (-)';
       }
       return {
         parameterId: p.parameterId,
         valueNumeric: isNumeric ? (val?.valueNumeric !== undefined ? Number(val.valueNumeric) : undefined) : undefined,
-        valueText: !isNumeric ? (valueText || undefined) : undefined,
+        valueBoolean: isBoolean ? (typeof val?.valueBoolean === 'boolean' ? val.valueBoolean : undefined) : undefined,
+        valueText: !isNumeric && !isBoolean ? (valueText || undefined) : undefined,
       };
     });
 
-    if (parameters.length > 0 && valuesPayload.every((v) => v.valueNumeric === undefined && !v.valueText)) {
+    if (
+      parameters.length > 0 &&
+      valuesPayload.every((v) => v.valueNumeric === undefined && v.valueBoolean === undefined && !v.valueText)
+    ) {
       const err = 'Vui lòng nhập ít nhất một chỉ số đo đạc';
       setModalError(err);
       showToast(err, 'error');
@@ -759,7 +855,7 @@ export const LabOrdersView: React.FC = () => {
       const existingResultId = selectedTask.labResult?.labResultId || selectedTask.labResult?.resultId;
       let result: LabResultDetail;
       const filteredValues = valuesPayload.filter(
-        (v) => v.valueNumeric !== undefined || (v.valueText && v.valueText.trim() !== '')
+        (v) => v.valueNumeric !== undefined || v.valueBoolean !== undefined || (v.valueText && v.valueText.trim() !== '')
       );
 
       if (existingResultId) {
@@ -790,19 +886,23 @@ export const LabOrdersView: React.FC = () => {
         }
       }
 
-      // Nếu có đính kèm file, upload đính kèm luôn
+      // Nếu có đính kèm file, upload từng file lên (tối đa 3 tệp)
       let hasUploadedAttachment = Boolean(result.attachments && result.attachments.length > 0);
-      if (selectedFile && result.labResultId) {
-        const isPdf = selectedFile.type === 'application/pdf' || selectedFile.name.toLowerCase().endsWith('.pdf');
-        const uploaded = await labResultService
-          .uploadAttachment(
-            result.labResultId,
-            selectedFile,
-            isPdf ? 'pdf' : 'image',
-            isPdf ? 'Phiếu kết quả PDF đính kèm' : 'Hình ảnh xét nghiệm đính kèm'
-          )
-          .catch(() => null);
-        if (uploaded) hasUploadedAttachment = true;
+      if (selectedFiles.length > 0 && result.labResultId) {
+        const uploadedList = await Promise.all(
+          selectedFiles.map((file) => {
+            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+            return labResultService
+              .uploadAttachment(
+                result.labResultId,
+                file,
+                isPdf ? 'pdf' : 'image',
+                isPdf ? 'Phiếu kết quả PDF đính kèm' : 'Hình ảnh xét nghiệm đính kèm'
+              )
+              .catch(() => null);
+          })
+        );
+        if (uploadedList.some(Boolean)) hasUploadedAttachment = true;
       }
 
       // Đối với dịch vụ báo cáo hình ảnh (image_report: X-quang, Siêu âm tim), backend giữ task ở 'in_progress'
@@ -1045,7 +1145,7 @@ export const LabOrdersView: React.FC = () => {
           );
         }
 
-        // 2. Chờ lấy mẫu (ready) -> Nút Tiếp nhận mẫu + Báo sự cố
+        // 2. Chờ lấy mẫu (ready) -> Nút Tiếp nhận mẫu
         if (row.status === 'ready') {
           const isTaskExecutable = !myAssignments.length || myAssignments.some((a) => a.labRoomId === row.labRoomId);
           return (
@@ -1068,22 +1168,11 @@ export const LabOrdersView: React.FC = () => {
                   </>
                 )}
               </button>
-              {isLabStaff && (
-                <button
-                  type="button"
-                  onClick={() => setExceptionModalTask(row)}
-                  title="Báo cáo sự cố mẫu bệnh phẩm"
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-white hover:bg-red-50 text-red-600 border border-red-200 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
-                  <span>Báo sự cố</span>
-                </button>
-              )}
             </div>
           );
         }
 
-        // 3. Đang thực hiện (in_progress) -> Nút Nhập kết quả + Báo sự cố
+        // 3. Đang thực hiện (in_progress) -> Nút Nhập kết quả
         if (row.status === 'in_progress') {
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
@@ -1092,19 +1181,8 @@ export const LabOrdersView: React.FC = () => {
                 className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span>Nhập kết quả & AI</span>
+                <span>Nhập kết quả</span>
               </button>
-              {isLabStaff && (
-                <button
-                  type="button"
-                  onClick={() => setExceptionModalTask(row)}
-                  title="Báo cáo sự cố trong quá trình thực hiện"
-                  className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-white hover:bg-red-50 text-red-600 border border-red-200 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
-                  <span>Báo sự cố</span>
-                </button>
-              )}
             </div>
           );
         }
@@ -1203,126 +1281,150 @@ export const LabOrdersView: React.FC = () => {
           </div>
         </div>
 
-        {/* Thanh chọn phòng Lab đang làm việc (Dropdown Menu) */}
-        <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
-            <label htmlFor="lab-room-dropdown" className="text-xs font-bold text-slate-600 shrink-0 flex items-center gap-1.5">
-              <Building2 className="w-4 h-4 text-blue-600" />
-              <span>Phòng Lab đang làm việc:</span>
-            </label>
+        {/* Thanh chọn phòng Lab đang làm việc */}
+        <div className="pt-3 border-t border-slate-100 space-y-2.5">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-600 shrink-0 flex items-center gap-1.5">
+                <Building2 className="w-4 h-4 text-blue-600" />
+                <span>Phòng Lab đang làm việc:</span>
+              </span>
 
-            {isLoadingRooms ? (
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                <span>Đang tải danh mục phòng...</span>
-              </div>
-            ) : labRooms.length === 0 ? (
-              <span className="text-xs text-slate-400 font-medium">Chưa có phòng Lab nào</span>
-            ) : (
-              <div className="relative min-w-[260px] sm:min-w-[340px]">
-                <select
-                  id="lab-room-dropdown"
-                  value={selectedRoomId}
-                  onChange={(e) => setSelectedRoomId(e.target.value)}
-                  className="w-full appearance-none bg-white hover:bg-slate-50 border border-slate-300 hover:border-blue-400 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 rounded-xl pl-3.5 pr-9 py-2 text-xs font-bold text-slate-800 transition-all cursor-pointer shadow-xs outline-none"
-                >
-                  <option value="ALL">🌐 Tất cả phòng xét nghiệm ({allTasks.length} ca)</option>
-                  {myAssignments.length > 0 ? (
-                    <>
-                      <optgroup label="⭐ Phòng bạn được phân công">
-                        {labRooms
-                          .filter((r) => myAssignments.some((a) => a.labRoomId === r.labRoomId))
-                          .map((room) => {
-                            const isPrimary = myAssignments.find((a) => a.labRoomId === room.labRoomId)?.isPrimary;
-                            const count = allTasks.filter((t) => t.labRoomId === room.labRoomId).length;
-                            return (
-                              <option key={room.labRoomId} value={room.labRoomId}>
-                                {room.labRoomName} {isPrimary ? '— (Phòng chính)' : '— (Phân công)'} ({count} ca)
-                              </option>
-                            );
-                          })}
-                      </optgroup>
-                      {labRooms.some((r) => !myAssignments.some((a) => a.labRoomId === r.labRoomId)) && (
-                        <optgroup label="🏢 Các phòng xét nghiệm khác">
-                          {labRooms
-                            .filter((r) => !myAssignments.some((a) => a.labRoomId === r.labRoomId))
-                            .map((room) => {
-                              const count = allTasks.filter((t) => t.labRoomId === room.labRoomId).length;
-                              return (
-                                <option key={room.labRoomId} value={room.labRoomId}>
-                                  {room.labRoomName} ({count} ca)
-                                </option>
-                              );
-                            })}
-                        </optgroup>
-                      )}
-                    </>
-                  ) : (
-                    labRooms.map((room) => {
-                      const count = allTasks.filter((t) => t.labRoomId === room.labRoomId).length;
-                      return (
-                        <option key={room.labRoomId} value={room.labRoomId}>
-                          {room.labRoomName} ({count} ca)
-                        </option>
-                      );
-                    })
-                  )}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-500">
-                  <ChevronDown className="w-4 h-4" />
+              {isLoadingRooms ? (
+                <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                  <span>Đang tải danh mục phòng...</span>
                 </div>
-              </div>
-            )}
+              ) : labRooms.length === 0 ? (
+                <span className="text-xs text-slate-400 font-medium">Chưa có phòng Lab nào</span>
+              ) : (
+                (() => {
+                  if (selectedRoomId === 'ALL') {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                        <Building2 className="w-3 h-3 text-indigo-600" />
+                        Toàn viện
+                      </span>
+                    );
+                  }
+                  const currentAssignment = myAssignments.find((a) => a.labRoomId === selectedRoomId);
+                  if (currentAssignment?.isPrimary) {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200 shrink-0">
+                        <Sparkles className="w-3 h-3 text-blue-600" />
+                        Phòng chính của bạn
+                      </span>
+                    );
+                  } else if (currentAssignment) {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        Được phân công
+                      </span>
+                    );
+                  } else if (selectedRoomId && myAssignments.length > 0) {
+                    return (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                        <Eye className="w-3 h-3 text-slate-500" />
+                        Đang xem phòng khác
+                      </span>
+                    );
+                  }
+                  return null;
+                })()
+              )}
+            </div>
 
-            {/* Status badge for the selected room */}
-            {(() => {
-              if (selectedRoomId === 'ALL') {
-                return (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
-                    <Building2 className="w-3 h-3 text-indigo-600" />
-                    Toàn viện
-                  </span>
-                );
-              }
-              const currentAssignment = myAssignments.find((a) => a.labRoomId === selectedRoomId);
-              if (currentAssignment?.isPrimary) {
-                return (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200 shrink-0">
-                    <Sparkles className="w-3 h-3 text-blue-600" />
-                    Phòng chính của bạn
-                  </span>
-                );
-              } else if (currentAssignment) {
-                return (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                    Được phân công
-                  </span>
-                );
-              } else if (selectedRoomId && myAssignments.length > 0) {
-                return (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
-                    <Eye className="w-3 h-3 text-slate-500" />
-                    Đang xem phòng khác
-                  </span>
-                );
-              }
-              return null;
-            })()}
+            <div className="text-xs text-slate-500 flex items-center gap-1.5 shrink-0">
+              <MapPin className="w-3.5 h-3.5 text-slate-400" />
+              <span>Vị trí:</span>
+              <span className="font-semibold text-slate-700">
+                {selectedRoomId === 'ALL' ? 'Tất cả các phòng chuyên môn' : (currentRoomInfo?.location || 'Khu xét nghiệm tập trung')}
+              </span>
+            </div>
           </div>
 
-          <div className="text-xs text-slate-500 flex items-center gap-1.5 shrink-0">
-            <MapPin className="w-3.5 h-3.5 text-slate-400" />
-            <span>Vị trí:</span>
-            <span className="font-semibold text-slate-700">
-              {selectedRoomId === 'ALL' ? 'Tất cả các phòng chuyên môn' : (currentRoomInfo?.location || 'Khu xét nghiệm tập trung')}
-            </span>
-          </div>
+          {/* Hàng thẻ chọn phòng & số lượng ca theo ngày */}
+          {!isLoadingRooms && labRooms.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedRoomId('ALL')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${
+                  selectedRoomId === 'ALL'
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                }`}
+              >
+                <span>Tất cả phòng</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${
+                    selectedRoomId === 'ALL' ? 'bg-blue-700 text-white' : 'bg-white text-slate-800 border border-slate-200'
+                  }`}
+                >
+                  {allTasksForDate.length} ca
+                </span>
+              </button>
+
+              {labRooms.map((room) => {
+                const isSelected = selectedRoomId === room.labRoomId;
+                const isPrimary = myAssignments.find((a) => a.labRoomId === room.labRoomId)?.isPrimary;
+                const roomTasks = allTasksForDate.filter((t) => t.labRoomId === room.labRoomId);
+                const pendingCount = roomTasks.filter(
+                  (t) => t.status === 'ready' || t.status === 'in_progress'
+                ).length;
+                const shortRoomName = room.labRoomName.replace(/\s*\([^)]*\)\s*$/, '').trim();
+
+                return (
+                  <button
+                    key={room.labRoomId}
+                    type="button"
+                    onClick={() => setSelectedRoomId(room.labRoomId)}
+                    title={room.labRoomName}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${
+                      isSelected
+                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                        : pendingCount > 0
+                          ? 'bg-amber-50/70 hover:bg-amber-100/70 text-slate-800 border-amber-200'
+                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <span className="whitespace-nowrap">
+                      {shortRoomName}
+                      {isPrimary ? ' ★' : ''}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${
+                        isSelected
+                          ? 'bg-blue-700 text-white'
+                          : roomTasks.length > 0
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {roomTasks.length} ca
+                    </span>
+                    {pendingCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
+                          isSelected
+                            ? 'bg-amber-400 text-amber-950'
+                            : 'bg-amber-500 text-white'
+                        }`}
+                      >
+                        {pendingCount} chờ
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       {/* KPI Metric Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-2xs">
           <span className="text-[11px] font-bold text-slate-500 block">Tổng số ca</span>
           <div className="text-xl font-black text-slate-900 mt-1 flex items-center justify-between">
@@ -1366,75 +1468,32 @@ export const LabOrdersView: React.FC = () => {
             Đã hoàn tất & lưu hồ sơ
           </span>
         </div>
-
-        <div className="p-3.5 rounded-2xl border border-amber-300/80 bg-amber-50/70 shadow-2xs">
-          <span className="text-[11px] font-bold text-amber-900 block">Chờ bác sĩ xử lý</span>
-          <div className="text-xl font-black text-amber-700 mt-1 flex items-center justify-between">
-            <span>{activeDateStats.onHold}</span>
-            <PauseCircle className="w-4 h-4 text-amber-600" />
-          </div>
-          <span className="text-[10px] text-amber-700 font-medium block mt-0.5">
-            Sự cố chờ quyết định lâm sàng
-          </span>
-        </div>
       </div>
 
-      {/* Date Filter & Search Toolbar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
-        {/* Row 1: Date Filter Presets + Custom Date Input + Search Box */}
+      {/* Status Filter & Search Toolbar */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 mr-1">
-              <CalendarDays className="w-4 h-4 text-blue-600" />
-              <span>Thời gian:</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {[
-                { key: 'today', label: 'Hôm nay', count: dateStats.today },
-                { key: 'yesterday', label: 'Hôm qua', count: dateStats.yesterday },
-                { key: '7days', label: '7 ngày qua', count: dateStats.sevenDays },
-                { key: 'all', label: 'Tất cả các ngày', count: dateStats.all },
-                { key: 'custom', label: 'Tùy chọn ngày', count: null },
-              ].map((tab) => {
-                const isActive = dateFilterMode === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setDateFilterMode(tab.key as LabDateFilterMode)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
-                      isActive
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.count !== null && (
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
-                          isActive ? 'bg-blue-800 text-blue-100' : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {tab.count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Date picker input when custom is selected */}
-            {dateFilterMode === 'custom' && (
-              <div className="flex items-center gap-1.5 pl-1 animate-in fade-in">
-                <input
-                  type="date"
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="px-2.5 py-1 text-xs font-bold text-slate-800 bg-white border border-blue-400 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-            )}
+          {/* Status Filter Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+            <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Trạng thái:</span>
+            {[
+              { key: 'ALL', label: 'Tất cả ca' },
+              { key: 'ready', label: '📥 Chờ tiếp nhận mẫu' },
+              { key: 'in_progress', label: '⚙️ Đang thực hiện' },
+              { key: 'completed', label: '✅ Đã có kết quả EMR' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setStatusFilter(tab.key)}
+                className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${
+                  statusFilter === tab.key
+                    ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {/* Search Box */}
@@ -1456,31 +1515,6 @@ export const LabOrdersView: React.FC = () => {
               </button>
             )}
           </div>
-        </div>
-
-        {/* Row 2: Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pt-2 border-t border-slate-100 pb-1">
-          <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Trạng thái:</span>
-          {[
-            { key: 'ALL', label: 'Tất cả ca' },
-            { key: 'ready', label: '📥 Chờ tiếp nhận mẫu' },
-            { key: 'in_progress', label: '⚙️ Đang thực hiện' },
-            { key: 'on_hold', label: `⏸ Chờ xử lý sự cố${activeDateStats.onHold > 0 ? ` (${activeDateStats.onHold})` : ''}` },
-            { key: 'completed', label: '✅ Đã có kết quả EMR' },
-            { key: 'payment_pending', label: '⏳ Chờ thanh toán' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setStatusFilter(tab.key)}
-              className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${
-                statusFilter === tab.key
-                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
         </div>
       </div>
 
@@ -1748,10 +1782,14 @@ export const LabOrdersView: React.FC = () => {
                               
                               const numVal = val?.valueNumeric;
                               const textVal = val?.valueText ?? (dataType === 'positive_negative' ? 'Âm tính (-)' : '');
+                              const boolVal = val?.valueBoolean;
 
                               const isPositiveNegative = dataType === 'positive_negative';
+                              const isEnum = dataType === 'enum';
+                              const isBoolean = dataType === 'boolean';
                               const isText = dataType === 'text';
-                              const isNumeric = !isPositiveNegative && !isText;
+                              const isNumeric = !isPositiveNegative && !isEnum && !isBoolean && !isText;
+                              const enumOptions = isEnum ? normalizeAllowedOptions(param.allowedValues) : [];
 
                               const isPositive = isPositiveNegative && (
                                 textVal.toLowerCase().includes('dương tính') ||
@@ -1760,9 +1798,13 @@ export const LabOrdersView: React.FC = () => {
                               );
 
                               const evalRes = evaluateNumericAgainstBands(numVal, bands);
-                              const isOutOfRange = isNumeric ? evalRes.isAbnormal : isPositive;
+                              const isOutOfRange = isNumeric ? evalRes.isAbnormal : isBoolean ? boolVal === true : isPositive;
                               const currentRisk: RiskLevelKey = isNumeric
                                 ? evalRes.riskLevel
+                                : isBoolean
+                                ? boolVal === true
+                                  ? 'high'
+                                  : 'normal'
                                 : isPositive
                                 ? 'high'
                                 : 'normal';
@@ -1772,7 +1814,16 @@ export const LabOrdersView: React.FC = () => {
                                   <td className="p-2.5">
                                     <div className="font-bold text-slate-900">{param.parameterName || param.parameterCode}</div>
                                     <div className="text-[10px] text-slate-400 font-mono">
-                                      {param.parameterCode} {isPositiveNegative ? '• (Âm/Dương)' : isText ? '• (Chữ)' : ''}
+                                      {param.parameterCode}{' '}
+                                      {isPositiveNegative
+                                        ? '• (Âm/Dương)'
+                                        : isEnum
+                                        ? '• (Lựa chọn)'
+                                        : isBoolean
+                                        ? '• (Có/Không)'
+                                        : isText
+                                        ? '• (Chữ)'
+                                        : ''}
                                     </div>
                                   </td>
                                   <td className="p-2.5">
@@ -1796,6 +1847,47 @@ export const LabOrdersView: React.FC = () => {
                                         <option value="Dương tính 2+ (++)">Dương tính 2+ (++)</option>
                                         <option value="Dương tính 3+ (+++)">Dương tính 3+ (+++)</option>
                                         <option value="Dương tính 4+ (++++)">Dương tính 4+ (++++)</option>
+                                      </select>
+                                    ) : isEnum ? (
+                                      <select
+                                        value={textVal}
+                                        onChange={(e) => {
+                                          setModalError(null);
+                                          setParamValues((prev) => ({
+                                            ...prev,
+                                            [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
+                                          }));
+                                        }}
+                                        className="w-full px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-900 outline-none focus:border-blue-600 cursor-pointer"
+                                      >
+                                        <option value="">— Chọn kết quả —</option>
+                                        {enumOptions.map((opt) => (
+                                          <option key={opt.value} value={opt.value}>
+                                            {opt.label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : isBoolean ? (
+                                      <select
+                                        value={boolVal === undefined ? '' : String(boolVal)}
+                                        onChange={(e) => {
+                                          setModalError(null);
+                                          const rawVal = e.target.value;
+                                          setParamValues((prev) => ({
+                                            ...prev,
+                                            [param.parameterId]: {
+                                              ...prev[param.parameterId],
+                                              valueBoolean: rawVal === '' ? undefined : rawVal === 'true',
+                                            },
+                                          }));
+                                        }}
+                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${
+                                          boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                        }`}
+                                      >
+                                        <option value="">— Chọn kết quả —</option>
+                                        <option value="false">Không</option>
+                                        <option value="true">Có</option>
                                       </select>
                                     ) : isText ? (
                                       <input
@@ -1908,29 +2000,62 @@ export const LabOrdersView: React.FC = () => {
 
                   {/* Tải tệp hình ảnh đính kèm */}
                   <div className="space-y-2">
-                    <label className="block font-extrabold text-slate-800 text-xs">
-                      {selectedTask.orderItem?.testType?.category === 'imaging'
-                        ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
-                        : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
-                    </label>
-                    <label className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-4 text-center cursor-pointer transition-all bg-slate-50 flex flex-col items-center justify-center gap-1 block">
+                    <div className="flex items-center justify-between">
+                      <label className="block font-extrabold text-slate-800 text-xs">
+                        {selectedTask.orderItem?.testType?.category === 'imaging'
+                          ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
+                          : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
+                      </label>
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {selectedFiles.length}/{MAX_LAB_ATTACHMENTS} tệp
+                      </span>
+                    </div>
+                    <label
+                      className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${
+                        selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                          ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                          : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
+                      }`}
+                    >
                       <input
                         type="file"
+                        multiple
+                        disabled={selectedFiles.length >= MAX_LAB_ATTACHMENTS}
                         accept="image/*,.pdf"
                         className="hidden"
                         onChange={(e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            setSelectedFile(e.target.files[0]);
-                            setAttachedFileName(e.target.files[0].name);
-                          }
+                          setSelectedFiles((prev) => appendFilesWithLimit(prev, e.target.files, 0));
+                          e.target.value = '';
                         }}
                       />
                       <Upload className="w-5 h-5 text-slate-400" />
                       <span className="font-bold text-slate-700 text-xs">
-                        {attachedFileName ? attachedFileName : 'Nhấp để chọn tệp tin tải lên'}
+                        {selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                          ? `Đã chọn đủ tối đa ${MAX_LAB_ATTACHMENTS} tệp`
+                          : 'Nhấp để chọn tối đa 3 ảnh / tệp tin tải lên'}
                       </span>
-                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 20MB</span>
+                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
                     </label>
+                    {selectedFiles.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {selectedFiles.map((file, idx) => (
+                          <div
+                            key={`${file.name}-${file.size}-${idx}`}
+                            className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs"
+                          >
+                            <span className="truncate font-semibold text-slate-700">{file.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                              className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
+                              title="Xóa tệp này"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </>
               )}
@@ -2242,10 +2367,14 @@ export const LabOrdersView: React.FC = () => {
 
                             const numVal = val?.valueNumeric;
                             const textVal = val?.valueText ?? (dataType === 'positive_negative' ? 'Âm tính (-)' : '');
+                            const boolVal = val?.valueBoolean;
 
                             const isPositiveNegative = dataType === 'positive_negative';
+                            const isEnum = dataType === 'enum';
+                            const isBoolean = dataType === 'boolean';
                             const isText = dataType === 'text';
-                            const isNumeric = !isPositiveNegative && !isText;
+                            const isNumeric = !isPositiveNegative && !isEnum && !isBoolean && !isText;
+                            const enumOptions = isEnum ? normalizeAllowedOptions(param.allowedValues) : [];
 
                             const isPositive = isPositiveNegative && (
                               textVal.toLowerCase().includes('dương tính') ||
@@ -2254,9 +2383,13 @@ export const LabOrdersView: React.FC = () => {
                             );
 
                             const evalRes = evaluateNumericAgainstBands(numVal, bands);
-                            const isOutOfRange = isNumeric ? evalRes.isAbnormal : isPositive;
+                            const isOutOfRange = isNumeric ? evalRes.isAbnormal : isBoolean ? boolVal === true : isPositive;
                             const currentRisk: RiskLevelKey = isNumeric
                               ? evalRes.riskLevel
+                              : isBoolean
+                              ? boolVal === true
+                                ? 'high'
+                                : 'normal'
                               : isPositive
                               ? 'high'
                               : 'normal';
@@ -2266,7 +2399,16 @@ export const LabOrdersView: React.FC = () => {
                                 <td className="p-2.5">
                                   <div className="font-bold text-slate-900">{param.parameterName || param.parameterCode}</div>
                                   <div className="text-[10px] text-slate-400 font-mono">
-                                    {param.parameterCode} {isPositiveNegative ? '• (Âm/Dương)' : isText ? '• (Chữ)' : ''}
+                                    {param.parameterCode}{' '}
+                                    {isPositiveNegative
+                                      ? '• (Âm/Dương)'
+                                      : isEnum
+                                      ? '• (Lựa chọn)'
+                                      : isBoolean
+                                      ? '• (Có/Không)'
+                                      : isText
+                                      ? '• (Chữ)'
+                                      : ''}
                                   </div>
                                 </td>
                                 <td className="p-2.5">
@@ -2290,6 +2432,47 @@ export const LabOrdersView: React.FC = () => {
                                       <option value="Dương tính 2+ (++)">Dương tính 2+ (++)</option>
                                       <option value="Dương tính 3+ (+++)">Dương tính 3+ (+++)</option>
                                       <option value="Dương tính 4+ (++++)">Dương tính 4+ (++++)</option>
+                                    </select>
+                                  ) : isEnum ? (
+                                    <select
+                                      value={textVal}
+                                      onChange={(e) => {
+                                        setEditModalError(null);
+                                        setEditParamValues((prev) => ({
+                                          ...prev,
+                                          [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
+                                        }));
+                                      }}
+                                      className="w-full px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-900 outline-none focus:border-indigo-600 cursor-pointer"
+                                    >
+                                      <option value="">— Chọn kết quả —</option>
+                                      {enumOptions.map((opt) => (
+                                        <option key={opt.value} value={opt.value}>
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : isBoolean ? (
+                                    <select
+                                      value={boolVal === undefined ? '' : String(boolVal)}
+                                      onChange={(e) => {
+                                        setEditModalError(null);
+                                        const rawVal = e.target.value;
+                                        setEditParamValues((prev) => ({
+                                          ...prev,
+                                          [param.parameterId]: {
+                                            ...prev[param.parameterId],
+                                            valueBoolean: rawVal === '' ? undefined : rawVal === 'true',
+                                          },
+                                        }));
+                                      }}
+                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 bg-white cursor-pointer ${
+                                        boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                      }`}
+                                    >
+                                      <option value="">— Chọn kết quả —</option>
+                                      <option value="false">Không</option>
+                                      <option value="true">Có</option>
                                     </select>
                                   ) : isText ? (
                                     <input
@@ -2457,29 +2640,71 @@ export const LabOrdersView: React.FC = () => {
                   )}
 
                   {/* Khung tải thêm tệp đính kèm / phiếu in máy */}
-                  <div className="space-y-1.5">
-                    <label className="block font-extrabold text-slate-800 text-xs">
-                      Tải bổ sung tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):
-                    </label>
-                    <label className="border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-3.5 text-center cursor-pointer transition-all bg-slate-50 flex flex-col items-center justify-center gap-1 block">
-                      <input
-                        type="file"
-                        accept="image/*,.pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          if (e.target.files && e.target.files[0]) {
-                            setEditSelectedFile(e.target.files[0]);
-                            setEditAttachedFileName(e.target.files[0].name);
-                          }
-                        }}
-                      />
-                      <Upload className="w-4 h-4 text-slate-400" />
-                      <span className="font-bold text-slate-700 text-xs">
-                        {editAttachedFileName ? editAttachedFileName : 'Nhấp để chọn tệp tin tải bổ sung'}
-                      </span>
-                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 20MB</span>
-                    </label>
-                  </div>
+                  {(() => {
+                    const existingCount = viewingResult.attachments?.length || 0;
+                    const totalCount = existingCount + editSelectedFiles.length;
+                    const isLimitReached = totalCount >= MAX_LAB_ATTACHMENTS;
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="block font-extrabold text-slate-800 text-xs">
+                            Tải bổ sung tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):
+                          </label>
+                          <span className="text-[11px] font-bold text-slate-500">
+                            {totalCount}/{MAX_LAB_ATTACHMENTS} tệp
+                          </span>
+                        </div>
+                        <label
+                          className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-1 block ${
+                            isLimitReached
+                              ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                              : 'border-slate-300 hover:border-indigo-500 bg-slate-50 cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="file"
+                            multiple
+                            disabled={isLimitReached}
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={(e) => {
+                              setEditSelectedFiles((prev) =>
+                                appendFilesWithLimit(prev, e.target.files, existingCount)
+                              );
+                              e.target.value = '';
+                            }}
+                          />
+                          <Upload className="w-4 h-4 text-slate-400" />
+                          <span className="font-bold text-slate-700 text-xs">
+                            {isLimitReached
+                              ? `Đã đạt tối đa ${MAX_LAB_ATTACHMENTS} tệp đính kèm`
+                              : `Nhấp để chọn tệp tin tải bổ sung (còn ${MAX_LAB_ATTACHMENTS - totalCount} chỗ)`}
+                          </span>
+                          <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
+                        </label>
+                        {editSelectedFiles.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            {editSelectedFiles.map((file, idx) => (
+                              <div
+                                key={`${file.name}-${file.size}-${idx}`}
+                                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-200 text-xs"
+                              >
+                                <span className="truncate font-semibold text-slate-700">{file.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
+                                  title="Xóa tệp này"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             ) : (
@@ -2584,11 +2809,11 @@ export const LabOrdersView: React.FC = () => {
                                 <div className="font-bold text-slate-900">{v.parameter?.parameterName || taskParam?.parameterName || v.parameter?.parameterCode || 'Chỉ số'}</div>
                                 <div className="text-[10px] text-slate-400 font-mono">{v.parameter?.parameterCode || taskParam?.parameterCode}</div>
                               </td>
-                              <td className="p-2.5 font-mono font-bold text-slate-900">
-                                <span className={isAbnormal ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
-                                  {v.valueNumeric !== null && v.valueNumeric !== undefined ? v.valueNumeric : v.valueText || '-'}
-                                </span>
-                              </td>
+                                <td className="p-2.5 font-mono font-bold text-slate-900">
+                                  <span className={isAbnormal ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
+                                    {formatResultValueDisplay(v, taskParam)}
+                                  </span>
+                                </td>
                               <td className="p-2.5 text-slate-500 font-mono text-[11px]">{v.parameter?.unit || taskParam?.unit || '-'}</td>
                               <td className="p-2.5 text-slate-600 text-[11px] font-mono">
                                 {min !== undefined || max !== undefined ? (

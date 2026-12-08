@@ -20,26 +20,34 @@ export function useEcgRecording(taskId: string | null) {
   const [signalState, setSignalState] = useState<SignalState>({ kind: 'idle' });
   const [signalNonce, setSignalNonce] = useState(0);
 
+  const listReqIdRef = useRef(0);
+
   const refreshList = useCallback(async () => {
+    const reqId = ++listReqIdRef.current;
     if (!taskId) {
       setRecordings([]);
       setSelectedId(null);
       setDetail(null);
       setSignalState({ kind: 'idle' });
       setListError(null);
+      setListLoading(false);
       return;
     }
     setListLoading(true);
     setListError(null);
     try {
       const list = await ecgService.listRecordings(taskId);
+      if (reqId !== listReqIdRef.current) return;
       const visible = list.filter((r) => r.status !== 'cancelled');
       setRecordings(visible);
       setSelectedId((cur) => (cur && visible.some((r) => r.id === cur) ? cur : visible[0]?.id ?? null));
     } catch (err) {
+      if (reqId !== listReqIdRef.current) return;
       setListError(ecgErrorMessage(err, 'load'));
     } finally {
-      setListLoading(false);
+      if (reqId === listReqIdRef.current) {
+        setListLoading(false);
+      }
     }
   }, [taskId]);
 

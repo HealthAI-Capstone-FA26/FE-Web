@@ -22,7 +22,8 @@ export interface LabParameterItem {
   parameterName: string;
   loincCode?: string;
   unit?: string;
-  dataType?: 'numeric' | 'positive_negative' | 'text';
+  dataType?: 'numeric' | 'boolean' | 'enum' | 'positive_negative' | 'text';
+  allowedValues?: Array<string | { value: string; label: string }> | null;
   displayOrder: number;
   isActive: boolean;
   labParameterThresholds?: LabParameterThreshold[];
@@ -158,6 +159,7 @@ export function normalizeLabTask(raw: any): LabTaskItem {
             loincCode: p.loincCode,
             unit: p.unit,
             dataType: p.dataType || 'numeric',
+            allowedValues: Array.isArray(p.allowedValues) ? p.allowedValues : undefined,
             displayOrder: p.displayOrder || 0,
             isActive: p.isActive ?? true,
             labParameterThresholds: (p.thresholds || p.labParameterThresholds || []).map((th: any) => ({

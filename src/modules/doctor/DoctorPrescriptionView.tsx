@@ -966,7 +966,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                     <td style="padding:6px 8px;border:1px solid #cbd5e1;font-weight:bold;">${ev.data?.serviceName || ev.data?.testName || ev.summary
               }</td>
                     <td style="padding:6px 8px;border:1px solid #cbd5e1;">${vals || 'Đã hoàn tất'}</td>
-                    <td style="padding:6px 8px;border:1px solid #cbd5e1;">${labRes?.overallConclusion || labRes?.findings || 'Bình thường'
+                    <td style="padding:6px 8px;border:1px solid #cbd5e1;">${labRes?.overallConclusion || labRes?.findings || 'Xem kết quả đã được gửi'
               }</td>
                   </tr>`;
           })
@@ -1664,15 +1664,71 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                 />
               </div>
 
-              <div className="md:col-span-2 space-y-1">
-                <label className="block font-bold text-slate-700">6. Lời dặn dặn dò của Bác sĩ:</label>
+              <div className="md:col-span-2 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block font-bold text-slate-700">6. Lời dặn dặn dò của Bác sĩ:</label>
+                  {customAdvice.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomAdvice('')}
+                      className="text-[11px] font-bold text-slate-400 hover:text-rose-600 cursor-pointer"
+                    >
+                      Xóa nhanh
+                    </button>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={customAdvice}
                   onChange={(e) => setCustomAdvice(e.target.value)}
-                  placeholder="vd: Tránh ăn no sát giờ uống, uống nhiều nước..."
+                  placeholder="vd: Uống sau khi ăn, Buổi sáng - tối, uống nhiều nước..."
                   className="w-full p-3 rounded-xl border border-slate-200 font-bold text-slate-800 outline-none focus:border-blue-600"
                 />
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] font-bold text-slate-400 mr-1">Gợi ý nhanh:</span>
+                  {[
+                    'Uống sau khi ăn sáng',
+                    'Uống trước khi ăn 30 phút',
+                    'Uống sau khi ăn trưa',
+                                        'Uống sau khi ăn tối',
+                    'Uống sau khi ăn 30 phút',
+
+                  
+                    'Uống nhiều nước ấm',
+                    'Không nhai/nghiền viên thuốc',
+                  ].map((suggestion) => {
+                    const parts = customAdvice
+                      .split(',')
+                      .map((p) => p.trim())
+                      .filter(Boolean);
+                    const isSelected = parts.some(
+                      (p) => p.toLowerCase() === suggestion.toLowerCase()
+                    );
+                    return (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        onClick={() => {
+                          if (isSelected) {
+                            const next = parts.filter(
+                              (p) => p.toLowerCase() !== suggestion.toLowerCase()
+                            );
+                            setCustomAdvice(next.join(', '));
+                          } else {
+                            setCustomAdvice([...parts, suggestion].join(', '));
+                          }
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs'
+                            : 'bg-slate-50 hover:bg-blue-50/60 text-slate-600 hover:text-blue-700 border-slate-200'
+                        }`}
+                      >
+                        {isSelected ? `✓ ${suggestion}` : `+ ${suggestion}`}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="md:col-span-2 pt-2 flex items-center justify-between gap-2">

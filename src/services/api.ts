@@ -84,6 +84,8 @@ export async function apiFetch<T = any>(
     headers,
   });
 
+
+
   // Tự động làm mới Token (Silent Refresh) khi gặp lỗi 401 Unauthorized
   if (
     response.status === 401 &&

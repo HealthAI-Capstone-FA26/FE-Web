@@ -9,7 +9,6 @@ import {
   Loader2,
   PauseCircle,
   RefreshCw,
-  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
@@ -20,8 +19,6 @@ import {
   type TestOrderItemDetail,
 } from '../../../services/doctor';
 import { labTaskService, type LabTaskItem } from '../../../services/lab/lab-task.service';
-import { EXCEPTION_REASONS_CONFIG } from '../../../utils/labTaskStatus';
-import { type LabTaskExceptionReason } from '../../../types/lab-exception';
 
 interface TestOrderHistoryListProps {
   existingTestOrders: TestOrderDetail[];
@@ -207,75 +204,6 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
           <span className="hidden sm:inline">Làm mới</span>
         </button>
       </div>
-
-      {/* Chỉ định cận lâm sàng bị tạm dừng sự cố cần bác sĩ quyết định */}
-      {onHoldTasks.length > 0 && (
-        <div className="p-4 rounded-2xl bg-amber-50/90 border-2 border-amber-300 shadow-xs space-y-3">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-amber-200 text-amber-900 font-extrabold text-xs inline-flex items-center gap-1">
-                <AlertTriangle className="w-4 h-4 text-amber-800 animate-pulse" />
-                CẦN QUYẾT ĐỊNH ({onHoldTasks.length})
-              </span>
-              <h5 className="text-xs font-bold text-amber-950">
-                Chỉ định cận lâm sàng đang tạm dừng do sự cố
-              </h5>
-            </div>
-            <span className="text-[11px] text-amber-800 font-medium">
-              Vui lòng chọn Thử lại (Lấy lại mẫu) hoặc Hủy dịch vụ
-            </span>
-          </div>
-
-          <div className="space-y-2">
-            {onHoldTasks.map((t) => {
-              const testName =
-                t.orderItem?.testType?.testName || 'Chỉ định xét nghiệm';
-              const testCode =
-                t.orderItem?.testType?.testCode || '---';
-              const reasonCfg = t.exceptionReasonCode
-                ? EXCEPTION_REASONS_CONFIG[t.exceptionReasonCode as LabTaskExceptionReason]
-                : undefined;
-
-              return (
-                <div
-                  key={t.id || t.labTaskId || t.orderItemId}
-                  className="p-3 bg-white rounded-xl border border-amber-300 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-slate-800 text-xs sm:text-sm">
-                        {testName}
-                      </span>
-                      <span className="font-mono text-[11px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                        {testCode}
-                      </span>
-                      {reasonCfg && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
-                          {reasonCfg.title}
-                        </span>
-                      )}
-                    </div>
-                    {t.exceptionDetail && (
-                      <p className="text-[11px] text-slate-600 italic">
-                        Chi tiết từ phòng Lab: &quot;{t.exceptionDetail}&quot;
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setResolvingTask(t)}
-                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 active:bg-amber-800 rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    <span>Xử lý sự cố ngay</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       {isLoadingTestOrders ? (
         <div className="py-6 text-center text-slate-400 text-xs flex items-center justify-center gap-2">

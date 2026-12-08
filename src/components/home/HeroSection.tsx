@@ -25,7 +25,7 @@ const slides = [
     topLabel: "CHUYÊN KHOA TIM MẠCH",
     title: "CHĂM SÓC & CAN THIỆP TIM MẠCH",
     highlight: "ÍT XÂM LẤN - HỒI PHỤC NHANH",
-    subtitle: "PHÒNG MỔ HYBRID ĐẠT TIÊU CHUẨN QUỐC TẾ CỰC KỲ NGHIÊM NGẶT",
+    subtitle: "PHÒNG XÉT NGHIỆM ĐẠT TIÊU CHUẨN QUỐC TẾ CỰC KỲ NGHIÊM NGẶT",
     badges: [
       { text: "Cá thể hóa 100%", icon: HeartPulse },
       { text: "Chuẩn xác từng milimet", icon: Activity },
@@ -217,7 +217,7 @@ export const HeroSection = () => {
       </div>
 
       <div className="relative w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-12 z-10 py-12 lg:py-0 h-full flex items-center">
-        
+
         {/* Right Side: Image (Background layer on lg screens) */}
         <div className="absolute inset-0 lg:left-auto lg:right-0 lg:w-[55%] h-full z-10 flex items-center justify-end opacity-40 lg:opacity-100 pointer-events-none">
           <AnimatePresence mode="wait">
@@ -229,7 +229,7 @@ export const HeroSection = () => {
               transition={{ duration: 0.6, ease: "easeOut" }}
               className="w-full h-full relative flex items-center justify-end"
             >
-              <div 
+              <div
                 className="w-full h-[50%] lg:h-full relative lg:-mr-16 xl:-mr-32 flex justify-end items-center"
                 style={{
                   maskImage: 'linear-gradient(to right, transparent 0%, black 25%, black 100%)',
@@ -283,7 +283,7 @@ export const HeroSection = () => {
             />
             <p
               ref={subtitleRef}
-              className="text-base md:text-lg lg:text-xl text-white font-medium uppercase tracking-wide leading-[1.45] drop-shadow-md lg:whitespace-nowrap"
+              className="font-sans text-base md:text-lg lg:text-xl text-white font-semibold uppercase tracking-wide leading-[1.7] py-1 drop-shadow-md lg:whitespace-nowrap"
             >
               {slide.subtitle}
             </p>
@@ -328,7 +328,7 @@ export const HeroSection = () => {
       >
         <ChevronLeft className="w-8 h-8" />
       </button>
-      
+
       <button
         onClick={nextSlide}
         className="absolute right-2 lg:right-6 top-1/2 -translate-y-1/2 w-12 h-12 bg-black/20 hover:bg-black/50 text-white/70 hover:text-white rounded-full flex items-center justify-center backdrop-blur-sm transition-all z-30 opacity-0 group-hover:opacity-100"
@@ -343,9 +343,8 @@ export const HeroSection = () => {
           <button
             key={idx}
             onClick={() => setCurrentSlide(idx)}
-            className={`h-2 rounded-full transition-all duration-300 shadow-sm ${
-              currentSlide === idx ? "w-8 bg-yellow-400" : "w-2 bg-white/50 hover:bg-white/80"
-            }`}
+            className={`h-2 rounded-full transition-all duration-300 shadow-sm ${currentSlide === idx ? "w-8 bg-yellow-400" : "w-2 bg-white/50 hover:bg-white/80"
+              }`}
             aria-label={`Go to slide ${idx + 1}`}
           />
         ))}
