@@ -565,28 +565,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
 
             <button
               type="button"
-              onClick={() => {
-                setSyncStreamEval((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    clock.seek(0);
-                    clock.play();
-                  }
-                  return next;
-                });
-              }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold transition cursor-pointer ${syncStreamEval
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-              title="Khi bật, cứ mỗi cửa sổ 100 mẫu mà Card 2 stream xong thì Card 1 cập nhật sóng và dải màu tới vị trí đó"
-            >
-              <Activity className="w-3.5 h-3.5" />
-              <span>{syncStreamEval ? 'Stream API 2→3: ĐỒNG BỘ' : 'Stream API 2→3: TOÀN CẢNH'}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowShortcuts((s) => !s)}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/90 font-medium cursor-pointer"
               title="Xem danh sách phím tắt"

@@ -351,36 +351,63 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {labValues.map((val, vIdx) => (
-                              <tr
-                                key={val.resultValueId || vIdx}
-                                className={val.isAbnormal ? 'bg-rose-50/60' : 'bg-white'}
-                              >
-                                <td className="py-1.5 px-2.5 font-semibold text-slate-800">
-                                  {val.parameter?.parameterName || val.parameter?.parameterCode || 'Chỉ số'}
-                                </td>
-                                <td
-                                  className={`py-1.5 px-2.5 font-bold tabular-nums ${
-                                    val.isAbnormal ? 'text-rose-700' : 'text-slate-900'
-                                  }`}
+                            {labValues.map((val, vIdx) => {
+                              const rawVal = val as typeof val & {
+                                valueBoolean?: boolean | null;
+                                parameter?: (typeof val.parameter) & {
+                                  allowedValues?: Array<string | { value: string; label: string }> | null;
+                                };
+                              };
+                              const enumOpt = Array.isArray(rawVal.parameter?.allowedValues)
+                                ? rawVal.parameter.allowedValues.find((opt) =>
+                                    typeof opt === 'string' ? opt === rawVal.valueText : opt?.value === rawVal.valueText
+                                  )
+                                : undefined;
+                              const enumLabel = enumOpt
+                                ? typeof enumOpt === 'string'
+                                  ? enumOpt
+                                  : enumOpt.label ?? enumOpt.value
+                                : rawVal.valueText;
+                              const valDisplay =
+                                rawVal.valueNumeric !== null && rawVal.valueNumeric !== undefined
+                                  ? rawVal.valueNumeric
+                                  : typeof rawVal.valueBoolean === 'boolean'
+                                  ? rawVal.valueBoolean
+                                    ? 'Có'
+                                    : 'Không'
+                                  : enumLabel ?? '—';
+
+                              return (
+                                <tr
+                                  key={val.resultValueId || vIdx}
+                                  className={val.isAbnormal ? 'bg-rose-50/60' : 'bg-white'}
                                 >
-                                  {val.valueNumeric ?? val.valueText ?? '—'}
-                                </td>
-                                <td className="py-1.5 px-2.5 text-slate-500">
-                                  {val.parameter?.unit || '—'}
-                                </td>
-                                <td className="py-1.5 px-2.5 text-right">
-                                  {val.isAbnormal ? (
-                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">
-                                      <ArrowUp className="w-2.5 h-2.5" />
-                                      Bất thường
-                                    </span>
-                                  ) : (
-                                    <span className="text-[10px] text-slate-400 font-medium">Bình thường</span>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
+                                  <td className="py-1.5 px-2.5 font-semibold text-slate-800">
+                                    {val.parameter?.parameterName || val.parameter?.parameterCode || 'Chỉ số'}
+                                  </td>
+                                  <td
+                                    className={`py-1.5 px-2.5 font-bold tabular-nums ${
+                                      val.isAbnormal ? 'text-rose-700' : 'text-slate-900'
+                                    }`}
+                                  >
+                                    {valDisplay}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-slate-500">
+                                    {val.parameter?.unit || '—'}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 text-right">
+                                    {val.isAbnormal ? (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">
+                                        <ArrowUp className="w-2.5 h-2.5" />
+                                        Bất thường
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] text-slate-400 font-medium">Bình thường</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
