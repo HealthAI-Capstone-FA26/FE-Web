@@ -12,7 +12,7 @@ import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { Modal } from '../../components/common/Modal';
 import { labRoomService, type LabRoomItem, type LabStaffRoomAssignment } from '../../services/lab/lab-room.service';
-import { labTaskService, type LabTaskItem } from '../../services/lab/lab-task.service';
+import { labTaskService, type LabTaskItem, type LabParameterItem } from '../../services/lab/lab-task.service';
 import { labResultService, resolveAttachmentUrl, type LabResultDetail } from '../../services/lab/lab-result.service';
 import { useCan } from '../../hooks/useCan';
 import {
