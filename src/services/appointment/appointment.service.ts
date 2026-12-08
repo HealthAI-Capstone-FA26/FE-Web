@@ -306,6 +306,13 @@ export const appointmentService = {
     });
   },
 
+  // Tổng hợp đầy đủ kết quả khám sau khi hoàn thành (cho bệnh nhân chính chủ hoặc nhân viên)
+  async getVisitSummary(id: string): Promise<any> {
+    return apiFetch<any>(`/appointments/${id}/visit-summary`, {
+      method: 'GET',
+    });
+  },
+
   // Bệnh nhân hoặc lễ tân hủy lịch hẹn (pending / confirmed)
   async cancelAppointment(id: string, cancelReason?: string): Promise<AppointmentItem> {
     const res = await apiFetch<AppointmentItem>(`/appointments/${id}/cancel`, {

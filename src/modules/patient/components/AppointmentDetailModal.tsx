@@ -61,6 +61,10 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
   const [sourceTreatment, setSourceTreatment] = useState<TreatmentConsultationItem | null>(null);
   const [loadingSource, setLoadingSource] = useState(false);
 
+  // Completed visit summary for current appointment
+  const [visitSummary, setVisitSummary] = useState<any | null>(null);
+  const [loadingVisitSummary, setLoadingVisitSummary] = useState(false);
+
   // Copy code state
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -93,6 +97,7 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
     setSourceEncounter(null);
     setSourceDiagnoses([]);
     setSourceTreatment(null);
+    setVisitSummary(null);
 
     const fetchDetail = async () => {
       try {
@@ -100,6 +105,21 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
         setError(null);
         const data = await appointmentService.getAppointmentById(appointmentId);
         setAppointment(data);
+
+        if (data?.status === 'completed') {
+          setLoadingVisitSummary(true);
+          appointmentService
+            .getVisitSummary(appointmentId)
+            .then((summary) => {
+              setVisitSummary(summary);
+            })
+            .catch((err) => {
+              console.error('Không thể tải tổng hợp kết quả khám:', err);
+            })
+            .finally(() => {
+              setLoadingVisitSummary(false);
+            });
+        }
 
         // Fetch source encounter details if this is a follow-up appointment
         const sourceEncId = (data as any)?.sourceEncounterId || (data as any)?.sourceEncounter?.encounterId;
@@ -394,8 +414,9 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                 <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-3">Tiến trình lịch khám</p>
                 <div className="grid grid-cols-5 gap-2 relative">
                   {steps.map((step, idx) => {
-                    const isDone = idx < currentStep;
-                    const isCurrent = idx === currentStep;
+                    const isCompletedAll = appointment.status === 'completed';
+                    const isDone = idx < currentStep || (isCompletedAll && idx === currentStep);
+                    const isCurrent = idx === currentStep && !isCompletedAll;
                     return (
                       <div key={step.key} className="flex flex-col items-center text-center space-y-1.5">
                         <div
@@ -581,6 +602,179 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* 2B. KẾT QUẢ KHÁM BỆNH & ĐIỀU TRỊ SAU KHI HOÀN THÀNH */}
+                {appointment.status === 'completed' && (
+                  <div className="p-4 bg-gradient-to-br from-emerald-50/70 to-teal-50/40 rounded-2xl border-2 border-emerald-200/90 shadow-xs space-y-3.5">
+                    <div className="flex items-center justify-between border-b border-emerald-200/80 pb-2.5">
+                      <div className="flex items-center gap-2">
+                        <ClipboardList className="w-4 h-4 text-emerald-700" />
+                        <span className="font-extrabold text-emerald-950 text-xs sm:text-sm">
+                          Kết Quả Khám Bệnh & Điều Trị
+                        </span>
+                      </div>
+                      {visitSummary?.encounter?.encounterCode && (
+                        <span className="font-mono text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                          Mã ca: {visitSummary.encounter.encounterCode}
+                        </span>
+                      )}
+                    </div>
+
+                    {loadingVisitSummary ? (
+                      <div className="py-6 text-center space-y-2">
+                        <Loader2 className="w-6 h-6 text-emerald-600 animate-spin mx-auto" />
+                        <p className="text-[11px] text-emerald-700 font-medium">Đang tải kết quả khám bệnh...</p>
+                      </div>
+                    ) : visitSummary?.encounter ? (
+                      <div className="space-y-3 text-xs">
+                        {/* Sinh hiệu */}
+                        {visitSummary.encounter.vitalSignSessions?.[0]?.observations?.length > 0 && (
+                          <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-2">
+                            <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                              <HeartPulse className="w-3.5 h-3.5 text-rose-500" />
+                              <span>Chỉ số sinh hiệu</span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {visitSummary.encounter.vitalSignSessions[0].observations.map((obs: any) => (
+                                <div key={obs.observationId} className="p-2 rounded-lg bg-slate-50 border border-slate-100">
+                                  <span className="text-[10px] text-slate-500 block">
+                                    {obs.item?.itemName || obs.item?.itemCode}
+                                  </span>
+                                  <strong className={`text-xs ${obs.isAbnormal ? 'text-rose-600' : 'text-slate-900'}`}>
+                                    {obs.observationValue} {obs.item?.unit || ''}
+                                  </strong>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Chẩn đoán ICD-10 */}
+                        {visitSummary.encounter.diagnoses?.length > 0 && (
+                          <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-1.5">
+                            <div className="font-bold text-slate-800">Chẩn đoán y khoa (ICD-10)</div>
+                            <div className="space-y-1.5">
+                              {visitSummary.encounter.diagnoses.map((diag: any) => (
+                                <div key={diag.diagnosisId} className="flex items-start justify-between gap-2 p-2 rounded-lg bg-slate-50">
+                                  <div>
+                                    <span className="font-mono font-bold text-blue-700 mr-1.5">{diag.icd10Code}</span>
+                                    <span className="font-semibold text-slate-900">{diag.diagnosisName}</span>
+                                    {diag.notes && <p className="text-[11px] text-slate-500 mt-0.5">{diag.notes}</p>}
+                                  </div>
+                                  <Badge variant={diag.diagnosisType === 'final' ? 'success' : 'neutral'} size="sm">
+                                    {diag.diagnosisType === 'final' ? 'Chẩn đoán cuối' : diag.diagnosisType === 'initial' ? 'Sơ bộ' : diag.diagnosisType}
+                                  </Badge>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Kết quả Cận lâm sàng / Xét nghiệm / ECG */}
+                        {visitSummary.encounter.diagnosticOrders?.some((o: any) => o.items?.length > 0) && (
+                          <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-2">
+                            <div className="font-bold text-slate-800">Kết quả Cận lâm sàng & ECG</div>
+                            <div className="space-y-2">
+                              {visitSummary.encounter.diagnosticOrders.flatMap((o: any) => o.items || []).map((item: any) => {
+                                const res = item.task?.result;
+                                return (
+                                  <div key={item.orderItemId} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <strong className="text-slate-900">{item.service?.serviceName || 'Dịch vụ cận lâm sàng'}</strong>
+                                      <Badge variant={res ? 'success' : 'neutral'} size="sm">
+                                        {res ? 'Đã có kết quả' : (item.task?.status || 'Đang xử lý')}
+                                      </Badge>
+                                    </div>
+                                    {res?.overallConclusion && (
+                                      <p className="text-slate-700"><strong>Kết luận:</strong> {res.overallConclusion}</p>
+                                    )}
+                                    {res?.findings && (
+                                      <p className="text-slate-600 text-[11px]">{res.findings}</p>
+                                    )}
+                                    {res?.values?.length > 0 && (
+                                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                        {res.values.map((v: any) => (
+                                          <div key={v.valueId} className="text-[11px] bg-white px-2 py-1 rounded border border-slate-100">
+                                            <span className="text-slate-500">{v.parameter?.parameterName}: </span>
+                                            <strong className={v.isCritical || v.isAbnormal ? 'text-rose-600' : 'text-slate-900'}>
+                                              {v.numericValue ?? v.textValue ?? (v.booleanValue !== null ? String(v.booleanValue) : '')} {v.parameter?.unit || ''}
+                                            </strong>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Tư vấn & Phác đồ điều trị */}
+                        {visitSummary.encounter.treatmentConsultation && (
+                          <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-1.5">
+                            <div className="font-bold text-slate-800">Tư vấn & Phác đồ điều trị</div>
+                            <p className="text-slate-700">
+                              <strong>Giải thích tình trạng:</strong> {visitSummary.encounter.treatmentConsultation.conditionExplanation}
+                            </p>
+                            <p className="text-slate-700">
+                              <strong>Kế hoạch điều trị:</strong> {visitSummary.encounter.treatmentConsultation.treatmentPlan}
+                            </p>
+                            {visitSummary.encounter.treatmentConsultation.lifestyleAdvice && (
+                              <p className="text-slate-600 text-[11px]">
+                                <strong>Lời dặn sinh hoạt:</strong> {visitSummary.encounter.treatmentConsultation.lifestyleAdvice}
+                              </p>
+                            )}
+                            {visitSummary.encounter.treatmentConsultation.nutritionAdvice && (
+                              <p className="text-slate-600 text-[11px]">
+                                <strong>Dinh dưỡng:</strong> {visitSummary.encounter.treatmentConsultation.nutritionAdvice}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Đơn thuốc điện tử đã ký */}
+                        {visitSummary.encounter.prescriptions?.length > 0 && (
+                          <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-2">
+                            <div className="font-bold text-slate-800">Đơn thuốc điện tử đã ký</div>
+                            {visitSummary.encounter.prescriptions.map((rx: any) => (
+                              <div key={rx.prescriptionId} className="space-y-1.5">
+                                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                                  <span>Mã đơn: <strong className="font-mono text-slate-800">{rx.prescriptionCode}</strong></span>
+                                  {rx.signedAt && (
+                                    <span>Ký ngày: {new Date(rx.signedAt).toLocaleDateString('vi-VN')}</span>
+                                  )}
+                                </div>
+                                <div className="space-y-1">
+                                  {rx.items?.map((med: any, idx: number) => (
+                                    <div key={med.prescriptionItemId} className="p-2 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between gap-2">
+                                      <div>
+                                        <span className="font-semibold text-slate-900">
+                                          {idx + 1}. {med.drug?.drugName || 'Thuốc'} {med.drug?.strength ? `(${med.drug.strength})` : ''}
+                                        </span>
+                                        <div className="text-[11px] text-slate-600">
+                                          {med.dosage} · {med.frequency}{med.durationDays ? ` · ${med.durationDays} ngày` : ''}
+                                          {med.instruction ? ` — ${med.instruction}` : ''}
+                                        </div>
+                                      </div>
+                                      <span className="font-mono font-bold text-slate-700 shrink-0">
+                                        SL: {med.quantity} {med.drug?.unit || ''}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500 py-2">
+                        Chưa có dữ liệu hồ sơ lượt khám gắn với lịch hẹn này.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* 3. ĐỐI VỚI LỊCH TÁI KHÁM: HIỂN THỊ CHI TIẾT LƯỢT KHÁM BAN ĐẦU ĐẦY ĐỦ */}
                 {isFollowUp && (
