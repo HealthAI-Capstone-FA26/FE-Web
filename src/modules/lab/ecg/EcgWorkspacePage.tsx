@@ -159,7 +159,9 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         }
         return false;
       };
-      const scopedList = list.filter(isAssignedToCurrentDoctor);
+      const scopedList = list.filter(
+        (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t)
+      );
       const isEcg = (t: LabTaskItem) => {
         const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
         const name = (t.orderItem?.testType?.testName || '').toLowerCase();
@@ -174,10 +176,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
       };
       const sorted = [...displayList].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
       setTasks(sorted);
-      setTaskId((cur) => {
-        if (cur && sorted.some((t) => t.labTaskId === cur)) return cur;
-        return sorted[0]?.labTaskId ?? '';
-      });
     } catch {
       // Giữ nguyên danh sách hiện tại
     } finally {
@@ -472,6 +470,18 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     } finally {
       setReceivingTask(false);
     }
+  };
+
+  const handleOpenUpload = () => {
+    if (!selectedTask) {
+      pushToast('error', 'Vui lòng chọn bệnh nhân / ca ECG (hoặc đổi bộ lọc ngày) trước khi tải bản ghi.');
+      return;
+    }
+    if (selectedTask.status !== 'in_progress') {
+      pushToast('info', 'Ca ECG cần được tiếp nhận (Đang thực hiện) mới có thể tải bản ghi lên.');
+      return;
+    }
+    setUploadOpen(true);
   };
 
   const patientName =
@@ -795,7 +805,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             }}
             anomalies={allAnomalies}
             canUpload={isLabStaff}
-            onOpenUpload={() => setUploadOpen(true)}
+            onOpenUpload={handleOpenUpload}
             onCancelRecording={isLabStaff ? handleCancelRecording : undefined}
           />
         </div>
@@ -862,7 +872,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   canUpload={isLabStaff}
                   onOpenUpload={() => {
                     setDrawerOpen(false);
-                    setUploadOpen(true);
+                    handleOpenUpload();
                   }}
                   onCancelRecording={isLabStaff ? handleCancelRecording : undefined}
                 />
@@ -874,21 +884,25 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         {/* VÙNG NỘI DUNG CHÍNH */}
         <div className="flex-1 min-w-0 w-full space-y-4">
           {/* Empty state khi không có bản ghi nào (mục 5) */}
-          {!listLoading && recordings.length === 0 ? (
+          {!selectedTask || (!listLoading && recordings.length === 0) ? (
             <div className="glass-card !rounded-[20px] p-10 text-center space-y-3">
               <div className="mx-auto w-16 h-16 rounded-2xl bg-red-50 border border-red-200/80 text-[#B91C1C] flex items-center justify-center">
                 <FlaskConical className="w-8 h-8" />
               </div>
               <h3 className="text-base font-semibold text-slate-900">
-                Chưa có bản ghi Điện tâm đồ (ECG) cho ca khám này
+                {selectedTask
+                  ? 'Chưa có bản ghi Điện tâm đồ (ECG) cho ca khám này'
+                  : 'Chưa chọn bệnh nhân / ca Điện tâm đồ (ECG)'}
               </h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Tải lên bản ghi tín hiệu từ máy điện tim để hiển thị sóng trực tiếp 25 mm/s và chạy mô hình phát hiện bất thường tự động.
+                {selectedTask
+                  ? 'Tải lên bản ghi tín hiệu từ máy điện tim để hiển thị sóng trực tiếp 25 mm/s và chạy mô hình phát hiện bất thường tự động.'
+                  : 'Hiện không có ca ECG nào trong ngày đang lọc. Vui lòng đổi bộ lọc ngày ở góc trên (VD: Tất cả) hoặc chọn một ca khám ở danh sách trên.'}
               </p>
-              {isLabStaff && (
+              {isLabStaff && selectedTask?.status === 'in_progress' && (
                 <button
                   type="button"
-                  onClick={() => setUploadOpen(true)}
+                  onClick={handleOpenUpload}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
                 >
                   <Upload className="w-4 h-4" />

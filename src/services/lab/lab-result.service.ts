@@ -4,6 +4,7 @@ export interface LabResultValuePayload {
   parameterId: string;
   valueNumeric?: number | null;
   valueText?: string | null;
+  valueBoolean?: boolean | null;
 }
 
 export interface SubmitLabResultDto {
@@ -50,6 +51,7 @@ export interface LabResultValueItem {
   parameterId: string;
   valueNumeric?: string | number | null;
   valueText?: string | null;
+  valueBoolean?: boolean | null;
   isAbnormal: boolean;
   parameter?: {
     parameterId: string;
@@ -57,6 +59,7 @@ export interface LabResultValueItem {
     parameterName: string;
     unit?: string;
     dataType?: string;
+    allowedValues?: Array<string | { value: string; label: string }> | null;
     labParameterThresholds?: LabParameterThresholdItem[];
   };
   labResultAlerts?: LabResultAlertItem[];

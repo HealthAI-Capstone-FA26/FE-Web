@@ -58,7 +58,6 @@ function App() {
           <Route path="/tien-nghi" element={<Navigate to="/huong-dan" replace />} />
           <Route path="/tin-tuc" element={<NewsPage />} />
           <Route path="/tin-tuc/:id" element={<NewsDetailPage />} />
-          <Route path="/lien-he" element={<PlaceholderPage title="Liên hệ" />} />
           <Route path="/kiosk" element={<KioskQueueTicketPage />} />
           <Route path="/lay-so" element={<KioskQueueTicketPage />} />
           <Route path="/dang-nhap" element={<LoginPage />} />

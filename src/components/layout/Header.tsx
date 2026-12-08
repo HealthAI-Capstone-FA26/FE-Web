@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   MapPin, User, Headphones, Calendar, Search, Menu, LogIn, X,
-  Info, Stethoscope, UserCheck, Zap, HelpCircle, Newspaper, PhoneCall
+  Info, Stethoscope, UserCheck, Zap, HelpCircle, Newspaper
 } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
@@ -18,7 +18,6 @@ const NAV_ITEMS = [
   { id: 'dich-vu', label: 'Dịch vụ đặc biệt', path: '/dich-vu', icon: Zap },
   { id: 'huong-dan', label: 'Hướng dẫn', path: '/huong-dan', icon: HelpCircle },
   { id: 'tin-tuc', label: 'Tin tức', path: '/tin-tuc', icon: Newspaper },
-  { id: 'lien-he', label: 'Liên hệ', path: '/lien-he', icon: PhoneCall },
 ];
 
 export const Header = () => {
