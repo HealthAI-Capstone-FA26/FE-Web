@@ -223,7 +223,6 @@ export const ExpertsPage: React.FC = () => {
           <div className="space-y-6 max-w-5xl mx-auto">
             {filteredDoctors.map((doc) => {
               const specializationName = doc.specialization || null;
-              const displayTitle = doc.title ? `${doc.title} ${doc.fullName}` : doc.fullName;
 
               return (
                 <div
@@ -249,9 +248,9 @@ export const ExpertsPage: React.FC = () => {
                   {/* Right Column: Information & Actions */}
                   <div className="flex-1 flex flex-col justify-between min-w-0 w-full self-stretch space-y-3">
                     <div className="space-y-1.5">
-                      {/* Doctor Full Name & Title */}
+                      {/* Doctor Full Name */}
                       <h3 className="font-black text-lg sm:text-xl text-slate-900 tracking-tight uppercase group-hover:text-blue-700 transition-colors">
-                        {displayTitle}
+                        {doc.fullName}
                       </h3>
 
                       {/* Specialization (Chuyên khoa phụ trách) */}

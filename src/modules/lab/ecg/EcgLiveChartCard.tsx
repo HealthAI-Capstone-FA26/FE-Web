@@ -333,7 +333,7 @@ export const EcgLiveChartCard: React.FC<EcgLiveChartCardProps> = ({
             </button>
           )}
 
-          <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums">
+          <span className="inline-block min-w-[88px] text-center px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200/80 tabular-nums whitespace-nowrap">
             Pts: {pts}
           </span>
 

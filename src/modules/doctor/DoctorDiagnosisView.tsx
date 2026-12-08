@@ -1732,7 +1732,24 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {values.map((v: any) => {
-                          const valDisplay = v.valueNumeric !== null && v.valueNumeric !== undefined ? v.valueNumeric : (v.valueText || '—');
+                          const enumOpt = Array.isArray(v.parameter?.allowedValues)
+                            ? v.parameter.allowedValues.find((opt: any) =>
+                                typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
+                              )
+                            : undefined;
+                          const enumLabel = enumOpt
+                            ? typeof enumOpt === 'string'
+                              ? enumOpt
+                              : enumOpt.label ?? enumOpt.value
+                            : v.valueText;
+                          const valDisplay =
+                            v.valueNumeric !== null && v.valueNumeric !== undefined
+                              ? v.valueNumeric
+                              : typeof v.valueBoolean === 'boolean'
+                              ? v.valueBoolean
+                                ? 'Có'
+                                : 'Không'
+                              : enumLabel || '—';
                           return (
                             <tr key={v.resultValueId || v.parameterId} className={v.isAbnormal ? 'bg-rose-50/70 font-semibold' : 'hover:bg-slate-50'}>
                               <td className="py-2 px-3 text-slate-800 font-bold">
