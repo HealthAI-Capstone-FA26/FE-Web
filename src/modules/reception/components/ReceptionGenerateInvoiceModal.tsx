@@ -81,16 +81,15 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
         };
       }
 
-      // Kiểm tra xem ca khám này đã từng có hoá đơn xét nghiệm CLS chưa (dù pending hay paid, miễn chưa huỷ)
-      const hasDiagnosticsInvoice = invs.some(
-        (i) => (i.invoiceType === 'diagnostics' || i.invoiceType === 'combined') && i.status !== 'cancelled'
-      );
-
-      // Nếu ca khám đang chờ cận lâm sàng VÀ CHƯA TỪNG có hoá đơn xét nghiệm nào
-      if (enc.status === 'awaiting_diagnostics' && !hasDiagnosticsInvoice) {
+      // Nếu ca khám đang ở trạng thái chờ cận lâm sàng (kể cả trường hợp bác sĩ chỉ định thêm CLS mới sau khi đã thanh toán đợt 1)
+      // và hiện không có hoá đơn nào đang pending -> cho phép lập hoá đơn bổ sung.
+      if (enc.status === 'awaiting_diagnostics') {
+        const hasDiagnosticsInvoice = invs.some(
+          (i) => (i.invoiceType === 'diagnostics' || i.invoiceType === 'combined') && i.status !== 'cancelled'
+        );
         return {
           status: 'awaiting_diagnostics' as const,
-          label: 'Chỉ định CLS chờ thu phí',
+          label: hasDiagnosticsInvoice ? 'CLS bổ sung chờ thu phí' : 'Chỉ định CLS chờ thu phí',
           badgeClass: 'bg-purple-100 text-purple-800 border border-purple-300 font-bold',
           invoice: null,
           canGenerateNew: true,
