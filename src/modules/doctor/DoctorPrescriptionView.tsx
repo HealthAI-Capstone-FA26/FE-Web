@@ -638,6 +638,19 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       } catch { }
     }
 
+    const currentEncounterStatus = timelineData?.encounter?.status || activeEncounter?.status;
+    if (!diagId && currentEncounterStatus === 'in_progress') {
+      try {
+        const initialDiags = await initialDiagnosisService.getByEncounterId(activeEncounterId, {
+          diagnosisType: 'initial',
+        });
+        if (initialDiags && initialDiags.length > 0) {
+          diagId = initialDiags[0].diagnosisId;
+          setFinalDiagnosisId(diagId);
+        }
+      } catch { }
+    }
+
     if (!diagId) {
       throw new Error(
         'Chưa có chẩn đoán chính thức (Final Diagnosis) cho ca khám này. Vui lòng lưu kết luận chẩn đoán ở Tab 2 trước khi kê đơn.'
