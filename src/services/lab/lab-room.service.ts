@@ -26,14 +26,12 @@ export interface LabStaffRoomAssignmentUser {
 export interface LabStaffRoomAssignment {
   userId: string;
   labRoomId: string;
-  isPrimary: boolean;
   createdAt?: string;
   user?: LabStaffRoomAssignmentUser;
 }
 
 export interface AssignLabStaffDto {
   userId: string;
-  isPrimary?: boolean;
 }
 
 export function normalizeLabRoom(r: any): LabRoomItem {

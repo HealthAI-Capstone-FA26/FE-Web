@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
-  Star,
   Layers,
   MapPin,
 } from 'lucide-react';
@@ -33,7 +32,6 @@ export const LabRoomsView: React.FC = () => {
   // Available LAB_STAFF users for dropdown
   const [availableLabStaffUsers, setAvailableLabStaffUsers] = useState<UserItemResponse[]>([]);
   const [selectedStaffUserId, setSelectedStaffUserId] = useState<string>('');
-  const [isPrimaryAssignment, setIsPrimaryAssignment] = useState<boolean>(true);
   const [isSubmittingAssign, setIsSubmittingAssign] = useState<boolean>(false);
   const [actionLoadingUserId, setActionLoadingUserId] = useState<string | null>(null);
 
@@ -94,7 +92,6 @@ export const LabRoomsView: React.FC = () => {
     try {
       await labRoomService.assignStaffToLabRoom(selectedRoom.labRoomId, {
         userId: selectedStaffUserId,
-        isPrimary: isPrimaryAssignment,
       });
       showToast('Phân công kỹ thuật viên vào phòng Lab thành công!', 'success');
 
@@ -332,7 +329,7 @@ export const LabRoomsView: React.FC = () => {
               </h4>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                <div className="sm:col-span-7 space-y-1">
+                <div className="sm:col-span-10 space-y-1">
                   <label className="text-[11px] font-bold text-slate-700 block">
                     Chọn Kỹ Thuật Viên (Role LAB_STAFF):
                   </label>
@@ -351,19 +348,6 @@ export const LabRoomsView: React.FC = () => {
                       ))
                     )}
                   </select>
-                </div>
-
-                <div className="sm:col-span-3 flex items-center gap-2 pb-2">
-                  <input
-                    type="checkbox"
-                    id="isPrimaryCheck"
-                    checked={isPrimaryAssignment}
-                    onChange={(e) => setIsPrimaryAssignment(e.target.checked)}
-                    className="w-4 h-4 text-purple-600 rounded border-slate-300 focus:ring-purple-500 cursor-pointer"
-                  />
-                  <label htmlFor="isPrimaryCheck" className="text-xs font-semibold text-slate-700 cursor-pointer">
-                    Phòng chính
-                  </label>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -411,12 +395,6 @@ export const LabRoomsView: React.FC = () => {
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="text-xs font-bold text-slate-800">{name}</span>
-                              {staff.isPrimary && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                                  <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
-                                  <span>Phòng Chính</span>
-                                </span>
-                              )}
                             </div>
                             <span className="text-[11px] text-slate-500">{email}</span>
                           </div>
