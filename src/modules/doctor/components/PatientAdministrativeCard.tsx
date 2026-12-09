@@ -33,6 +33,7 @@ interface PatientAdministrativeCardProps {
   onOpenMedicalHistory?: () => void;
   onNavigateToDiagnosis?: () => void;
   onNavigateToPrescription?: () => void;
+  hasInitialDiagnosis?: boolean;
 
   activeAllergies: Array<PatientAllergyItem | {
     allergyId: string;
@@ -62,6 +63,7 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
   onOpenMedicalHistory,
   onNavigateToDiagnosis,
   onNavigateToPrescription,
+  hasInitialDiagnosis,
   activeAllergies,
   isLoadingAllergies,
   isLoadingOverview,
@@ -96,6 +98,11 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
       selectedEncounterDetail.patientId === currentPatient.patientId)
   );
   const safeEncounterDetail = isEncounterMatching ? selectedEncounterDetail : null;
+
+  const canSkipToPrescription = Boolean(
+    hasInitialDiagnosis ||
+    (safeOverview?.initialDiagnoses && safeOverview.initialDiagnoses.length > 0)
+  );
 
   // Trích xuất đầy đủ sinh hiệu từ phiên đo gần nhất (đồng bộ 8 chỉ số với Điều dưỡng)
   const vitalSession =
@@ -373,7 +380,7 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 <span>Đang khám</span>
               </span>
-              {onNavigateToPrescription && (
+              {onNavigateToPrescription && canSkipToPrescription && (
                 <button
                   type="button"
                   onClick={onNavigateToPrescription}

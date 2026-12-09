@@ -1421,6 +1421,10 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                     onRefreshEncounter={() => handleSelectPatientId(selectedPatientId, true)}
                     onNavigateToDiagnosis={() => navigateTab('icd10-diagnosis')}
                     onNavigateToPrescription={() => navigateTab('prescription')}
+                    hasInitialDiagnosis={Boolean(
+                      (verifiedCaseOverview?.initialDiagnoses && verifiedCaseOverview.initialDiagnoses.length > 0) ||
+                      (verifiedEncounterDetail as any)?.diagnoses?.some((d: any) => d.diagnosisType === 'initial')
+                    )}
                     activeAllergies={activeAllergies}
                     isLoadingAllergies={isLoadingAllergies}
                     isLoadingOverview={isLoadingOverview}
