@@ -3,7 +3,6 @@ import {
   FlaskConical, CheckSquare, Square, Receipt,
   Send, Loader2, CheckCircle2, AlertCircle, Eye, Clock, AlertTriangle
 } from 'lucide-react';
-import { Badge } from '../../../components/common/Badge';
 import { Modal } from '../../../components/common/Modal';
 import {
   type TestCatalogItem
@@ -64,9 +63,6 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
           <FlaskConical className="w-4 h-4 text-purple-600" />
           <span>Chỉ định Cận lâm sàng & Tạo phiếu xét nghiệm</span>
         </h3>
-        <Badge variant="neutral" size="sm">
-          API: test-orders
-        </Badge>
       </div>
 
       {/* Test Catalog List */}

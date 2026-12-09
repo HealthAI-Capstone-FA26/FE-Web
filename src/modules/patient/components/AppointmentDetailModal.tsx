@@ -713,14 +713,35 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                                     )}
                                     {res?.values?.length > 0 && (
                                       <div className="grid grid-cols-2 gap-1.5 pt-1">
-                                        {res.values.map((v: any) => (
-                                          <div key={v.valueId} className="text-[11px] bg-white px-2 py-1 rounded border border-slate-100">
-                                            <span className="text-slate-500">{v.parameter?.parameterName}: </span>
-                                            <strong className={v.isCritical || v.isAbnormal ? 'text-rose-600' : 'text-slate-900'}>
-                                              {v.numericValue ?? v.textValue ?? (v.booleanValue !== null ? String(v.booleanValue) : '')} {v.parameter?.unit || ''}
-                                            </strong>
-                                          </div>
-                                        ))}
+                                        {res.values.map((v: any, idx: number) => {
+                                          const enumOpt = Array.isArray(v.parameter?.allowedValues)
+                                            ? v.parameter.allowedValues.find((opt: any) =>
+                                                typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
+                                              )
+                                            : undefined;
+                                          const textDisplay = enumOpt
+                                            ? typeof enumOpt === 'string'
+                                              ? enumOpt
+                                              : enumOpt.label ?? enumOpt.value
+                                            : v.valueText;
+                                          const valDisplay =
+                                            v.valueNumeric !== null && v.valueNumeric !== undefined
+                                              ? v.valueNumeric
+                                              : typeof v.valueBoolean === 'boolean'
+                                                ? v.valueBoolean
+                                                  ? 'Có'
+                                                  : 'Không'
+                                                : textDisplay ?? '—';
+
+                                          return (
+                                            <div key={v.resultValueId || v.parameterId || idx} className="text-[11px] bg-white px-2 py-1 rounded border border-slate-100">
+                                              <span className="text-slate-500">{v.parameter?.parameterName}: </span>
+                                              <strong className={v.isCritical || v.isAbnormal ? 'text-rose-600' : 'text-slate-900'}>
+                                                {valDisplay} {v.parameter?.unit || ''}
+                                              </strong>
+                                            </div>
+                                          );
+                                        })}
                                       </div>
                                     )}
                                   </div>

@@ -205,7 +205,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       >
         <div className="px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
-            {/* Sidebar Toggle Button (Desktop & Mobile) */}
+            {/* Sidebar Toggle Button (Hidden on mobile for PATIENT since bottom nav covers all routes) */}
             <button
               onClick={() => {
                 setIsSidebarOpen((prev) => {
@@ -218,7 +218,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                   return next;
                 });
               }}
-              className="p-2 text-slate-600 hover:text-blue-900 hover:bg-slate-100 rounded-xl transition-all border border-slate-200/80 cursor-pointer bg-white"
+              className={`p-2 text-slate-600 hover:text-blue-900 hover:bg-slate-100 rounded-xl transition-all border border-slate-200/80 cursor-pointer bg-white ${
+                currentRole === 'PATIENT' ? 'hidden lg:inline-flex' : ''
+              }`}
             >
               {isSidebarOpen ? <PanelLeftClose className="w-5 h-5 text-slate-700" /> : <PanelLeft className="w-5 h-5 text-blue-700" />}
             </button>
