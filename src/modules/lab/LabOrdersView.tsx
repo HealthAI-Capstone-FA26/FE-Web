@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
-  FlaskConical, CheckCircle2, Sparkles, Upload,
+  FlaskConical, CheckCircle2, Upload,
   Lock, FileText, Loader2,
   Building2, RefreshCw, Search, AlertCircle, Eye,
   ChevronDown, MapPin, Pencil, AlertTriangle, ShieldAlert,
@@ -358,10 +358,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         setLabRooms(Array.isArray(allRooms) ? allRooms : []);
         setMyAssignments(Array.isArray(myAssigned) ? myAssigned : []);
 
-        // Mặc định chọn phòng chính của KTV, hoặc phòng được gán đầu tiên, hoặc phòng đầu tiên trong danh mục
+        // Mặc định chọn phòng được phân công đầu tiên của KTV, hoặc phòng đầu tiên trong danh mục
         if (myAssigned.length > 0) {
-          const primaryRoom = myAssigned.find((a) => a.isPrimary);
-          setSelectedRoomId(primaryRoom ? primaryRoom.labRoomId : myAssigned[0].labRoomId);
+          setSelectedRoomId(myAssigned[0].labRoomId);
         } else if (allRooms.length > 0) {
           setSelectedRoomId(allRooms[0].labRoomId);
         }
@@ -542,6 +541,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       );
     });
   }, [tasksForDate, searchQuery]);
+
+  const isTaskInAssignedRoom = (task?: LabTaskItem | null) => {
+    if (!task) return false;
+    return myAssignments.some((a) => a.labRoomId === task.labRoomId);
+  };
 
   // Thao tác: KTV tiếp nhận mẫu xét nghiệm
   const handleReceiveTask = async (task: LabTaskItem) => {
@@ -1161,14 +1165,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
         // 2. Chờ lấy mẫu (ready) -> Nút Tiếp nhận mẫu
         if (row.status === 'ready') {
-          const isTaskExecutable = !myAssignments.length || myAssignments.some((a) => a.labRoomId === row.labRoomId);
+          const isTaskExecutable = isTaskInAssignedRoom(row);
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
                 onClick={() => handleReceiveTask(row)}
                 disabled={isReceiving || !isTaskExecutable}
                 title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Tiếp nhận mẫu bệnh phẩm'}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 {isReceiving ? (
                   <>
@@ -1188,11 +1192,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
         // 3. Đang thực hiện (in_progress) -> Nút Nhập kết quả
         if (row.status === 'in_progress') {
+          const isTaskExecutable = isTaskInAssignedRoom(row);
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
                 onClick={() => handleOpenInputModal(row)}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none whitespace-nowrap shrink-0"
+                disabled={!isTaskExecutable}
+                title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Nhập kết quả xét nghiệm'}
+                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 <span>Nhập kết quả</span>
@@ -1321,18 +1328,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     );
                   }
                   const currentAssignment = myAssignments.find((a) => a.labRoomId === selectedRoomId);
-                  if (currentAssignment?.isPrimary) {
-                    return (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200 shrink-0">
-                        <Sparkles className="w-3 h-3 text-blue-600" />
-                        Phòng chính của bạn
-                      </span>
-                    );
-                  } else if (currentAssignment) {
+                  if (currentAssignment) {
                     return (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
                         <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        Được phân công
+                        Thuộc phòng của bạn
                       </span>
                     );
                   } else if (selectedRoomId && myAssignments.length > 0) {
@@ -1364,8 +1364,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 type="button"
                 onClick={() => setSelectedRoomId('ALL')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${selectedRoomId === 'ALL'
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                   }`}
               >
                 <span>Tất cả phòng</span>
@@ -1379,7 +1379,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
               {labRooms.map((room) => {
                 const isSelected = selectedRoomId === room.labRoomId;
-                const isPrimary = myAssignments.find((a) => a.labRoomId === room.labRoomId)?.isPrimary;
                 const roomTasks = allTasksForDate.filter((t) => t.labRoomId === room.labRoomId);
                 const pendingCount = roomTasks.filter(
                   (t) => t.status === 'ready' || t.status === 'in_progress'
@@ -1393,22 +1392,21 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     onClick={() => setSelectedRoomId(room.labRoomId)}
                     title={room.labRoomName}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${isSelected
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : pendingCount > 0
-                          ? 'bg-amber-50/70 hover:bg-amber-100/70 text-slate-800 border-amber-200'
-                          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
+                      ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                      : pendingCount > 0
+                        ? 'bg-amber-50/70 hover:bg-amber-100/70 text-slate-800 border-amber-200'
+                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
                       }`}
                   >
                     <span className="whitespace-nowrap">
                       {shortRoomName}
-                      {isPrimary ? ' ★' : ''}
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${isSelected
-                          ? 'bg-blue-700 text-white'
-                          : roomTasks.length > 0
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                            : 'bg-slate-100 text-slate-500'
+                        ? 'bg-blue-700 text-white'
+                        : roomTasks.length > 0
+                          ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                          : 'bg-slate-100 text-slate-500'
                         }`}
                     >
                       {roomTasks.length} ca
@@ -1416,8 +1414,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     {pendingCount > 0 && (
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${isSelected
-                            ? 'bg-amber-400 text-amber-950'
-                            : 'bg-amber-500 text-white'
+                          ? 'bg-amber-400 text-amber-950'
+                          : 'bg-amber-500 text-white'
                           }`}
                       >
                         {pendingCount} chờ
@@ -1494,8 +1492,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 key={tab.key}
                 onClick={() => setStatusFilter(tab.key)}
                 className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${statusFilter === tab.key
-                    ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                   }`}
               >
                 {tab.label}
@@ -1661,8 +1659,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       type="button"
                       onClick={() => setInputModalTab('entry')}
                       className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${inputModalTab === 'entry'
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'bg-transparent text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'bg-transparent text-slate-600 hover:text-slate-900'
                         }`}
                     >
                       1. Nhập chỉ số & Đánh giá tức thời
@@ -1671,8 +1669,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       type="button"
                       onClick={() => setInputModalTab('thresholds')}
                       className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${inputModalTab === 'thresholds'
-                          ? 'bg-white text-blue-700 shadow-xs'
-                          : 'bg-transparent text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'bg-transparent text-slate-600 hover:text-slate-900'
                         }`}
                     >
                       2. Bảng ngưỡng phân độ theo Tuổi & Giới tính
@@ -1958,8 +1956,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                     ) : isPositiveNegative ? (
                                       <span
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPositive
-                                            ? RISK_LEVEL_META.high.badgeCls
-                                            : RISK_LEVEL_META.normal.badgeCls
+                                          ? RISK_LEVEL_META.high.badgeCls
+                                          : RISK_LEVEL_META.normal.badgeCls
                                           }`}
                                       >
                                         <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
@@ -2009,8 +2007,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     </div>
                     <label
                       className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${selectedFiles.length >= MAX_LAB_ATTACHMENTS
-                          ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
-                          : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
+                        ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                        : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
                         }`}
                     >
                       <input
@@ -2128,7 +2126,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 >
                   Đóng
                 </button>
-                {selectedTask && viewingResult && (
+                {selectedTask && viewingResult && isTaskInAssignedRoom(selectedTask) && (
                   <button
                     onClick={() => setIsEditingInViewModal(true)}
                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs"
@@ -2188,8 +2186,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     type="button"
                     onClick={() => setViewModalTab('result')}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${viewModalTab === 'result'
-                        ? 'bg-white text-indigo-700 shadow-xs'
-                        : 'bg-transparent text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-indigo-700 shadow-xs'
+                      : 'bg-transparent text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     {isEditingInViewModal ? '1. Chỉnh sửa chỉ số & Đánh giá tức thời' : '1. Kết quả đo & Đánh giá'}
@@ -2198,8 +2196,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     type="button"
                     onClick={() => setViewModalTab('thresholds')}
                     className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${viewModalTab === 'thresholds'
-                        ? 'bg-white text-indigo-700 shadow-xs'
-                        : 'bg-transparent text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-indigo-700 shadow-xs'
+                      : 'bg-transparent text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     2. Bảng ngưỡng phân độ theo Tuổi & Giới tính
@@ -2535,8 +2533,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   ) : isPositiveNegative ? (
                                     <span
                                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPositive
-                                          ? RISK_LEVEL_META.high.badgeCls
-                                          : RISK_LEVEL_META.normal.badgeCls
+                                        ? RISK_LEVEL_META.high.badgeCls
+                                        : RISK_LEVEL_META.normal.badgeCls
                                         }`}
                                     >
                                       <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
@@ -2645,8 +2643,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         </div>
                         <label
                           className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-1 block ${isLimitReached
-                              ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
-                              : 'border-slate-300 hover:border-indigo-500 bg-slate-50 cursor-pointer'
+                            ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                            : 'border-slate-300 hover:border-indigo-500 bg-slate-50 cursor-pointer'
                             }`}
                         >
                           <input

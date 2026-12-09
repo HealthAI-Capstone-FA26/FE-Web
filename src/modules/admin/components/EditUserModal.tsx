@@ -89,7 +89,6 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       const payload: UpdateProfileData = {
         fullName: fullName.trim(),
         phoneNumber: phoneNumber.trim() || undefined,
-        actorRole: cleanActorRole,
         avatarFile: avatarFile || undefined,
       };
 
