@@ -312,8 +312,8 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
             <div className="w-12 h-12 rounded-2xl border border-white/90 p-1 bg-white flex items-center justify-center shrink-0 shadow-sm">
               <img src="/images/logo.png" alt="Logo" className="w-full h-full object-contain" />
             </div>
-            <div className="flex flex-col text-left">
-              <span className="font-black text-sm md:text-base text-[#0b3c8f] uppercase leading-tight tracking-wide">
+            <div className="flex flex-col text-left min-w-0">
+              <span className="font-black text-xs sm:text-sm md:text-base text-[#0b3c8f] uppercase leading-tight tracking-wide">
                 Phòng khám Tim mạch 4AM
               </span>
               <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider mt-0.5">
@@ -489,7 +489,7 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
                   value={emailOrPhone}
                   onChange={(e) => setEmailOrPhone(e.target.value)}
                   autoComplete="username"
-                  className="w-full bg-white hover:bg-white text-slate-800 font-bold py-2.5 px-4 rounded-xl border text-xs outline-none border-slate-200 focus:border-[#0b3c8f] focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-all"
+                  className="w-full bg-white hover:bg-white text-slate-800 font-bold py-2.5 px-4 rounded-xl border text-base sm:text-xs outline-none border-slate-200 focus:border-[#0b3c8f] focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-all"
                 />
               </div>
 
@@ -517,7 +517,7 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
-                    className="w-full bg-white hover:bg-white text-slate-800 font-bold py-2.5 pl-4 pr-10 rounded-xl border text-xs outline-none border-slate-200 focus:border-[#0b3c8f] focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-all"
+                    className="w-full bg-white hover:bg-white text-slate-800 font-bold py-2.5 pl-4 pr-10 rounded-xl border text-base sm:text-xs outline-none border-slate-200 focus:border-[#0b3c8f] focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition-all"
                   />
                   <button
                     type="button"

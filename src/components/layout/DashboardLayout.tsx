@@ -203,8 +203,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         data-xmas="header"
         className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs"
       >
-        <div className="px-4 sm:px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center space-x-3">
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
             {/* Sidebar Toggle Button (Desktop & Mobile) */}
             <button
               onClick={() => {
@@ -225,13 +225,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
             <Link
               to={currentRole === 'PATIENT' ? '/' : (ROLE_DEFAULT_PATHS[currentRole] || '/bac-si/danh-sach-kham')}
-              className="flex items-center space-x-3 group"
+              className="flex items-center space-x-2 sm:space-x-3 group min-w-0"
             >
-              <div className="w-10 h-10 rounded-full bg-white border border-slate-200 p-1 flex items-center justify-center shadow-xs group-hover:border-blue-600 transition-colors shrink-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border border-slate-200 p-1 flex items-center justify-center shadow-xs group-hover:border-blue-600 transition-colors shrink-0">
                 <img src="/images/logo.png" alt="Logo 4AM" className="w-full h-full object-contain" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="font-black text-xs sm:text-sm text-blue-950 uppercase tracking-tight truncate">
+                <span className="font-black text-[11px] sm:text-sm text-blue-950 uppercase tracking-tight truncate">
                   {currentRole === 'PATIENT' ? (
                     <>
                       <span className="sm:hidden">Cổng Bệnh Nhân</span>
@@ -252,8 +252,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
           </div>
 
           {/* Right Topbar Action & Profile */}
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5">
               {isChristmas && (
                 <button
                   type="button"
@@ -261,8 +261,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                   title={userSnowPref ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}
                   aria-label={userSnowPref ? 'Tắt hiệu ứng tuyết rơi' : 'Bật hiệu ứng tuyết rơi'}
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${userSnowPref
-                      ? 'bg-[#F0F5F2] text-[#0F3D2B] border-[#0F3D2B]/25 hover:bg-[#E2EDE7]'
-                      : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-[#F0F5F2] text-[#0F3D2B] border-[#0F3D2B]/25 hover:bg-[#E2EDE7]'
+                    : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
                     }`}
                 >
                   <ChristmasSnowflakeIcon className="w-3.5 h-3.5" />
@@ -273,9 +273,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 type="button"
                 onClick={toggleTheme}
                 title={isChristmas ? 'Tắt giao diện Giáng sinh' : 'Bật giao diện Giáng sinh'}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${isChristmas
-                    ? 'bg-[#C62839] text-white border-[#A81F30] hover:bg-[#A81F30]'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                className={`px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl text-[10px] sm:text-[11px] font-bold border transition cursor-pointer shrink-0 ${isChristmas
+                  ? 'bg-[#C62839] text-white border-[#A81F30] hover:bg-[#A81F30]'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                   }`}
               >
                 <span className="hidden sm:inline">{isChristmas ? 'Noel: Bật' : 'Noel: Tắt'}</span>
@@ -401,8 +401,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             resetInactivityTimer();
           }}
           className={`fixed lg:sticky top-[78px] left-0 z-20 h-[calc(100vh-78px)] transition-all duration-300 ease-in-out shrink-0 overflow-y-auto overflow-x-hidden ${isSidebarOpen
-              ? 'w-72 translate-x-0 p-3'
-              : 'w-0 p-0 border-r-0 -translate-x-full lg:translate-x-0'
+            ? 'w-72 translate-x-0 p-3'
+            : 'w-0 p-0 border-r-0 -translate-x-full lg:translate-x-0'
             }`}
         >
           {/* Light Liquid Glass Rail Container Card */}
@@ -477,8 +477,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                                 <div
                                   data-xmas="nav-icon"
                                   className={`p-1.5 rounded-xl transition-colors shrink-0 ${isActive
-                                      ? 'bg-blue-600 text-white shadow-2xs'
-                                      : 'bg-white/80 text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600 border border-slate-200/50'
+                                    ? 'bg-blue-600 text-white shadow-2xs'
+                                    : 'bg-white/80 text-slate-500 group-hover:bg-blue-50 group-hover:text-blue-600 border border-slate-200/50'
                                     }`}
                                 >
                                   <Icon className="w-4 h-4 shrink-0" />
@@ -494,8 +494,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                               {item.badge && (
                                 <span
                                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ml-1.5 relative z-10 ${isActive
-                                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                                      : 'bg-blue-50 text-blue-700 border border-blue-200/60'
+                                    ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                    : 'bg-blue-50 text-blue-700 border border-blue-200/60'
                                     }`}
                                 >
                                   {item.badge}
@@ -521,16 +521,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         </main>
       </div>
 
-      {/* Floating Mobile Bottom Navigation Bar for PATIENT role (Facebook / iOS Floating Dock style) */}
+      {/* Mobile Bottom Navigation Bar for PATIENT role (Bám đáy chuẩn mobile, không che nội dung) */}
       {currentRole === 'PATIENT' && (
-        <div className={`fixed z-40 mx-auto lg:hidden transition-all duration-300 ease-out ${isBottomNavCompact
-            ? 'bottom-2.5 inset-x-8 max-w-[285px]'
-            : 'bottom-3 inset-x-3 sm:bottom-4 sm:inset-x-6 max-w-md'
-          }`}>
-          <nav className={`backdrop-blur-2xl border transition-all duration-300 flex items-center justify-between ${isBottomNavCompact
-              ? 'bg-white/80 border-white/60 shadow-[0_8px_24px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.8)] rounded-full px-1.5 py-1'
-              : 'bg-white/95 border-white/80 shadow-[0_12px_36px_rgba(15,23,42,0.16),0_2px_6px_rgba(15,23,42,0.06),inset_0_1px_1px_rgba(255,255,255,0.9)] rounded-[26px] px-2 py-1.5'
-            }`}>
+        <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 backdrop-blur-xl border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] px-3 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]">
+          <nav className="max-w-md mx-auto flex items-center justify-between gap-1">
             <NavLink
               to="/benh-nhan/ho-so"
               onClick={() => setIsProfileOpen(false)}
@@ -550,8 +544,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                     <User className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
                   </div>
                   <span className={`text-[10px] tracking-tight transition-all duration-200 overflow-hidden ${isBottomNavCompact
-                      ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                      : 'max-h-4 opacity-100 mt-0.5'
+                    ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
+                    : 'max-h-4 opacity-100 mt-0.5'
                     } ${isActive ? 'text-blue-700 font-black' : 'text-slate-500'}`}>
                     Hồ sơ
                   </span>
@@ -657,8 +651,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                     <CalendarDays className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
                   </div>
                   <span className={`text-[10px] tracking-tight transition-all duration-200 overflow-hidden ${isBottomNavCompact
-                      ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                      : 'max-h-4 opacity-100 mt-0.5'
+                    ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
+                    : 'max-h-4 opacity-100 mt-0.5'
                     } ${isActive ? 'text-blue-700 font-black' : 'text-slate-500'}`}>
                     Lịch khám
                   </span>
@@ -681,8 +675,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 <UserCheck className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
               </div>
               <span className={`text-[10px] tracking-tight text-slate-500 transition-all duration-200 overflow-hidden ${isBottomNavCompact
-                  ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                  : 'max-h-4 opacity-100 mt-0.5'
+                ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
+                : 'max-h-4 opacity-100 mt-0.5'
                 }`}>
                 Tài khoản
               </span>

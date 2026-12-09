@@ -44,7 +44,7 @@ export const NurseWorkspaceView: React.FC = () => {
     },
     {
       id: 'vital-alerts',
-      label: 'Cảnh báo sinh hiệu & Tra cứu ngưỡng',
+      label: 'Tra cứu ngưỡng sinh hiệu',
       icon: ShieldAlert,
       component: <NurseVitalAlertsView />,
     },
