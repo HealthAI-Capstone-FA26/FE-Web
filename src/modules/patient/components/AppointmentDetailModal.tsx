@@ -808,6 +808,77 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                             ))}
                           </div>
                         )}
+
+                        {/* Lịch hẹn tái khám */}
+                        {(() => {
+                          const rawFollowUp = visitSummary.encounter.followUpAppointment;
+                          const followUpList: any[] = Array.isArray(rawFollowUp)
+                            ? rawFollowUp
+                            : rawFollowUp
+                              ? [rawFollowUp]
+                              : [];
+                          if (followUpList.length === 0) return null;
+
+                          const formatFollowUpTime = (val?: string | null) => {
+                            if (!val) return '';
+                            const d = new Date(val);
+                            if (Number.isNaN(d.getTime())) return '';
+                            return d.toLocaleTimeString('vi-VN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              timeZone: 'UTC',
+                            });
+                          };
+
+                          return (
+                            <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-2">
+                              <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                                <Calendar className="w-3.5 h-3.5 text-purple-600" />
+                                <span>Lịch hẹn tái khám</span>
+                              </div>
+                              <div className="space-y-2">
+                                {followUpList.map((fu: any) => {
+                                  const startTime = formatFollowUpTime(fu.slot?.slotStartTime || fu.appointmentTime);
+                                  const endTime = fu.slot?.slotEndTime ? formatFollowUpTime(fu.slot.slotEndTime) : '';
+                                  const timeRange = startTime ? (endTime ? `${startTime} - ${endTime}` : startTime) : '';
+
+                                  return (
+                                    <div
+                                      key={fu.appointmentId}
+                                      className="p-2.5 rounded-lg bg-purple-50/50 border border-purple-100 space-y-1 text-[11px]"
+                                    >
+                                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <span className="font-mono font-bold text-purple-900">
+                                          {fu.appointmentCode}
+                                        </span>
+                                        {getStatusBadge(fu.status)}
+                                      </div>
+                                      <p className="text-slate-700">
+                                        <strong>Ngày tái khám:</strong>{' '}
+                                        {fu.appointmentDate
+                                          ? new Date(fu.appointmentDate).toLocaleDateString('vi-VN')
+                                          : '—'}
+                                        {timeRange ? ` (${timeRange})` : ''}
+                                      </p>
+                                      {fu.doctor?.fullName && (
+                                        <p className="text-slate-700">
+                                          <strong>Bác sĩ:</strong>{' '}
+                                          {fu.doctor.title ? `${fu.doctor.title}. ` : ''}
+                                          {fu.doctor.fullName}
+                                        </p>
+                                      )}
+                                      {fu.reasonForVisit && (
+                                        <p className="text-slate-600 italic">
+                                          <strong>Ghi chú:</strong> {fu.reasonForVisit}
+                                        </p>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     ) : (
                       <p className="text-xs text-slate-500 py-2">
