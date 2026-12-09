@@ -943,10 +943,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
   const patient = isWalkIn
     ? (walkinMode === 'online_appointment'
-        ? selectedOnlineAppointment?.patient
-        : (walkinMode === 'search'
-            ? selectedWalkinPatient
-            : (newFullName ? { fullName: newFullName, phoneNumber: newPhoneNumber, dateOfBirth: newDateOfBirth, gender: newGender, identityNumber: newIdentityNumber, insuranceNumber: newInsuranceNumber, identityVerified: false } as any : null)))
+      ? selectedOnlineAppointment?.patient
+      : (walkinMode === 'search'
+        ? selectedWalkinPatient
+        : (newFullName ? { fullName: newFullName, phoneNumber: newPhoneNumber, dateOfBirth: newDateOfBirth, gender: newGender, identityNumber: newIdentityNumber, insuranceNumber: newInsuranceNumber, identityVerified: false } as any : null)))
     : (syncedPatient || ticket.appointment?.patient);
   const birthYear = patient?.dateOfBirth ? new Date(patient.dateOfBirth).getFullYear() : null;
   const age = birthYear && !isNaN(birthYear) ? new Date().getFullYear() - birthYear : null;
@@ -986,11 +986,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 <button
                   type="button"
                   onClick={() => { setWalkinMode('search'); }}
-                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${
-                    walkinMode === 'search'
-                      ? 'bg-white text-teal-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
-                  }`}
+                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${walkinMode === 'search'
+                    ? 'bg-white text-teal-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
+                    }`}
                 >
                   <Search className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Tìm hồ sơ cũ</span>
@@ -998,11 +997,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 <button
                   type="button"
                   onClick={() => { setWalkinMode('online_appointment'); }}
-                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${
-                    walkinMode === 'online_appointment'
-                      ? 'bg-white text-teal-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
-                  }`}
+                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${walkinMode === 'online_appointment'
+                    ? 'bg-white text-teal-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
+                    }`}
                 >
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Đã đặt lịch</span>
@@ -1010,11 +1008,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 <button
                   type="button"
                   onClick={() => { setWalkinMode('create'); }}
-                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${
-                    walkinMode === 'create'
-                      ? 'bg-white text-teal-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
-                  }`}
+                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${walkinMode === 'create'
+                    ? 'bg-white text-teal-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
+                    }`}
                 >
                   <UserPlus className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Tạo hồ sơ mới</span>
@@ -1100,46 +1097,46 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                   ) : (
                     <div className="space-y-2.5">
                       <div className="p-3.5 bg-emerald-50/90 rounded-xl border border-emerald-300 flex items-center justify-between shadow-2xs">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span className="font-bold text-emerald-900 text-xs">
-                            Đã liên kết Lịch hẹn: {selectedOnlineAppointment.appointmentCode}
-                          </span>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                            {selectedOnlineAppointment.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ xác nhận'}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-emerald-800 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                          <span>Bệnh nhân: <strong>{selectedOnlineAppointment.patient?.fullName || selectedOnlineAppointment.suggestedPatient?.fullName || 'Chưa đồng bộ'}</strong></span>
-                          <span>SĐT: <strong>{selectedOnlineAppointment.patient?.phoneNumber || selectedOnlineAppointment.suggestedPatient?.phoneNumber || 'N/A'}</strong></span>
-                          <span>Bác sĩ: <strong>{selectedOnlineAppointment.doctor?.user?.fullName || selectedOnlineAppointment.doctor?.fullName || 'N/A'}</strong></span>
-                          {(selectedOnlineAppointment.slot || selectedOnlineAppointment.appointmentTime) && (
-                            <span>
-                              Khung giờ:{' '}
-                              <strong>
-                                {formatSlotTimeRange(
-                                  selectedOnlineAppointment.slot?.slotStartTime || selectedOnlineAppointment.appointmentTime,
-                                  selectedOnlineAppointment.slot?.slotEndTime
-                                )}
-                              </strong>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span className="font-bold text-emerald-900 text-xs">
+                              Đã liên kết Lịch hẹn: {selectedOnlineAppointment.appointmentCode}
                             </span>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                              {selectedOnlineAppointment.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ xác nhận'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-emerald-800 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                            <span>Bệnh nhân: <strong>{selectedOnlineAppointment.patient?.fullName || selectedOnlineAppointment.suggestedPatient?.fullName || 'Chưa đồng bộ'}</strong></span>
+                            <span>SĐT: <strong>{selectedOnlineAppointment.patient?.phoneNumber || selectedOnlineAppointment.suggestedPatient?.phoneNumber || 'N/A'}</strong></span>
+                            <span>Bác sĩ: <strong>{selectedOnlineAppointment.doctor?.user?.fullName || selectedOnlineAppointment.doctor?.fullName || 'N/A'}</strong></span>
+                            {(selectedOnlineAppointment.slot || selectedOnlineAppointment.appointmentTime) && (
+                              <span>
+                                Khung giờ:{' '}
+                                <strong>
+                                  {formatSlotTimeRange(
+                                    selectedOnlineAppointment.slot?.slotStartTime || selectedOnlineAppointment.appointmentTime,
+                                    selectedOnlineAppointment.slot?.slotEndTime
+                                  )}
+                                </strong>
+                              </span>
+                            )}
+                          </div>
+                          {selectedOnlineAppointment.reasonForVisit && (
+                            <div className="text-[11px] text-emerald-700 italic">
+                              Lý do khám: {selectedOnlineAppointment.reasonForVisit}
+                            </div>
                           )}
                         </div>
-                        {selectedOnlineAppointment.reasonForVisit && (
-                          <div className="text-[11px] text-emerald-700 italic">
-                            Lý do khám: {selectedOnlineAppointment.reasonForVisit}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedOnlineAppointment(null)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition cursor-pointer shrink-0 ml-2"
-                        title="Hủy liên kết / Chọn lịch khác"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOnlineAppointment(null)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition cursor-pointer shrink-0 ml-2"
+                          title="Hủy liên kết / Chọn lịch khác"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       </div>
                       {renderSyncPrompt(selectedOnlineAppointment)}
                     </div>
@@ -1499,11 +1496,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 <select
                   value={verificationStatus}
                   onChange={(e) => setVerificationStatus(e.target.value as VerificationStatus)}
-                  className={`w-full px-3 py-2 bg-white border rounded-xl font-bold text-xs focus:outline-none ${
-                    verificationStatus === 'verified'
-                      ? 'border-emerald-300 text-emerald-800 bg-emerald-50/30'
-                      : 'border-rose-300 text-rose-800 bg-rose-50/30'
-                  }`}
+                  className={`w-full px-3 py-2 bg-white border rounded-xl font-bold text-xs focus:outline-none ${verificationStatus === 'verified'
+                    ? 'border-emerald-300 text-emerald-800 bg-emerald-50/30'
+                    : 'border-rose-300 text-rose-800 bg-rose-50/30'
+                    }`}
                 >
                   <option value="verified">✓ Đã đối chiếu khớp thông tin (Verified)</option>
                   <option value="failed">✕ Không khớp / Nghi ngờ sai lệch (Failed)</option>
@@ -1560,56 +1556,60 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
               )}
             </div>
 
-            {/* Danh sách các khoản cam kết */}
+            {/* Danh sách các khoản cam kết (chỉ hiển thị 2 tuỳ chọn AI; 4 điều khoản cơ bản mặc định chọn) */}
             <div className="space-y-1.5 bg-white p-3 rounded-xl border border-slate-200/80">
               <span className="text-[11px] font-semibold text-slate-700 block mb-1">
-                Chọn các khoản cam kết bệnh nhân đồng ý chấp thuận:
+                Tuỳ chọn đồng ý sử dụng AI (các điều khoản khám & bảo mật dữ liệu cơ bản mặc định được áp dụng):
               </span>
               {policies.length === 0 ? (
                 <div className="text-[11px] text-slate-400 italic py-1">Đang tải danh sách điều khoản y tế...</div>
               ) : (
-                policies.map((p) => {
-                  const isChecked = selectedPolicyIds.includes(p.policyId);
-                  const hasActive = activeConsents.some(
-                    (ac) => ac.policyId === p.policyId || ac.policy?.policyType === p.policyType
-                  );
+                policies
+                  .filter(
+                    (p) =>
+                      p.policyType === 'ai_assisted_analysis' ||
+                      p.policyType === 'ai_model_training' ||
+                      p.policyCode === 'CONSENT-AI-ANALYSIS-V1' ||
+                      p.policyCode === 'CONSENT-AI-TRAINING-V1'
+                  )
+                  .map((p) => {
+                    const isChecked = selectedPolicyIds.includes(p.policyId);
+                    const hasActive = activeConsents.some(
+                      (ac) => ac.policyId === p.policyId || ac.policy?.policyType === p.policyType
+                    );
 
-                  let labelText =
-                    p.policyType === 'data_processing'
-                      ? '1. Đồng ý thu thập, xử lý & bảo lưu dữ liệu cá nhân y tế (HL7 FHIR R4)'
-                      : p.policyType === 'treatment_consent'
-                      ? '2. Đồng ý chẩn đoán, xét nghiệm & thực hiện thủ thuật y tế tại viện'
-                      : p.policyType === 'financial_responsibility'
-                      ? '3. Cam kết nghĩa vụ tài chính & chi phí dịch vụ khám chữa bệnh'
-                      : `${p.policyCode} (${p.version})`;
+                    const labelText =
+                      p.policyType === 'ai_assisted_analysis' || p.policyCode === 'CONSENT-AI-ANALYSIS-V1'
+                        ? 'Đồng ý sử dụng công cụ AI hỗ trợ phân tích lâm sàng (CONSENT-AI-ANALYSIS-V1)'
+                        : 'Đồng ý sử dụng dữ liệu sức khỏe để huấn luyện & cải tiến mô hình AI (CONSENT-AI-TRAINING-V1)';
 
-                  return (
-                    <label key={p.policyId} className="flex items-start gap-2.5 cursor-pointer text-xs py-1">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedPolicyIds((prev) => [...prev, p.policyId]);
-                          } else {
-                            setSelectedPolicyIds((prev) => prev.filter((id) => id !== p.policyId));
-                          }
-                        }}
-                        className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
-                      />
-                      <div className="flex-1 flex items-center justify-between">
-                        <span className={`font-semibold ${isChecked ? 'text-slate-800' : 'text-slate-500'}`}>
-                          {labelText}
-                        </span>
-                        {hasActive && (
-                          <span className="ml-2 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 shrink-0">
-                            ✓ Đã ký
+                    return (
+                      <label key={p.policyId} className="flex items-start gap-2.5 cursor-pointer text-xs py-1">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedPolicyIds((prev) => [...prev, p.policyId]);
+                            } else {
+                              setSelectedPolicyIds((prev) => prev.filter((id) => id !== p.policyId));
+                            }
+                          }}
+                          className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        />
+                        <div className="flex-1 flex items-center justify-between">
+                          <span className={`font-semibold ${isChecked ? 'text-slate-800' : 'text-slate-500'}`}>
+                            {labelText}
                           </span>
-                        )}
-                      </div>
-                    </label>
-                  );
-                })
+                          {hasActive && (
+                            <span className="ml-2 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 shrink-0">
+                              ✓ Đã ký
+                            </span>
+                          )}
+                        </div>
+                      </label>
+                    );
+                  })
               )}
             </div>
 
@@ -1739,11 +1739,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     key={tag}
                     type="button"
                     onClick={() => handleToggleQuickSymptom(tag)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
-                      isSelected
-                        ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
-                        : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                    }`}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${isSelected
+                      ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                      }`}
                   >
                     {isSelected ? `✓ ${tag}` : `+ ${tag}`}
                   </button>
@@ -1784,23 +1783,22 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                   <span>Mức độ đau (0 - 10):</span>
                 </label>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    painLevel >= 7
-                      ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                      : painLevel >= 4
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${painLevel >= 7
+                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                    : painLevel >= 4
                       ? 'bg-amber-100 text-amber-800 border border-amber-200'
                       : painLevel > 0
-                      ? 'bg-blue-100 text-blue-700 border border-blue-200'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  }`}
+                        ? 'bg-blue-100 text-blue-700 border border-blue-200'
+                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    }`}
                 >
                   {painLevel === 0
                     ? '0 - Không đau'
                     : painLevel < 4
-                    ? `${painLevel} - Đau nhẹ`
-                    : painLevel < 7
-                    ? `${painLevel} - Đau vừa`
-                    : `${painLevel} - Đau dữ dội`}
+                      ? `${painLevel} - Đau nhẹ`
+                      : painLevel < 7
+                        ? `${painLevel} - Đau vừa`
+                        : `${painLevel} - Đau dữ dội`}
                 </span>
               </div>
 

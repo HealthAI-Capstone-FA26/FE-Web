@@ -715,10 +715,10 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                 aria-label="Chọn quầy phục vụ"
                 className="bg-transparent text-sm font-semibold text-slate-800 outline-none cursor-pointer"
               >
-                <option value="Quầy 01">Quầy 01 (Tiếp nhận chung)</option>
-                <option value="Quầy 02">Quầy 02 (Khám trực tiếp)</option>
-                <option value="Quầy 03">Quầy 03 (Khám hẹn Online)</option>
-                <option value="Quầy Ưu Tiên">Quầy Ưu Tiên (Cấp cứu / Người già)</option>
+                <option value="Quầy 01">Quầy 01</option>
+                <option value="Quầy 02">Quầy 02</option>
+                <option value="Quầy 03">Quầy 03</option>
+                <option value="Quầy 04">Quầy 04</option>
               </select>
             </div>
 
@@ -1435,7 +1435,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                                 ) : (
                                   <>
                                     <Check className="w-3.5 h-3.5" />
-                                    <span>Tiếp nhận xong</span>
+                                    <span>Nhập thông tin</span>
                                   </>
                                 )}
                               </button>
