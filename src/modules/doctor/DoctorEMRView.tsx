@@ -1083,11 +1083,16 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   const activeEncounterStatus =
     verifiedEncounterDetail?.status ||
     apiEncounters.find((e) => e.encounterId === activeEncounterId)?.status;
+  const isEncounterClosed =
+    activeEncounterStatus === 'finished' ||
+    activeEncounterStatus === 'completed' ||
+    activeEncounterStatus === 'cancelled';
   const canOrderAdditionalTests =
-    activeEncounterStatus === 'in_progress' ||
-    activeEncounterStatus === 'awaiting_diagnostics' ||
-    activeEncounterStatus === 'diagnostics_in_progress' ||
-    activeEncounterStatus === 'awaiting_review';
+    !isEncounterClosed &&
+    (activeEncounterStatus === 'in_progress' ||
+      activeEncounterStatus === 'awaiting_diagnostics' ||
+      activeEncounterStatus === 'diagnostics_in_progress' ||
+      activeEncounterStatus === 'awaiting_review');
 
   useEffect(() => {
     setShowAdditionalOrderForm(false);
@@ -1443,7 +1448,50 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
               {/* Tab 2: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ + Chỉ định Cận lâm sàng + Phiếu đã lập */}
               {activeSubTab === 'clinical_orders' && (
                 <div className="space-y-6 animate-in fade-in duration-150">
-                  {!hasConfirmedOrderOrResult ? (
+                  {isEncounterClosed ? (
+                    <>
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                            <CheckCircle2 className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <p className="text-sm font-bold text-slate-900">
+                              {activeEncounterStatus === 'cancelled'
+                                ? 'Ca khám đã hủy'
+                                : 'Ca khám đã hoàn tất'}
+                            </p>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              Phiếu khám lâm sàng, chẩn đoán sơ bộ và chỉ định cận lâm sàng đã được khóa ở chế độ chỉ xem.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <ClinicalExamForm
+                        encounterId={activeEncounterId}
+                        patientPosition={patientPosition}
+                        setPatientPosition={setPatientPosition}
+                        inspectionFindings={inspectionFindings}
+                        setInspectionFindings={setInspectionFindings}
+                        palpationFindings={palpationFindings}
+                        setPalpationFindings={setPalpationFindings}
+                        percussionFindings={percussionFindings}
+                        setPercussionFindings={setPercussionFindings}
+                        auscultationFindings={auscultationFindings}
+                        setAuscultationFindings={setAuscultationFindings}
+                        clinicalNotes={clinicalNotes}
+                        setClinicalNotes={setClinicalNotes}
+                        clinicalExamNote={auscultationFindings}
+                        setClinicalExamNote={setAuscultationFindings}
+                        preliminaryDiag={preliminaryDiag}
+                        setPreliminaryDiag={setPreliminaryDiag}
+                        onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
+                        examWarningMsg={examWarningMsg}
+                        readOnly
+                      />
+                    </>
+                  ) : !hasConfirmedOrderOrResult ? (
                     <>
                       {/* Component 4: Doctor Clinical Examination & Preliminary Diagnosis */}
                       <ClinicalExamForm

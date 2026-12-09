@@ -217,16 +217,63 @@ export const PatientPrescriptionsView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Drugs table */}
-                    <div className="overflow-x-auto">
+                    {/* Drugs list: Mobile Cards + Desktop Table */}
+                    <div className="md:hidden space-y-2.5">
+                      {p.items && p.items.length > 0 ? (
+                        p.items.map((item, idx) => (
+                          <div
+                            key={item.prescriptionItemId}
+                            className="p-3.5 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-2"
+                          >
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div className="min-w-0">
+                                <span className="font-extrabold text-slate-900 text-xs block leading-snug">
+                                  {idx + 1}. {item.drug.drugName}
+                                </span>
+                                <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                                  {item.drug.genericName} • {item.drug.strength}
+                                </span>
+                              </div>
+                              <span className="shrink-0 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-100 text-blue-900 font-black text-xs whitespace-nowrap">
+                                {Number(item.quantity)} {item.drug.unit}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                                Đường dùng: {item.routeDisplay || item.drug.route}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                                Thời gian: {item.durationDays ? `${item.durationDays} ngày` : '--'}
+                              </span>
+                            </div>
+
+                            <div className="pt-1 border-t border-slate-200/70 space-y-1">
+                              <div className="text-xs font-bold text-slate-800">{item.dosage}</div>
+                              {item.instruction && (
+                                <div className="text-[11px] text-blue-800 bg-blue-50/70 border border-blue-100/80 rounded-lg px-2.5 py-1.5 italic leading-relaxed">
+                                  Dặn dò: {item.instruction}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="py-4 text-center text-xs text-slate-400">
+                          Không có chi tiết dòng thuốc
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-slate-50 text-slate-500 font-black border-b border-slate-200">
                             <th className="py-2 px-3">Tên thuốc & Hàm lượng</th>
-                            <th className="py-2 px-3">Đường dùng</th>
+                            <th className="py-2 px-3 whitespace-nowrap">Đường dùng</th>
                             <th className="py-2 px-3">Liều dùng</th>
-                            <th className="py-2 px-3 text-center">Số lượng</th>
-                            <th className="py-2 px-3">Thời gian</th>
+                            <th className="py-2 px-3 text-center whitespace-nowrap">Số lượng</th>
+                            <th className="py-2 px-3 whitespace-nowrap">Thời gian</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
@@ -237,7 +284,7 @@ export const PatientPrescriptionsView: React.FC = () => {
                                   <span className="font-extrabold text-slate-900 block">{item.drug.drugName}</span>
                                   <span className="text-[10px] text-slate-400 font-semibold">{item.drug.genericName} • {item.drug.strength}</span>
                                 </td>
-                                <td className="py-2.5 px-3 font-semibold">{item.routeDisplay || item.drug.route}</td>
+                                <td className="py-2.5 px-3 font-semibold whitespace-nowrap">{item.routeDisplay || item.drug.route}</td>
                                 <td className="py-2.5 px-3">
                                   <span className="font-bold text-slate-800 block">{item.dosage}</span>
                                   {item.instruction && (
@@ -246,10 +293,10 @@ export const PatientPrescriptionsView: React.FC = () => {
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-2.5 px-3 text-center font-black text-blue-900">
+                                <td className="py-2.5 px-3 text-center font-black text-blue-900 whitespace-nowrap">
                                   {Number(item.quantity)} {item.drug.unit}
                                 </td>
-                                <td className="py-2.5 px-3 font-bold text-slate-600">
+                                <td className="py-2.5 px-3 font-bold text-slate-600 whitespace-nowrap">
                                   {item.durationDays ? `${item.durationDays} ngày` : '--'}
                                 </td>
                               </tr>
@@ -267,12 +314,12 @@ export const PatientPrescriptionsView: React.FC = () => {
 
                     {/* CA Digital Stamp Footer */}
                     {isSigned && p.certificateSerial && (
-                      <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex items-center justify-between text-[11px] text-emerald-900 font-semibold">
-                        <div className="flex items-center gap-2">
+                      <div className="p-3 bg-emerald-50/70 border border-emerald-200/80 rounded-xl flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-900 font-semibold">
+                        <div className="flex items-center gap-2 min-w-0">
                           <Award className="w-4 h-4 text-emerald-700 shrink-0" />
-                          <span>Chứng thực ký số hợp lệ: <strong className="font-mono text-emerald-950">{p.certificateSerial}</strong></span>
+                          <span className="break-all">Chứng thực ký số hợp lệ: <strong className="font-mono text-emerald-950">{p.certificateSerial}</strong></span>
                         </div>
-                        <span className="bg-emerald-200/60 text-emerald-900 text-[10px] font-black px-2 py-0.5 rounded">
+                        <span className="bg-emerald-200/60 text-emerald-900 text-[10px] font-black px-2 py-0.5 rounded shrink-0">
                           Digital Verified
                         </span>
                       </div>
