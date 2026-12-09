@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_NAV_CONFIG, ROLE_DEFAULT_PATHS } from '../../types/dashboard';
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
@@ -37,14 +37,6 @@ import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { AccountInfoView } from '../../modules/patient/AccountInfoView';
 import { UserProfilePill } from '../common/UserProfilePill';
 import { NotificationDropdown } from './NotificationDropdown';
-import { useChristmasTheme } from '../../hooks/useChristmasTheme';
-import {
-  ChristmasHeaderLights,
-  ChristmasSidebarScene,
-  ChristmasSnowflakeIcon,
-} from '../christmas/ChristmasDecor';
-
-const Snowfall = lazy(() => import('../christmas/Snowfall'));
 
 interface DashboardLayoutProps {
   children?: React.ReactNode;
@@ -52,7 +44,6 @@ interface DashboardLayoutProps {
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) => {
   const { user, currentRole, logout, can } = useAuth();
-  const { isChristmas, snowEnabled, userSnowPref, toggleTheme, toggleSnow } = useChristmasTheme();
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth >= 1024;
@@ -189,14 +180,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
   return (
     <div
-      data-theme={isChristmas ? 'christmas' : undefined}
       className="min-h-screen bg-slate-100/80 flex flex-col font-sans antialiased"
     >
-      {snowEnabled && (
-        <Suspense fallback={null}>
-          <Snowfall count={60} />
-        </Suspense>
-      )}
 
       {/* Main Header / Topbar */}
       <header
@@ -255,36 +240,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
 
           {/* Right Topbar Action & Profile */}
           <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              {isChristmas && (
-                <button
-                  type="button"
-                  onClick={toggleSnow}
-                  title={userSnowPref ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}
-                  aria-label={userSnowPref ? 'Tắt hiệu ứng tuyết rơi' : 'Bật hiệu ứng tuyết rơi'}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${userSnowPref
-                    ? 'bg-[#F0F5F2] text-[#0F3D2B] border-[#0F3D2B]/25 hover:bg-[#E2EDE7]'
-                    : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
-                    }`}
-                >
-                  <ChristmasSnowflakeIcon className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline">{userSnowPref ? 'Tắt tuyết' : 'Bật tuyết'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={toggleTheme}
-                title={isChristmas ? 'Tắt giao diện Giáng sinh' : 'Bật giao diện Giáng sinh'}
-                className={`px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl text-[10px] sm:text-[11px] font-bold border transition cursor-pointer shrink-0 ${isChristmas
-                  ? 'bg-[#C62839] text-white border-[#A81F30] hover:bg-[#A81F30]'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-              >
-                <span className="hidden sm:inline">{isChristmas ? 'Noel: Bật' : 'Noel: Tắt'}</span>
-                <span className="sm:hidden">Noel</span>
-              </button>
-            </div>
-
             <NotificationDropdown />
 
             {/* User Profile Card */}
@@ -349,7 +304,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             </div>
           </div>
         </div>
-        {isChristmas && <ChristmasHeaderLights />}
       </header>
 
       {/* Mobile Backdrop Overlay */}
@@ -512,8 +466,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 ))}
               </div>
             </div>
-
-            {isChristmas && <ChristmasSidebarScene />}
           </div>
         </aside>
 

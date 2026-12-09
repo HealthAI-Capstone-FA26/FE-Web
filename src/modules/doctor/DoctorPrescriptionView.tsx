@@ -969,11 +969,29 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
           .map((ev: any) => {
             const labRes = ev.data?.result || ev.data?.labResult;
             const vals = (labRes?.values || [])
-              .map(
-                (v: any) =>
-                  `${v.parameter?.parameterName || v.parameter?.parameterCode}: <strong>${v.valueNumeric ?? v.valueText ?? '-'
-                  }</strong> ${v.parameter?.unit || ''}`
-              )
+              .map((v: any) => {
+                const enumOpt = Array.isArray(v.parameter?.allowedValues)
+                  ? v.parameter.allowedValues.find((opt: any) =>
+                      typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
+                    )
+                  : undefined;
+                const mappedText = enumOpt
+                  ? typeof enumOpt === 'string'
+                    ? enumOpt
+                    : enumOpt.label ?? enumOpt.value
+                  : v.valueText === 'none'
+                    ? 'Không'
+                    : v.valueText;
+                const displayVal =
+                  v.valueNumeric !== null && v.valueNumeric !== undefined
+                    ? v.valueNumeric
+                    : typeof v.valueBoolean === 'boolean'
+                      ? v.valueBoolean
+                        ? 'Có'
+                        : 'Không'
+                      : mappedText ?? '-';
+                return `${v.parameter?.parameterName || v.parameter?.parameterCode}: <strong>${displayVal}</strong> ${v.parameter?.unit || ''}`;
+              })
               .join('<br/>');
             return `<tr>
                     <td style="padding:6px 8px;border:1px solid #cbd5e1;font-weight:bold;">${ev.data?.serviceName || ev.data?.testName || ev.summary

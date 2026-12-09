@@ -19,12 +19,6 @@ import { getAvatarUrl } from '../../services/api';
 import { EditPatientProfileModal, type ProfileItem } from './components/EditPatientProfileModal';
 import { LinkPatientProfileModal } from './components/LinkPatientProfileModal';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
-import { useChristmasTheme } from '../../hooks/useChristmasTheme';
-import {
-  ChristmasBannerSnow,
-  ChristmasSantaHat,
-  ChristmasSnowflakeIcon,
-} from '../../components/christmas/ChristmasDecor';
 
 const mapRelationshipToFE = (rel?: string): string => {
   if (!rel) return 'Bản thân';
@@ -56,7 +50,6 @@ const formatDateForDisplay = (dobStr?: string): string => {
 
 export const PatientProfilesView: React.FC = () => {
   const { user } = useAuth();
-  const { isChristmas } = useChristmasTheme();
   const [profiles, setProfiles] = useState<ProfileItem[]>([]);
   
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true);
@@ -150,7 +143,6 @@ export const PatientProfilesView: React.FC = () => {
         data-xmas="banner"
         className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
       >
-        {isChristmas && <ChristmasBannerSnow />}
         <div className="relative z-10">
           <h2
             data-xmas="banner-title"
@@ -294,11 +286,6 @@ export const PatientProfilesView: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
             <div className="flex items-center gap-3.5 sm:gap-4">
               <div className="relative shrink-0">
-                {isChristmas && (
-                  <div className="absolute -top-3 -left-2 z-10">
-                    <ChristmasSantaHat />
-                  </div>
-                )}
                 {user?.avatar ? (
                   <img
                     src={getAvatarUrl(user.avatar)}
@@ -350,11 +337,7 @@ export const PatientProfilesView: React.FC = () => {
               data-xmas="section-title"
               className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
             >
-              {isChristmas ? (
-                <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-[#E0A82E]" />
-              ) : (
-                <User className="w-3.5 h-3.5 text-blue-600" />
-              )}
+              <User className="w-3.5 h-3.5 text-blue-600" />
               <span>Thông tin cá nhân & Nhân khẩu học</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
@@ -394,11 +377,7 @@ export const PatientProfilesView: React.FC = () => {
               data-xmas="section-title"
               className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
             >
-              {isChristmas ? (
-                <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-[#E0A82E]" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-              )}
+              <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
               <span>Giấy tờ định danh & Bảo hiểm Y tế</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -420,11 +399,7 @@ export const PatientProfilesView: React.FC = () => {
               data-xmas="section-title"
               className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
             >
-              {isChristmas ? (
-                <ChristmasSnowflakeIcon className="w-3.5 h-3.5 text-[#E0A82E]" />
-              ) : (
-                <FileText className="w-3.5 h-3.5 text-blue-600" />
-              )}
+              <FileText className="w-3.5 h-3.5 text-blue-600" />
               <span>Thông tin liên hệ & Nơi cư trú</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
