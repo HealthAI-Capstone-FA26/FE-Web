@@ -24,7 +24,6 @@ export const ExpertsPage: React.FC = () => {
   const [doctors, setDoctors] = useState<DoctorResponse[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [selectedSpecialization, setSelectedSpecialization] = useState<string>('all');
 
   // Modal State for Doctor Detail (GET /doctors/:id)
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorResponse | null>(null);
@@ -49,35 +48,18 @@ export const ExpertsPage: React.FC = () => {
     fetchDoctors();
   }, []);
 
-  // Unique specializations list
-  const specializationsList = useMemo(() => {
-    const set = new Set<string>();
-    doctors.forEach((d) => {
-      if (d.specialization) set.add(d.specialization);
-    });
-    return Array.from(set);
-  }, [doctors]);
-
   // Filtered doctors client-side
   const filteredDoctors = useMemo(() => {
     return doctors.filter((doc) => {
-      const matchesSearch =
+      return (
         !searchTerm.trim() ||
         doc.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (doc.specialization && doc.specialization.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (doc.title && doc.title.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (doc.doctorCode && doc.doctorCode.toLowerCase().includes(searchTerm.toLowerCase()));
-
-      let matchesSpec = true;
-      if (selectedSpecialization !== 'all') {
-        matchesSpec = Boolean(
-          doc.specialization && doc.specialization.toLowerCase() === selectedSpecialization.toLowerCase()
-        );
-      }
-
-      return matchesSearch && matchesSpec;
+        (doc.doctorCode && doc.doctorCode.toLowerCase().includes(searchTerm.toLowerCase()))
+      );
     });
-  }, [doctors, searchTerm, selectedSpecialization]);
+  }, [doctors, searchTerm]);
 
   // Open Doctor Detail Modal (Calls GET /doctors/:id)
   const handleOpenDetail = async (doctorId: string) => {
@@ -154,34 +136,6 @@ export const ExpertsPage: React.FC = () => {
                   <X className="w-4 h-4" />
                 </button>
               )}
-            </div>
-
-            {/* Filter Pills */}
-            <div className="flex flex-col items-center space-y-3 pt-2">
-              <div className="flex flex-wrap items-center justify-center gap-2 max-w-4xl mx-auto py-2">
-                <button
-                  onClick={() => setSelectedSpecialization('all')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${selectedSpecialization === 'all'
-                      ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                    }`}
-                >
-                  Tất cả chuyên khoa ({doctors.length})
-                </button>
-
-                {specializationsList.map((spec, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setSelectedSpecialization(spec)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer border ${selectedSpecialization === spec
-                        ? 'bg-blue-700 text-white border-blue-700 shadow-xs'
-                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                      }`}
-                  >
-                    {spec}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
         </section>

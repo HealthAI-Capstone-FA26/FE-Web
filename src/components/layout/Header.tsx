@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  MapPin, User, Headphones, Calendar, Search, Menu, LogIn, X,
-  Info, Stethoscope, UserCheck, Zap, HelpCircle, Newspaper
+  MapPin, User, Headphones, Calendar, Menu, LogIn, X,
+  Info, Stethoscope, UserCheck, HelpCircle, Newspaper
 } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
@@ -15,7 +15,6 @@ const NAV_ITEMS = [
   { id: 'gioi-thieu', label: 'Giới thiệu', path: '/gioi-thieu', icon: Info },
   { id: 'chuyen-khoa', label: 'Chuyên khoa', path: '/chuyen-khoa', icon: Stethoscope },
   { id: 'chuyen-gia', label: 'Chuyên gia - Bác sĩ', path: '/chuyen-gia', icon: UserCheck },
-  { id: 'dich-vu', label: 'Dịch vụ đặc biệt', path: '/dich-vu', icon: Zap },
   { id: 'huong-dan', label: 'Hướng dẫn', path: '/huong-dan', icon: HelpCircle },
   { id: 'tin-tuc', label: 'Tin tức', path: '/tin-tuc', icon: Newspaper },
 ];
@@ -173,15 +172,6 @@ export const Header = () => {
                 </Link>
               );
             })}
-
-            <div className="h-4 w-px bg-slate-800 mx-1"></div>
-
-            <button
-              className="p-2 text-slate-400 hover:text-white hover:bg-slate-800/80 rounded-full transition-colors bg-transparent border-none cursor-pointer flex items-center justify-center relative z-10"
-              title="Tìm kiếm"
-            >
-              <Search className="w-4 h-4" />
-            </button>
           </div>
 
           {/* Mobile Menu Toggle */}

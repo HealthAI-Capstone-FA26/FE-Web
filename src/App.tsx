@@ -53,7 +53,6 @@ function App() {
           <Route path="/chuyen-khoa" element={<SpecialtyPage />} />
           <Route path="/khach-hang" element={<CustomerPage />} />
           <Route path="/chuyen-gia" element={<ExpertsPage />} />
-          <Route path="/dich-vu" element={<PlaceholderPage title="Dịch vụ đặc biệt" />} />
           <Route path="/huong-dan" element={<GuidePage />} />
           <Route path="/tien-nghi" element={<Navigate to="/huong-dan" replace />} />
           <Route path="/tin-tuc" element={<NewsPage />} />

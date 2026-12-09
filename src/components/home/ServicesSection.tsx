@@ -210,7 +210,7 @@ export const ServicesSection: React.FC = () => {
         ctx.font = '800 11px system-ui, -apple-system, sans-serif';
         ctx.fillStyle = '#0284c7';
         ctx.letterSpacing = '3px';
-        ctx.fillText('HỆ THỐNG Y TẾ TIÊU CHUẨN ĐA KHOA', cx, cy - 42);
+        ctx.fillText('HỆ THỐNG Y TẾ TIÊU CHUẨN', cx, cy - 42);
 
         // Main Title 1
         ctx.font = '900 28px system-ui, -apple-system, sans-serif';

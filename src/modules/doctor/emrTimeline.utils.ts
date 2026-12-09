@@ -413,7 +413,7 @@ export function extractParaclinicalSummary(items: IndexedTimelineEvent[]): Parac
       const abnormalCount = (lab?.values ?? []).filter((v) => v.isAbnormal).length;
       resultMap.set(name, { name, done: true, abnormalCount, eventKey: item.key });
     } else if (item.event.type === 'ecg_recording' || item.event.type === 'ecg_ai_analysis') {
-      const name = item.event.type === 'ecg_ai_analysis' ? 'Phân tích AI ECG' : 'Điện tâm đồ (ECG)';
+      const name = item.event.type === 'ecg_ai_analysis' ? 'Phân tích AI ECG' : 'Bản ghi sóng (ECG)';
       const isAbn = item.event.type === 'ecg_ai_analysis' && /abnormal|high|critical/i.test(item.event.summary || '');
       resultMap.set(name, {
         name,

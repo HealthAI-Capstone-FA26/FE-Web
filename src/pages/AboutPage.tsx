@@ -48,7 +48,7 @@ export const AboutPage: React.FC = () => {
       description:
         'Tại quầy tiếp đón, nhân viên y tế sẽ hỗ trợ đối chiếu thông tin cá nhân, cập nhật lý do đến khám, tiếp nhận bảo hiểm y tế (nếu có) và hướng dẫn vào trạm đo sinh hiệu.',
       tips: [
-        'Vui lòng chuẩn bị sẵn CCCD/CMND hoặc mã số lịch hẹn trên điện thoại.',
+        'Vui lòng chuẩn bị sẵn CCCD/CMND, mã số lịch hẹn trên điện thoại.',
         'Khai báo đầy đủ các triệu chứng khó chịu gần đây và tiền sử dị ứng thuốc nếu có.'
       ]
     },
