@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
   CheckCircle2,
@@ -12,6 +12,8 @@ import {
   FileText,
   Filter,
   X,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import {
   encounterService,
@@ -24,6 +26,7 @@ import {
   type TriageQueueEntryItem,
 } from '../../services/triage/triage-queue.service';
 import { useAuth } from '../../context/AuthContext';
+import { useVitalAlertSocket, type VitalAlertPushPayload } from '../../hooks/useVitalAlertSocket';
 import { NurseStatsHeader } from './components/NurseStatsHeader';
 import { NurseQueueTable } from './components/NurseQueueTable';
 import { NurseVitalModal } from './components/NurseVitalModal';
@@ -59,13 +62,26 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
   const [selectedDetailEncounterId, setSelectedDetailEncounterId] = useState<string | null>(null);
 
-  // Toast notification
-  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // Toast notification (xếp chồng gọn gàng, không đè nhau khi có cảnh báo WebSocket đồng thời)
+  const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'error'; text: string }>>([]);
 
-  const showToast = (text: string, type: 'success' | 'error' = 'success') => {
-    setToastMessage({ text, type });
-    setTimeout(() => setToastMessage(null), type === 'error' ? 8000 : 4000);
-  };
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (text: string, type: 'success' | 'error' = 'success', customId?: string) => {
+      const id = customId || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => {
+        const filtered = customId ? prev.filter((item) => item.id !== customId) : prev;
+        return [...filtered.slice(-2), { id, type, text }];
+      });
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, type === 'error' ? 8000 : 4000);
+    },
+    []
+  );
 
   // Tính toán tham số date cho API
   const dateParams = useMemo(() => {
@@ -123,6 +139,55 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   }, [dateParams]);
 
   useWorkspaceRefresh(() => fetchData());
+
+  const encountersRef = useRef(encounters);
+  encountersRef.current = encounters;
+  const triageEntriesRef = useRef(triageEntries);
+  triageEntriesRef.current = triageEntries;
+  const fetchDataRef = useRef(fetchData);
+  fetchDataRef.current = fetchData;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  const handleVitalAlert = useCallback((payload: VitalAlertPushPayload) => {
+    fetchDataRef.current(true);
+
+    if (payload.abnormalCount > 0) {
+      const matchedEncounter = encountersRef.current.find(
+        (item) => item.encounterId === payload.encounterId
+      );
+      const matchedTriage = triageEntriesRef.current.find(
+        (item) => item.encounterId === payload.encounterId
+      );
+      const patientName =
+        matchedEncounter?.patient?.fullName ||
+        matchedTriage?.encounter?.patient?.fullName ||
+        'Bệnh nhân';
+
+      showToastRef.current(
+        `Cảnh báo sinh hiệu bất thường: ${patientName} có ${payload.abnormalCount} chỉ số vượt ngưỡng an toàn!`,
+        'error',
+        `vital-alert-${payload.vitalSessionId}`
+      );
+    }
+  }, []);
+
+  const { isConnected: isVitalSocketConnected, subscribeEncounter } = useVitalAlertSocket({
+    autoConnect: true,
+    onAlert: handleVitalAlert,
+  });
+
+  useEffect(() => {
+    if (!isVitalSocketConnected) return;
+    const ids = new Set<string>();
+    encounters.forEach((item) => {
+      if (item.encounterId) ids.add(item.encounterId);
+    });
+    triageEntries.forEach((item) => {
+      if (item.encounterId) ids.add(item.encounterId);
+    });
+    ids.forEach((id) => subscribeEncounter(id));
+  }, [isVitalSocketConnected, encounters, triageEntries, subscribeEncounter]);
 
   useEffect(() => {
     fetchData();
@@ -245,8 +310,8 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
           p?.gender === 'male'
             ? 'Nam'
             : p?.gender === 'female'
-            ? 'Nữ'
-            : p?.gender || '---',
+              ? 'Nữ'
+              : p?.gender || '---',
         phone: p?.phoneNumber || 'Chưa cập nhật',
         departmentName: dept?.departmentName || 'Khoa khám bệnh',
         doctorName: enc.doctor?.fullName
@@ -430,29 +495,34 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          className={`fixed top-5 right-5 z-[9999] flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl text-sm font-medium transition-all duration-300 animate-in fade-in max-w-lg ${
-            toastMessage.type === 'success'
-              ? 'bg-emerald-600 text-white shadow-emerald-500/20'
-              : 'bg-rose-600 text-white shadow-rose-500/20'
-          }`}
-        >
-          {toastMessage.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-          ) : (
-            <AlertCircle className="w-5 h-5 flex-shrink-0" />
-          )}
-          <span className="flex-1 break-words leading-snug">{toastMessage.text}</span>
-          <button
-            type="button"
-            onClick={() => setToastMessage(null)}
-            className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer border-none bg-transparent shrink-0"
-            aria-label="Đóng thông báo"
-          >
-            <X className="w-4 h-4" />
-          </button>
+      {/* Toast Notifications */}
+      {toasts.length > 0 && (
+        <div className="fixed top-5 right-5 z-[9999] flex flex-col gap-2.5 max-w-lg pointer-events-none">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl text-sm font-medium transition-all duration-300 animate-in fade-in ${
+                toast.type === 'success'
+                  ? 'bg-emerald-600 text-white shadow-emerald-500/20'
+                  : 'bg-rose-600 text-white shadow-rose-500/20'
+              }`}
+            >
+              {toast.type === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+              ) : (
+                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+              )}
+              <span className="flex-1 break-words leading-snug">{toast.text}</span>
+              <button
+                type="button"
+                onClick={() => dismissToast(toast.id)}
+                className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer border-none bg-transparent shrink-0"
+                aria-label="Đóng thông báo"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -499,38 +569,36 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
 
         {/* Tab lọc danh sách & Nút làm mới */}
         <div className="flex items-center gap-3 flex-wrap">
+
           {/* Các tab trạng thái */}
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setFilterTab('waiting')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filterTab === 'waiting'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${filterTab === 'waiting'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               Chờ đo sinh hiệu ({stats.pending})
             </button>
             <button
               type="button"
               onClick={() => setFilterTab('done')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filterTab === 'done'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${filterTab === 'done'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               Đã đo xong ({stats.measured})
             </button>
             <button
               type="button"
               onClick={() => setFilterTab('abnormal')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filterTab === 'abnormal'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-rose-700 hover:bg-rose-50'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${filterTab === 'abnormal'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-rose-700 hover:bg-rose-50'
+                }`}
               title="Lọc các ca có chỉ số sinh hiệu bất thường"
             >
               Cảnh báo ({stats.abnormal})
@@ -538,11 +606,10 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
             <button
               type="button"
               onClick={() => setFilterTab('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filterTab === 'all'
-                  ? 'bg-white text-blue-700 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${filterTab === 'all'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               Tất cả ({stats.total})
             </button>

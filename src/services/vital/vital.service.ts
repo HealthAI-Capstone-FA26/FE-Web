@@ -88,6 +88,23 @@ export interface VitalReferenceRangeResponse {
   sourceReference: string | null;
 }
 
+export interface VitalSignThresholdItem {
+  vitalThresholdId: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  loincCode: string | null;
+  unit: string;
+  isCalculated: boolean;
+  ageMin: number | null;
+  ageMax: number | null;
+  gender: string | null;
+  minNormal: number;
+  maxNormal: number;
+  effectiveFrom: string;
+  sourceReference: string | null;
+}
+
 export const vitalService = {
   /**
    * GET /api/v1/patients/:patientId/vital-reference-ranges?measuredAt=...
@@ -109,6 +126,16 @@ export const vitalService = {
    */
   async getVitalItems(): Promise<VitalItemResponse[]> {
     return apiFetch<VitalItemResponse[]>('/vital-items', {
+      method: 'GET',
+    });
+  },
+
+  /**
+   * GET /api/v1/vital-items/thresholds
+   * Toàn bộ ngưỡng tham chiếu sinh hiệu đang active (lọc theo tuổi & giới tính ở frontend)
+   */
+  async getVitalThresholds(): Promise<VitalSignThresholdItem[]> {
+    return apiFetch<VitalSignThresholdItem[]>('/vital-items/thresholds', {
       method: 'GET',
     });
   },
