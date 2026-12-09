@@ -208,20 +208,23 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         ]);
         setInvoices(pendingInvoices);
 
-        // Tập hợp các encounterId đã có hoá đơn xét nghiệm (dù pending hay paid, miễn chưa bị huỷ)
-        const billedEncounterIds = new Set(
-          allInvoices
-            .filter(
-              (inv) =>
-                (inv.invoiceType === 'diagnostics' || inv.invoiceType === 'combined') &&
-                inv.status !== 'cancelled'
-            )
-            .map((inv) => inv.encounterId)
-            .filter(Boolean)
+        // Các encounterId hiện đang có hoá đơn pending (chỉ ẩn những ca đang có sẵn HĐ pending ở bảng dưới)
+        const pendingEncounterIds = new Set(
+          pendingInvoices.map((inv) => inv.encounterId).filter(Boolean)
         );
 
-        // Chỉ hiển thị các ca khám awaiting_diagnostics mà CHƯA có hoá đơn xét nghiệm nào
-        setPendingLabEncounters(labEncounters.filter((e) => !billedEncounterIds.has(e.encounterId)));
+        // Hiển thị các ca awaiting_diagnostics chưa có HĐ pending và còn dịch vụ CLS chưa lập hoá đơn
+        // (bao gồm cả trường hợp bác sĩ chỉ định thêm CLS lần 2 sau khi lần 1 đã thanh toán/có kết quả)
+        setPendingLabEncounters(
+          labEncounters.filter((e) => {
+            if (pendingEncounterIds.has(e.encounterId)) return false;
+            const orders = (e as any).diagnosticOrders;
+            if (Array.isArray(orders)) {
+              return orders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
+            }
+            return true;
+          })
+        );
       } else {
         const data = await invoiceService.findMany({ status: filterStatus });
         setInvoices(data);
