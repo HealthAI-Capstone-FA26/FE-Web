@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
-import { 
-  FlaskConical, CheckCircle2, Sparkles, Upload, 
+import {
+  FlaskConical, CheckCircle2, Sparkles, Upload,
   Lock, FileText, Loader2,
   Building2, RefreshCw, Search, AlertCircle, Eye,
   ChevronDown, MapPin, Pencil, AlertTriangle, ShieldAlert,
@@ -567,8 +567,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         typeof item === 'string'
           ? { value: item, label: item }
           : item && typeof item === 'object' && 'value' in item
-          ? { value: String(item.value), label: String(item.label ?? item.value) }
-          : null
+            ? { value: String(item.value), label: String(item.label ?? item.value) }
+            : null
       )
       .filter((x): x is { value: string; label: string } => x !== null);
   };
@@ -621,7 +621,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
   const appendFilesWithLimit = (
     currentFiles: File[],
-    incomingList: FileList | null,
+    incomingList: FileList | File[] | null,
     existingCount = 0
   ): File[] => {
     if (!incomingList || incomingList.length === 0) return currentFiles;
@@ -719,6 +719,45 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     }
   };
 
+  // Upload danh sách tệp đính kèm và báo lỗi rõ ràng nếu có tệp thất bại (không nuốt lỗi)
+  const uploadLabAttachments = async (
+    labResultId: string,
+    files: File[],
+    isAdditional = false
+  ) => {
+    const failedFiles: string[] = [];
+    const uploadedList = await Promise.all(
+      files.map(async (file) => {
+        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        const description = isAdditional
+          ? isPdf
+            ? 'Phiếu kết quả PDF bổ sung'
+            : 'Phiếu in kết quả máy bổ sung'
+          : isPdf
+            ? 'Phiếu kết quả PDF đính kèm'
+            : 'Hình ảnh xét nghiệm đính kèm';
+
+        try {
+          return await labResultService.uploadAttachment(
+            labResultId,
+            file,
+            isPdf ? 'pdf' : 'image',
+            description
+          );
+        } catch (err: any) {
+          failedFiles.push(`${file.name} (${err?.message || 'lỗi tải lên'})`);
+          return null;
+        }
+      })
+    );
+
+    if (failedFiles.length > 0) {
+      throw new Error(`Không thể tải lên tệp đính kèm: ${failedFiles.join(', ')}. Vui lòng thử lưu lại.`);
+    }
+
+    return uploadedList.filter(Boolean);
+  };
+
   // Lưu chỉnh sửa / bổ sung trực tiếp trong Modal Xem kết quả
   const handleSaveEditInViewModal = async () => {
     if (!selectedTask || !viewingResult) return;
@@ -775,20 +814,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       // Nếu có tệp đính kèm bổ sung được chọn, upload tất cả vào ca kết quả (tối đa 3 tệp)
       if (editSelectedFiles.length > 0 && viewingResult.labResultId) {
-        await Promise.all(
-          editSelectedFiles.map((file) => {
-            const isEditPdf =
-              file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-            return labResultService
-              .uploadAttachment(
-                viewingResult.labResultId,
-                file,
-                isEditPdf ? 'pdf' : 'image',
-                isEditPdf ? 'Phiếu kết quả PDF bổ sung' : 'Phiếu in kết quả máy bổ sung'
-              )
-              .catch(() => null);
-          })
-        );
+        await uploadLabAttachments(viewingResult.labResultId, editSelectedFiles, true);
         // Refresh lại chi tiết kết quả để lấy attachments mới
         const refreshed = await labResultService.getLabResultById(viewingResult.labResultId).catch(() => null);
         if (refreshed) {
@@ -889,20 +915,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       // Nếu có đính kèm file, upload từng file lên (tối đa 3 tệp)
       let hasUploadedAttachment = Boolean(result.attachments && result.attachments.length > 0);
       if (selectedFiles.length > 0 && result.labResultId) {
-        const uploadedList = await Promise.all(
-          selectedFiles.map((file) => {
-            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-            return labResultService
-              .uploadAttachment(
-                result.labResultId,
-                file,
-                isPdf ? 'pdf' : 'image',
-                isPdf ? 'Phiếu kết quả PDF đính kèm' : 'Hình ảnh xét nghiệm đính kèm'
-              )
-              .catch(() => null);
-          })
-        );
-        if (uploadedList.some(Boolean)) hasUploadedAttachment = true;
+        const uploadedList = await uploadLabAttachments(result.labResultId, selectedFiles, false);
+        if (uploadedList.length > 0) hasUploadedAttachment = true;
       }
 
       // Đối với dịch vụ báo cáo hình ảnh (image_report: X-quang, Siêu âm tim), backend giữ task ở 'in_progress'
@@ -914,11 +928,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             hasUploadedAttachment
               ? {}
               : {
-                  noImageReason:
-                    overallConclusion.trim().length >= 10
-                      ? overallConclusion.trim().slice(0, 200)
-                      : 'Hoàn tất nhập chỉ số và kết luận chuyên môn trên hệ thống EMR',
-                }
+                noImageReason:
+                  overallConclusion.trim().length >= 10
+                    ? overallConclusion.trim().slice(0, 200)
+                    : 'Hoàn tất nhập chỉ số và kết luận chuyên môn trên hệ thống EMR',
+              }
           );
         } catch (completeErr: any) {
           const msg = String(completeErr?.message || '');
@@ -986,7 +1000,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       });
 
       const abnormalCount = summaryItems.filter((i) => i.isAbnormal).length;
-      
+
       setAlertSummary({
         task: selectedTask,
         labResultId: result.labResultId,
@@ -1243,13 +1257,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
   return (
     <div className="w-full space-y-6 text-slate-800 animate-in fade-in duration-200">
-      
+
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-[9999] px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold text-white animate-in slide-in-from-bottom-5 ${
-            toast.type === 'success' ? 'bg-emerald-600' : toast.type === 'error' ? 'bg-rose-600' : 'bg-blue-600'
-          }`}
+          className={`fixed bottom-6 right-6 z-[9999] px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-bold text-white animate-in slide-in-from-bottom-5 ${toast.type === 'success' ? 'bg-emerald-600' : toast.type === 'error' ? 'bg-rose-600' : 'bg-blue-600'
+            }`}
         >
           {toast.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
           <span>{toast.message}</span>
@@ -1350,17 +1363,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedRoomId('ALL')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${
-                  selectedRoomId === 'ALL'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${selectedRoomId === 'ALL'
                     ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                     : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                }`}
+                  }`}
               >
                 <span>Tất cả phòng</span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${
-                    selectedRoomId === 'ALL' ? 'bg-blue-700 text-white' : 'bg-white text-slate-800 border border-slate-200'
-                  }`}
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${selectedRoomId === 'ALL' ? 'bg-blue-700 text-white' : 'bg-white text-slate-800 border border-slate-200'
+                    }`}
                 >
                   {allTasksForDate.length} ca
                 </span>
@@ -1381,36 +1392,33 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     type="button"
                     onClick={() => setSelectedRoomId(room.labRoomId)}
                     title={room.labRoomName}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${
-                      isSelected
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-2 cursor-pointer ${isSelected
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : pendingCount > 0
                           ? 'bg-amber-50/70 hover:bg-amber-100/70 text-slate-800 border-amber-200'
                           : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-                    }`}
+                      }`}
                   >
                     <span className="whitespace-nowrap">
                       {shortRoomName}
                       {isPrimary ? ' ★' : ''}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${
-                        isSelected
+                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-extrabold tabular-nums ${isSelected
                           ? 'bg-blue-700 text-white'
                           : roomTasks.length > 0
                             ? 'bg-blue-50 text-blue-700 border border-blue-200'
                             : 'bg-slate-100 text-slate-500'
-                      }`}
+                        }`}
                     >
                       {roomTasks.length} ca
                     </span>
                     {pendingCount > 0 && (
                       <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
-                          isSelected
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${isSelected
                             ? 'bg-amber-400 text-amber-950'
                             : 'bg-amber-500 text-white'
-                        }`}
+                          }`}
                       >
                         {pendingCount} chờ
                       </span>
@@ -1485,11 +1493,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               <button
                 key={tab.key}
                 onClick={() => setStatusFilter(tab.key)}
-                className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${
-                  statusFilter === tab.key
+                className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${statusFilter === tab.key
                     ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 {tab.label}
               </button>
@@ -1556,8 +1563,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             row.status === 'on_hold'
               ? 'bg-amber-50/40 border-l-[3px] border-l-amber-500'
               : row.status === 'cancelled'
-              ? 'bg-slate-50/50 opacity-75'
-              : ''
+                ? 'bg-slate-50/50 opacity-75'
+                : ''
           }
           data={filteredTasks}
           pageSize={10}
@@ -1571,13 +1578,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           isOpen={isInputModalOpen}
           onClose={() => setIsInputModalOpen(false)}
           title={`Nhập kết quả xét nghiệm: ${selectedTask.orderItem?.testType?.testName || 'Xét nghiệm'}`}
-          subtitle={`Bệnh nhân: ${selectedTask.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} (Mã BN: ${
-            selectedTask.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'
-          }) • Bác sĩ: ${selectedTask.orderItem?.order?.orderedByUser?.profile?.fullName || 'N/A'}${
-            selectedTask.orderItem?.order?.encounter?.department?.departmentName
+          subtitle={`Bệnh nhân: ${selectedTask.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} (Mã BN: ${selectedTask.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'
+            }) • Bác sĩ: ${selectedTask.orderItem?.order?.orderedByUser?.profile?.fullName || 'N/A'}${selectedTask.orderItem?.order?.encounter?.department?.departmentName
               ? ` — ${selectedTask.orderItem.order.encounter.department.departmentName}`
               : ''
-          }`}
+            }`}
           maxWidth="4xl"
           footer={
             <>
@@ -1655,22 +1660,20 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setInputModalTab('entry')}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
-                        inputModalTab === 'entry'
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${inputModalTab === 'entry'
                           ? 'bg-white text-blue-700 shadow-xs'
                           : 'bg-transparent text-slate-600 hover:text-slate-900'
-                      }`}
+                        }`}
                     >
                       1. Nhập chỉ số & Đánh giá tức thời
                     </button>
                     <button
                       type="button"
                       onClick={() => setInputModalTab('thresholds')}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
-                        inputModalTab === 'thresholds'
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${inputModalTab === 'thresholds'
                           ? 'bg-white text-blue-700 shadow-xs'
                           : 'bg-transparent text-slate-600 hover:text-slate-900'
-                      }`}
+                        }`}
                     >
                       2. Bảng ngưỡng phân độ theo Tuổi & Giới tính
                     </button>
@@ -1678,8 +1681,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 )}
 
               {inputModalTab === 'thresholds' &&
-              selectedTask.orderItem?.testType?.labResultParameters &&
-              selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
+                selectedTask.orderItem?.testType?.labResultParameters &&
+                selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
                 <div className="space-y-3">
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex items-center justify-between">
                     <span>
@@ -1731,9 +1734,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       return (
                                         <span
                                           key={`${b.riskLevel}-${idx}`}
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${
-                                            meta.pillCls
-                                          } ${isMatched ? 'ring-2 ring-slate-900/70 font-extrabold' : ''}`}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${meta.pillCls
+                                            } ${isMatched ? 'ring-2 ring-slate-900/70 font-extrabold' : ''}`}
                                         >
                                           <span className="font-sans font-bold">{meta.shortLabel}:</span>
                                           <span>{formatBandRange(b)}</span>
@@ -1761,7 +1763,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     </label>
 
                     {selectedTask.orderItem?.testType?.labResultParameters &&
-                    selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
+                      selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
                       <div className="border border-slate-200 rounded-xl overflow-hidden">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
@@ -1779,7 +1781,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               const patient = selectedTask.orderItem?.order?.encounter?.patient;
                               const bands = resolveApplicableThresholdBands(param.labParameterThresholds, patient);
                               const dataType = param.dataType || 'numeric';
-                              
+
                               const numVal = val?.valueNumeric;
                               const textVal = val?.valueText ?? (dataType === 'positive_negative' ? 'Âm tính (-)' : '');
                               const boolVal = val?.valueBoolean;
@@ -1802,12 +1804,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               const currentRisk: RiskLevelKey = isNumeric
                                 ? evalRes.riskLevel
                                 : isBoolean
-                                ? boolVal === true
-                                  ? 'high'
-                                  : 'normal'
-                                : isPositive
-                                ? 'high'
-                                : 'normal';
+                                  ? boolVal === true
+                                    ? 'high'
+                                    : 'normal'
+                                  : isPositive
+                                    ? 'high'
+                                    : 'normal';
 
                               return (
                                 <tr key={param.parameterId} className={isOutOfRange ? 'bg-rose-50/40' : ''}>
@@ -1818,12 +1820,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       {isPositiveNegative
                                         ? '• (Âm/Dương)'
                                         : isEnum
-                                        ? '• (Lựa chọn)'
-                                        : isBoolean
-                                        ? '• (Có/Không)'
-                                        : isText
-                                        ? '• (Chữ)'
-                                        : ''}
+                                          ? '• (Lựa chọn)'
+                                          : isBoolean
+                                            ? '• (Có/Không)'
+                                            : isText
+                                              ? '• (Chữ)'
+                                              : ''}
                                     </div>
                                   </td>
                                   <td className="p-2.5">
@@ -1837,9 +1839,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                             [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
                                           }));
                                         }}
-                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${
-                                          isPositive ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
-                                        }`}
+                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${isPositive ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                          }`}
                                       >
                                         <option value="Âm tính (-)">Âm tính (-)</option>
                                         <option value="Vết (Trace)">Vết (Trace)</option>
@@ -1881,9 +1882,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                             },
                                           }));
                                         }}
-                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${
-                                          boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
-                                        }`}
+                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                          }`}
                                       >
                                         <option value="">— Chọn kết quả —</option>
                                         <option value="false">Không</option>
@@ -1917,9 +1917,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                           }));
                                         }}
                                         placeholder="Nhập số..."
-                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${
-                                          isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
-                                        }`}
+                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
+                                          }`}
                                       />
                                     )}
                                   </td>
@@ -1943,9 +1942,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                         <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
                                       ) : (
                                         <span
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                            RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                          }`}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                            }`}
                                         >
                                           {currentRisk === 'normal' ? (
                                             <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -1959,11 +1957,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       )
                                     ) : isPositiveNegative ? (
                                       <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                          isPositive
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPositive
                                             ? RISK_LEVEL_META.high.badgeCls
                                             : RISK_LEVEL_META.normal.badgeCls
-                                        }`}
+                                          }`}
                                       >
                                         <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
                                       </span>
@@ -2011,11 +2008,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       </span>
                     </div>
                     <label
-                      className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${
-                        selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                      className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${selectedFiles.length >= MAX_LAB_ATTACHMENTS
                           ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
                           : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
-                      }`}
+                        }`}
                     >
                       <input
                         type="file"
@@ -2024,8 +2020,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         accept="image/*,.pdf"
                         className="hidden"
                         onChange={(e) => {
-                          setSelectedFiles((prev) => appendFilesWithLimit(prev, e.target.files, 0));
+                          const files = Array.from(e.target.files || []);
                           e.target.value = '';
+                          if (files.length > 0) {
+                            setSelectedFiles((prev) => appendFilesWithLimit(prev, files, 0));
+                          }
                         }}
                       />
                       <Upload className="w-5 h-5 text-slate-400" />
@@ -2078,9 +2077,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         }
         subtitle={
           isEditingInViewModal
-            ? `Bệnh nhân: ${selectedTask?.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} (Mã BN: ${
-                selectedTask?.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'
-              }) • Chế độ đính chính / bổ sung EMR`
+            ? `Bệnh nhân: ${selectedTask?.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} (Mã BN: ${selectedTask?.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'
+            }) • Chế độ đính chính / bổ sung EMR`
             : 'Hồ sơ kết quả chính thức đã lưu trên hệ thống'
         }
         maxWidth="4xl"
@@ -2120,8 +2118,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 {viewingResult?.resultStatus === 'final'
                   ? 'Hồ sơ đã phát hành (FINAL).'
                   : viewingResult?.resultStatus === 'corrected'
-                  ? 'Hồ sơ đã được đính chính/bổ sung (CORRECTED).'
-                  : ''}
+                    ? 'Hồ sơ đã được đính chính/bổ sung (CORRECTED).'
+                    : ''}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -2156,9 +2154,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               <div className="flex flex-wrap items-center gap-4">
                 <div>
                   <span className="text-slate-400 text-[10px] block">Trạng thái kết quả</span>
-                  <span className={`font-bold uppercase ${
-                    viewingResult.resultStatus === 'corrected' ? 'text-indigo-700' : 'text-emerald-700'
-                  }`}>
+                  <span className={`font-bold uppercase ${viewingResult.resultStatus === 'corrected' ? 'text-indigo-700' : 'text-emerald-700'
+                    }`}>
                     {viewingResult.resultStatus === 'corrected' ? 'CORRECTED (Đã bổ sung)' : viewingResult.resultStatus}
                   </span>
                 </div>
@@ -2186,31 +2183,29 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             {((selectedTask?.orderItem?.testType?.labResultParameters &&
               selectedTask.orderItem.testType.labResultParameters.length > 0) ||
               (viewingResult.values && viewingResult.values.length > 0)) && (
-              <div className="flex items-center gap-1.5 p-1 bg-slate-100 border border-slate-200/80 rounded-xl w-fit">
-                <button
-                  type="button"
-                  onClick={() => setViewModalTab('result')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
-                    viewModalTab === 'result'
-                      ? 'bg-white text-indigo-700 shadow-xs'
-                      : 'bg-transparent text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {isEditingInViewModal ? '1. Chỉnh sửa chỉ số & Đánh giá tức thời' : '1. Kết quả đo & Đánh giá'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewModalTab('thresholds')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${
-                    viewModalTab === 'thresholds'
-                      ? 'bg-white text-indigo-700 shadow-xs'
-                      : 'bg-transparent text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  2. Bảng ngưỡng phân độ theo Tuổi & Giới tính
-                </button>
-              </div>
-            )}
+                <div className="flex items-center gap-1.5 p-1 bg-slate-100 border border-slate-200/80 rounded-xl w-fit">
+                  <button
+                    type="button"
+                    onClick={() => setViewModalTab('result')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${viewModalTab === 'result'
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'bg-transparent text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    {isEditingInViewModal ? '1. Chỉnh sửa chỉ số & Đánh giá tức thời' : '1. Kết quả đo & Đánh giá'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewModalTab('thresholds')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border-none ${viewModalTab === 'thresholds'
+                        ? 'bg-white text-indigo-700 shadow-xs'
+                        : 'bg-transparent text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    2. Bảng ngưỡng phân độ theo Tuổi & Giới tính
+                  </button>
+                </div>
+              )}
 
             {viewModalTab === 'thresholds' ? (
               <div className="space-y-3">
@@ -2230,16 +2225,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-medium">
                       {(selectedTask?.orderItem?.testType?.labResultParameters &&
-                      selectedTask.orderItem.testType.labResultParameters.length > 0
+                        selectedTask.orderItem.testType.labResultParameters.length > 0
                         ? selectedTask.orderItem.testType.labResultParameters
                         : (viewingResult.values || []).map((v) => ({
-                            parameterId: v.parameterId,
-                            parameterCode: v.parameter?.parameterCode || '',
-                            parameterName: v.parameter?.parameterName || v.parameter?.parameterCode || 'Chỉ số',
-                            unit: v.parameter?.unit,
-                            dataType: (v.parameter?.dataType as any) || 'numeric',
-                            labParameterThresholds: v.parameter?.labParameterThresholds || [],
-                          }))
+                          parameterId: v.parameterId,
+                          parameterCode: v.parameter?.parameterCode || '',
+                          parameterName: v.parameter?.parameterName || v.parameter?.parameterCode || 'Chỉ số',
+                          unit: v.parameter?.unit,
+                          dataType: (v.parameter?.dataType as any) || 'numeric',
+                          labParameterThresholds: v.parameter?.labParameterThresholds || [],
+                        }))
                       ).map((param) => {
                         const patient = selectedTask?.orderItem?.order?.encounter?.patient;
                         const savedVal = viewingResult.values?.find((v) => v.parameterId === param.parameterId);
@@ -2252,8 +2247,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         const numVal = isEditingInViewModal
                           ? editParamValues[param.parameterId]?.valueNumeric
                           : savedVal?.valueNumeric !== null && savedVal?.valueNumeric !== undefined
-                          ? Number(savedVal.valueNumeric)
-                          : undefined;
+                            ? Number(savedVal.valueNumeric)
+                            : undefined;
                         const evalRes = evaluateNumericAgainstBands(numVal, bands);
                         const riskBands = bands.filter((b) => b.riskLevel !== 'normal');
                         const isPositiveNegative = param.dataType === 'positive_negative';
@@ -2291,9 +2286,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                     return (
                                       <span
                                         key={`${b.riskLevel}-${idx}`}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${
-                                          meta.pillCls
-                                        } ${isMatched ? 'ring-2 ring-slate-900/70 font-extrabold' : ''}`}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${meta.pillCls
+                                          } ${isMatched ? 'ring-2 ring-slate-900/70 font-extrabold' : ''}`}
                                       >
                                         <span className="font-sans font-bold">{meta.shortLabel}:</span>
                                         <span>{formatBandRange(b)}</span>
@@ -2346,7 +2340,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   </label>
 
                   {selectedTask?.orderItem?.testType?.labResultParameters &&
-                  selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
+                    selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
@@ -2387,12 +2381,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             const currentRisk: RiskLevelKey = isNumeric
                               ? evalRes.riskLevel
                               : isBoolean
-                              ? boolVal === true
-                                ? 'high'
-                                : 'normal'
-                              : isPositive
-                              ? 'high'
-                              : 'normal';
+                                ? boolVal === true
+                                  ? 'high'
+                                  : 'normal'
+                                : isPositive
+                                  ? 'high'
+                                  : 'normal';
 
                             return (
                               <tr key={param.parameterId} className={isOutOfRange ? 'bg-rose-50/40' : ''}>
@@ -2403,12 +2397,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                     {isPositiveNegative
                                       ? '• (Âm/Dương)'
                                       : isEnum
-                                      ? '• (Lựa chọn)'
-                                      : isBoolean
-                                      ? '• (Có/Không)'
-                                      : isText
-                                      ? '• (Chữ)'
-                                      : ''}
+                                        ? '• (Lựa chọn)'
+                                        : isBoolean
+                                          ? '• (Có/Không)'
+                                          : isText
+                                            ? '• (Chữ)'
+                                            : ''}
                                   </div>
                                 </td>
                                 <td className="p-2.5">
@@ -2422,9 +2416,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                           [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
                                         }));
                                       }}
-                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 bg-white cursor-pointer ${
-                                        isPositive ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
-                                      }`}
+                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 bg-white cursor-pointer ${isPositive ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                        }`}
                                     >
                                       <option value="Âm tính (-)">Âm tính (-)</option>
                                       <option value="Vết (Trace)">Vết (Trace)</option>
@@ -2466,9 +2459,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                           },
                                         }));
                                       }}
-                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 bg-white cursor-pointer ${
-                                        boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
-                                      }`}
+                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 bg-white cursor-pointer ${boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                        }`}
                                     >
                                       <option value="">— Chọn kết quả —</option>
                                       <option value="false">Không</option>
@@ -2502,9 +2494,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                         }));
                                       }}
                                       placeholder="Nhập số..."
-                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 ${
-                                        isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
-                                      }`}
+                                      className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-indigo-600 ${isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
+                                        }`}
                                     />
                                   )}
                                 </td>
@@ -2528,9 +2519,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
                                     ) : (
                                       <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                          RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                        }`}
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                          }`}
                                       >
                                         {currentRisk === 'normal' ? (
                                           <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -2544,11 +2534,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                     )
                                   ) : isPositiveNegative ? (
                                     <span
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                        isPositive
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPositive
                                           ? RISK_LEVEL_META.high.badgeCls
                                           : RISK_LEVEL_META.normal.badgeCls
-                                      }`}
+                                        }`}
                                     >
                                       <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
                                     </span>
@@ -2655,11 +2644,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           </span>
                         </div>
                         <label
-                          className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-1 block ${
-                            isLimitReached
+                          className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-1 block ${isLimitReached
                               ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
                               : 'border-slate-300 hover:border-indigo-500 bg-slate-50 cursor-pointer'
-                          }`}
+                            }`}
                         >
                           <input
                             type="file"
@@ -2668,10 +2656,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             accept="image/*,.pdf"
                             className="hidden"
                             onChange={(e) => {
-                              setEditSelectedFiles((prev) =>
-                                appendFilesWithLimit(prev, e.target.files, existingCount)
-                              );
+                              const files = Array.from(e.target.files || []);
                               e.target.value = '';
+                              if (files.length > 0) {
+                                setEditSelectedFiles((prev) =>
+                                  appendFilesWithLimit(prev, files, existingCount)
+                                );
+                              }
                             }}
                           />
                           <Upload className="w-4 h-4 text-slate-400" />
@@ -2680,7 +2671,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               ? `Đã đạt tối đa ${MAX_LAB_ATTACHMENTS} tệp đính kèm`
                               : `Nhấp để chọn tệp tin tải bổ sung (còn ${MAX_LAB_ATTACHMENTS - totalCount} chỗ)`}
                           </span>
-                          <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
+                          <span className="text-[10px] text-slate-400">PNG, JPG, PDF </span>
                         </label>
                         {editSelectedFiles.length > 0 && (
                           <div className="space-y-1.5 pt-1">
@@ -2716,16 +2707,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     const alertItem = v.labResultAlerts?.[0];
                     const thresholds = v.parameter?.labParameterThresholds || [];
                     const defaultThreshold = thresholds[0];
-                    const min = defaultThreshold?.rangeMin !== undefined && defaultThreshold?.rangeMin !== null 
-                      ? Number(defaultThreshold.rangeMin) 
-                      : alertItem?.expectedMin !== undefined && alertItem?.expectedMin !== null 
-                      ? Number(alertItem.expectedMin) 
-                      : undefined;
-                    const max = defaultThreshold?.rangeMax !== undefined && defaultThreshold?.rangeMax !== null 
-                      ? Number(defaultThreshold.rangeMax) 
-                      : alertItem?.expectedMax !== undefined && alertItem?.expectedMax !== null 
-                      ? Number(alertItem.expectedMax) 
-                      : undefined;
+                    const min = defaultThreshold?.rangeMin !== undefined && defaultThreshold?.rangeMin !== null
+                      ? Number(defaultThreshold.rangeMin)
+                      : alertItem?.expectedMin !== undefined && alertItem?.expectedMin !== null
+                        ? Number(alertItem.expectedMin)
+                        : undefined;
+                    const max = defaultThreshold?.rangeMax !== undefined && defaultThreshold?.rangeMax !== null
+                      ? Number(defaultThreshold.rangeMax)
+                      : alertItem?.expectedMax !== undefined && alertItem?.expectedMax !== null
+                        ? Number(alertItem.expectedMax)
+                        : undefined;
                     const numVal = v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined;
                     const isOutOfRange = numVal !== undefined && ((min !== undefined && numVal < min) || (max !== undefined && numVal > max));
                     return v.isAbnormal || isOutOfRange || Boolean(alertItem);
@@ -2789,14 +2780,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           const min = evalRes.normalBand?.rangeMin !== undefined
                             ? evalRes.normalBand.rangeMin
                             : alertItem?.expectedMin !== undefined && alertItem?.expectedMin !== null
-                            ? Number(alertItem.expectedMin)
-                            : undefined;
+                              ? Number(alertItem.expectedMin)
+                              : undefined;
 
                           const max = evalRes.normalBand?.rangeMax !== undefined
                             ? evalRes.normalBand.rangeMax
                             : alertItem?.expectedMax !== undefined && alertItem?.expectedMax !== null
-                            ? Number(alertItem.expectedMax)
-                            : undefined;
+                              ? Number(alertItem.expectedMax)
+                              : undefined;
 
                           const isAbnormal = v.isAbnormal || evalRes.isAbnormal || Boolean(alertItem);
                           const riskLevel: RiskLevelKey =
@@ -2809,11 +2800,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 <div className="font-bold text-slate-900">{v.parameter?.parameterName || taskParam?.parameterName || v.parameter?.parameterCode || 'Chỉ số'}</div>
                                 <div className="text-[10px] text-slate-400 font-mono">{v.parameter?.parameterCode || taskParam?.parameterCode}</div>
                               </td>
-                                <td className="p-2.5 font-mono font-bold text-slate-900">
-                                  <span className={isAbnormal ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
-                                    {formatResultValueDisplay(v, taskParam)}
-                                  </span>
-                                </td>
+                              <td className="p-2.5 font-mono font-bold text-slate-900">
+                                <span className={isAbnormal ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
+                                  {formatResultValueDisplay(v, taskParam)}
+                                </span>
+                              </td>
                               <td className="p-2.5 text-slate-500 font-mono text-[11px]">{v.parameter?.unit || taskParam?.unit || '-'}</td>
                               <td className="p-2.5 text-slate-600 text-[11px] font-mono">
                                 {min !== undefined || max !== undefined ? (
@@ -2829,9 +2820,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                 ) : (
                                   <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                      RISK_LEVEL_META[riskLevel]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                    }`}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[riskLevel]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                      }`}
                                   >
                                     {riskLevel === 'normal' && !isAbnormal ? (
                                       <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
@@ -2943,9 +2933,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           isOpen={isAlertSummaryModalOpen}
           onClose={() => setIsAlertSummaryModalOpen(false)}
           title="Tổng kết đối soát chỉ số xét nghiệm & Ngưỡng sinh học"
-          subtitle={`Ca: ${alertSummary.task.orderItem?.testType?.testName || 'Xét nghiệm'} • Bệnh nhân: ${
-            alertSummary.task.orderItem?.order?.encounter?.patient?.fullName || 'N/A'
-          } (Mã BN: ${alertSummary.task.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'})`}
+          subtitle={`Ca: ${alertSummary.task.orderItem?.testType?.testName || 'Xét nghiệm'} • Bệnh nhân: ${alertSummary.task.orderItem?.order?.encounter?.patient?.fullName || 'N/A'
+            } (Mã BN: ${alertSummary.task.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'})`}
           maxWidth="4xl"
           footer={
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 w-full">
@@ -2993,22 +2982,18 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 <div className="text-[10px] text-emerald-600 mt-0.5">Chỉ số an toàn bình thường</div>
               </div>
 
-              <div className={`p-3 rounded-xl border ${
-                alertSummary.abnormalCount > 0 ? 'bg-rose-50/80 border-rose-200' : 'bg-slate-50 border-slate-200'
-              }`}>
-                <div className={`text-[10px] font-bold uppercase ${
-                  alertSummary.abnormalCount > 0 ? 'text-rose-700' : 'text-slate-500'
+              <div className={`p-3 rounded-xl border ${alertSummary.abnormalCount > 0 ? 'bg-rose-50/80 border-rose-200' : 'bg-slate-50 border-slate-200'
                 }`}>
+                <div className={`text-[10px] font-bold uppercase ${alertSummary.abnormalCount > 0 ? 'text-rose-700' : 'text-slate-500'
+                  }`}>
                   Vượt ngưỡng cảnh báo
                 </div>
-                <div className={`text-xl font-extrabold mt-0.5 ${
-                  alertSummary.abnormalCount > 0 ? 'text-rose-700' : 'text-slate-800'
-                }`}>
+                <div className={`text-xl font-extrabold mt-0.5 ${alertSummary.abnormalCount > 0 ? 'text-rose-700' : 'text-slate-800'
+                  }`}>
                   {alertSummary.abnormalCount}
                 </div>
-                <div className={`text-[10px] mt-0.5 ${
-                  alertSummary.abnormalCount > 0 ? 'text-rose-600 font-bold' : 'text-slate-400'
-                }`}>
+                <div className={`text-[10px] mt-0.5 ${alertSummary.abnormalCount > 0 ? 'text-rose-600 font-bold' : 'text-slate-400'
+                  }`}>
                   {alertSummary.abnormalCount > 0 ? 'Cần Bác sĩ chú ý đặc biệt' : 'Không có bất thường'}
                 </div>
               </div>
