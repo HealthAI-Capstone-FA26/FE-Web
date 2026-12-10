@@ -201,11 +201,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     setListError(null);
     try {
       if (filterStatus === 'pending') {
-        const [pendingInvoices, allInvoices, labEncounters] = await Promise.all([
+        const [pendingInvoices, allInvoices, awaitingDiag, diagInProgress, awaitingReview] = await Promise.all([
           invoiceService.findMany({ status: 'pending' }),
           invoiceService.findMany({}),
           encounterService.getEncounters({ status: 'awaiting_diagnostics' }).catch(() => [] as EncounterItem[]),
+          encounterService.getEncounters({ status: 'diagnostics_in_progress' }).catch(() => [] as EncounterItem[]),
+          encounterService.getEncounters({ status: 'awaiting_review' }).catch(() => [] as EncounterItem[]),
         ]);
+        const labEncounters = [...awaitingDiag, ...diagInProgress, ...awaitingReview];
         setInvoices(pendingInvoices);
 
         // Các encounterId hiện đang có hoá đơn pending (chỉ ẩn những ca đang có sẵn HĐ pending ở bảng dưới)
