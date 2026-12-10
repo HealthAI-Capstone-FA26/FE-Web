@@ -69,7 +69,6 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
   const [regFullName, setRegFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regAvatarUrl, setRegAvatarUrl] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
@@ -157,7 +156,6 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
         password: regPassword,
         fullName: regFullName.trim(),
         phoneNumber: regPhone.trim() || undefined,
-        avatarUrl: regAvatarUrl.trim() || undefined,
       });
       setIsSubmitting(false);
       setOtpFlow('register');
@@ -203,7 +201,6 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
           password: regPassword,
           fullName: regFullName.trim(),
           phoneNumber: regPhone.trim() || undefined,
-          avatarUrl: regAvatarUrl.trim() || undefined,
         });
         setInfoMessage(res.message || 'Đã gửi lại mã OTP mới tới email của bạn.');
       } else {
@@ -387,8 +384,6 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
                 setEmail={setRegEmail}
                 phoneNumber={regPhone}
                 setPhoneNumber={setRegPhone}
-                avatarUrl={regAvatarUrl}
-                setAvatarUrl={setRegAvatarUrl}
                 password={regPassword}
                 setPassword={setRegPassword}
                 confirmPassword={regConfirmPassword}
@@ -485,7 +480,7 @@ export const LoginPage = ({ initialMode = 'login' }: LoginPageProps): React.Reac
                 </label>
                 <input
                   type="text"
-                  placeholder="Nhập email (vd: benhnhan@gmail.com hoặc bacsi@4am.vn)"
+                  placeholder="Nhập email hoặc tên tài khoản"
                   value={emailOrPhone}
                   onChange={(e) => setEmailOrPhone(e.target.value)}
                   autoComplete="username"
