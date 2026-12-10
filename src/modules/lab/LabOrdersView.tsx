@@ -1704,7 +1704,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           const numVal = paramValues[param.parameterId]?.valueNumeric;
                           const evalRes = evaluateNumericAgainstBands(numVal, bands);
                           const riskBands = bands.filter((b) => b.riskLevel !== 'normal');
-                          const isPositiveNegative = param.dataType === 'positive_negative';
+                          const dataType = param.dataType || 'numeric';
+                          const isPositiveNegative = dataType === 'positive_negative';
+                          const isBoolean = dataType === 'boolean';
+                          const isQualitative = dataType === 'enum' || dataType === 'text';
 
                           return (
                             <tr key={param.parameterId}>
@@ -1714,11 +1717,23 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               </td>
                               <td className="p-2.5 text-slate-500 font-mono text-[11px]">{param.unit || '-'}</td>
                               <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
-                                {isPositiveNegative ? 'Âm tính (-)' : formatBandRange(evalRes.normalBand)}
+                                {isPositiveNegative ? (
+                                  'Âm tính (-)'
+                                ) : isBoolean ? (
+                                  'Không'
+                                ) : isQualitative ? (
+                                  <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
+                                ) : (
+                                  formatBandRange(evalRes.normalBand)
+                                )}
                               </td>
                               <td className="p-2.5">
                                 {isPositiveNegative ? (
                                   <span className="text-[11px] text-rose-700 font-semibold">Dương tính (+): Bất thường</span>
+                                ) : isBoolean ? (
+                                  <span className="text-[11px] text-rose-700 font-semibold">Có: Bất thường</span>
+                                ) : isQualitative ? (
+                                  <span className="text-slate-400 italic text-[11px]">Không áp dụng ngưỡng số</span>
                                 ) : riskBands.length > 0 ? (
                                   <div className="flex flex-wrap gap-1.5">
                                     {riskBands.map((b, idx) => {
@@ -1924,6 +1939,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
                                     {isPositiveNegative ? (
                                       <span className="text-emerald-700">Âm tính (-)</span>
+                                    ) : isBoolean ? (
+                                      <span className="text-emerald-700 font-sans">Không</span>
+                                    ) : isEnum || isText ? (
+                                      <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
                                     ) : evalRes.normalBand ? (
                                       <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
                                         {formatBandRange(evalRes.normalBand)}
@@ -1962,6 +1981,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       >
                                         <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
                                       </span>
+                                    ) : isBoolean ? (
+                                      boolVal === undefined ? (
+                                        <span className="text-[11px] text-slate-400 italic">Chưa chọn</span>
+                                      ) : (
+                                        <span
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${boolVal
+                                            ? RISK_LEVEL_META.high.badgeCls
+                                            : RISK_LEVEL_META.normal.badgeCls
+                                            }`}
+                                        >
+                                          <span>{boolVal ? '⚠️ Có (Bất thường)' : '✓ Không (Bình thường)'}</span>
+                                        </span>
+                                      )
                                     ) : (
                                       <span className="text-[10px] text-slate-400">Định tính</span>
                                     )}
@@ -2249,7 +2281,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             : undefined;
                         const evalRes = evaluateNumericAgainstBands(numVal, bands);
                         const riskBands = bands.filter((b) => b.riskLevel !== 'normal');
-                        const isPositiveNegative = param.dataType === 'positive_negative';
+                        const dataType = param.dataType || 'numeric';
+                        const isPositiveNegative = dataType === 'positive_negative';
+                        const isBoolean = dataType === 'boolean';
+                        const isQualitative = dataType === 'enum' || dataType === 'text';
 
                         return (
                           <tr key={param.parameterId}>
@@ -2258,19 +2293,35 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               <div className="text-[10px] text-slate-400 font-mono">{param.parameterCode}</div>
                             </td>
                             <td className="p-2.5 font-mono font-bold">
-                              <span className={evalRes.isAbnormal ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
-                                {numVal !== undefined ? numVal : savedVal?.valueText || '-'}
+                              <span className={evalRes.isAbnormal || (isBoolean && savedVal?.valueBoolean === true) ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
+                                {isEditingInViewModal
+                                  ? (numVal !== undefined ? numVal : editParamValues[param.parameterId]?.valueBoolean !== undefined ? (editParamValues[param.parameterId]?.valueBoolean ? 'Có' : 'Không') : editParamValues[param.parameterId]?.valueText || '-')
+                                  : savedVal ? formatResultValueDisplay(savedVal, param) : '-'}
                               </span>
                             </td>
                             <td className="p-2.5 text-slate-500 font-mono text-[11px]">{param.unit || '-'}</td>
                             <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
-                              {isPositiveNegative ? 'Âm tính (-)' : formatBandRange(evalRes.normalBand)}
+                              {isPositiveNegative ? (
+                                'Âm tính (-)'
+                              ) : isBoolean ? (
+                                'Không'
+                              ) : isQualitative ? (
+                                <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
+                              ) : (
+                                formatBandRange(evalRes.normalBand)
+                              )}
                             </td>
                             <td className="p-2.5">
                               {isPositiveNegative ? (
                                 <span className="text-[11px] text-rose-700 font-semibold">
                                   Dương tính (+): Bất thường
                                 </span>
+                              ) : isBoolean ? (
+                                <span className="text-[11px] text-rose-700 font-semibold">
+                                  Có: Bất thường
+                                </span>
+                              ) : isQualitative ? (
+                                <span className="text-slate-400 italic text-[11px]">Không áp dụng ngưỡng số</span>
                               ) : riskBands.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5">
                                   {riskBands.map((b, idx) => {
@@ -2501,6 +2552,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
                                   {isPositiveNegative ? (
                                     <span className="text-emerald-700">Âm tính (-)</span>
+                                  ) : isBoolean ? (
+                                    <span className="text-emerald-700 font-sans">Không</span>
+                                  ) : isEnum || isText ? (
+                                    <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
                                   ) : evalRes.normalBand ? (
                                     <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
                                       {formatBandRange(evalRes.normalBand)}
@@ -2539,6 +2594,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                     >
                                       <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
                                     </span>
+                                  ) : isBoolean ? (
+                                    boolVal === undefined ? (
+                                      <span className="text-[11px] text-slate-400 italic">Chưa chọn</span>
+                                    ) : (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${boolVal
+                                          ? RISK_LEVEL_META.high.badgeCls
+                                          : RISK_LEVEL_META.normal.badgeCls
+                                          }`}
+                                      >
+                                        <span>{boolVal ? '⚠️ Có (Bất thường)' : '✓ Không (Bình thường)'}</span>
+                                      </span>
+                                    )
                                   ) : (
                                     <span className="text-[10px] text-slate-400">Định tính</span>
                                   )}
@@ -2701,23 +2769,34 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               <div className="space-y-4">
                 {/* Thông báo đánh giá tổng thể các chỉ số */}
                 {viewingResult.values && viewingResult.values.length > 0 && (() => {
+                  const patient = selectedTask?.orderItem?.order?.encounter?.patient;
+                  let hasQualitative = false;
                   const abnormalItems = viewingResult.values.filter((v) => {
                     const alertItem = v.labResultAlerts?.[0];
-                    const thresholds = v.parameter?.labParameterThresholds || [];
-                    const defaultThreshold = thresholds[0];
-                    const min = defaultThreshold?.rangeMin !== undefined && defaultThreshold?.rangeMin !== null
-                      ? Number(defaultThreshold.rangeMin)
-                      : alertItem?.expectedMin !== undefined && alertItem?.expectedMin !== null
-                        ? Number(alertItem.expectedMin)
-                        : undefined;
-                    const max = defaultThreshold?.rangeMax !== undefined && defaultThreshold?.rangeMax !== null
-                      ? Number(defaultThreshold.rangeMax)
-                      : alertItem?.expectedMax !== undefined && alertItem?.expectedMax !== null
-                        ? Number(alertItem.expectedMax)
-                        : undefined;
+                    const taskParam = selectedTask?.orderItem?.testType?.labResultParameters?.find(
+                      (p) => p.parameterId === v.parameterId || p.parameterCode === v.parameter?.parameterCode
+                    );
+                    const dataType = v.parameter?.dataType || taskParam?.dataType || 'numeric';
+                    if (dataType === 'enum' || dataType === 'text') {
+                      hasQualitative = true;
+                      return Boolean(v.isAbnormal || alertItem);
+                    }
+                    if (dataType === 'boolean') {
+                      return Boolean(v.isAbnormal || v.valueBoolean === true || alertItem);
+                    }
+                    if (dataType === 'positive_negative') {
+                      const txt = (v.valueText || '').toLowerCase();
+                      const isPos = txt.includes('dương tính') || txt.includes('positive') || txt.includes('+');
+                      return Boolean(v.isAbnormal || isPos || alertItem);
+                    }
+                    const rawThresholds =
+                      v.parameter?.labParameterThresholds && v.parameter.labParameterThresholds.length > 0
+                        ? v.parameter.labParameterThresholds
+                        : taskParam?.labParameterThresholds || [];
+                    const bands = resolveApplicableThresholdBands(rawThresholds, patient);
                     const numVal = v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined;
-                    const isOutOfRange = numVal !== undefined && ((min !== undefined && numVal < min) || (max !== undefined && numVal > max));
-                    return v.isAbnormal || isOutOfRange || Boolean(alertItem);
+                    const evalRes = evaluateNumericAgainstBands(numVal, bands);
+                    return v.isAbnormal || evalRes.isAbnormal || Boolean(alertItem);
                   });
 
                   if (abnormalItems.length > 0) {
@@ -2740,7 +2819,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center gap-2 text-xs text-emerald-800">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                       <span className="font-semibold">
-                        Tất cả {viewingResult.values.length} chỉ số đo đạc đều nằm trong khoảng tham chiếu sinh học an toàn.
+                        {hasQualitative
+                          ? 'Các chỉ số có ngưỡng tham chiếu đều nằm trong khoảng an toàn (chỉ số định tính do bác sĩ đối chiếu).'
+                          : `Tất cả ${viewingResult.values.length} chỉ số đo đạc đều nằm trong khoảng tham chiếu sinh học an toàn.`}
                       </span>
                     </div>
                   );
@@ -2766,6 +2847,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           const taskParam = selectedTask?.orderItem?.testType?.labResultParameters?.find(
                             (p) => p.parameterId === v.parameterId || p.parameterCode === v.parameter?.parameterCode
                           );
+                          const dataType = v.parameter?.dataType || taskParam?.dataType || 'numeric';
+                          const isBoolean = dataType === 'boolean';
+                          const isPositiveNegative = dataType === 'positive_negative';
+                          const isQualitative = dataType === 'enum' || dataType === 'text';
+
                           const rawThresholds =
                             v.parameter?.labParameterThresholds && v.parameter.labParameterThresholds.length > 0
                               ? v.parameter.labParameterThresholds
@@ -2787,10 +2873,27 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               ? Number(alertItem.expectedMax)
                               : undefined;
 
-                          const isAbnormal = v.isAbnormal || evalRes.isAbnormal || Boolean(alertItem);
+                          const txtVal = (v.valueText || '').toLowerCase();
+                          const isPositive = isPositiveNegative && (txtVal.includes('dương tính') || txtVal.includes('positive') || txtVal.includes('+'));
+                          const isAbnormal = isBoolean
+                            ? Boolean(v.isAbnormal || v.valueBoolean === true || alertItem)
+                            : isPositiveNegative
+                              ? Boolean(v.isAbnormal || isPositive || alertItem)
+                              : isQualitative
+                                ? Boolean(v.isAbnormal || alertItem)
+                                : v.isAbnormal || evalRes.isAbnormal || Boolean(alertItem);
+
                           const riskLevel: RiskLevelKey =
                             (alertItem?.riskLevel as RiskLevelKey) ||
-                            (evalRes.isAbnormal ? evalRes.riskLevel : isAbnormal ? 'high' : 'normal');
+                            (isBoolean || isPositiveNegative
+                              ? isAbnormal
+                                ? 'high'
+                                : 'normal'
+                              : evalRes.isAbnormal
+                                ? evalRes.riskLevel
+                                : isAbnormal
+                                  ? 'high'
+                                  : 'normal');
 
                           return (
                             <tr key={v.resultValueId} className={isAbnormal ? 'bg-rose-50/40' : ''}>
@@ -2805,7 +2908,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               </td>
                               <td className="p-2.5 text-slate-500 font-mono text-[11px]">{v.parameter?.unit || taskParam?.unit || '-'}</td>
                               <td className="p-2.5 text-slate-600 text-[11px] font-mono">
-                                {min !== undefined || max !== undefined ? (
+                                {isBoolean ? (
+                                  <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-sans font-semibold">Không</span>
+                                ) : isPositiveNegative ? (
+                                  <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-sans font-semibold">Âm tính (-)</span>
+                                ) : isQualitative ? (
+                                  <span className="text-slate-400 italic font-sans">Định tính</span>
+                                ) : min !== undefined || max !== undefined ? (
                                   <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-semibold">
                                     {formatBandRange({ rangeMin: min, rangeMax: max })}
                                   </span>
@@ -2814,7 +2923,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 )}
                               </td>
                               <td className="p-2.5">
-                                {bands.length === 0 && !isAbnormal ? (
+                                {isQualitative && !isAbnormal ? (
+                                  <span className="text-[11px] text-slate-400 italic">Định tính</span>
+                                ) : !isBoolean && !isPositiveNegative && bands.length === 0 && !isAbnormal ? (
                                   <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                 ) : (
                                   <span
