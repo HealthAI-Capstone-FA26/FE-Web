@@ -136,6 +136,16 @@ export const invoiceService = {
       body: JSON.stringify(payload),
     });
   },
+
+  /**
+   * POST /invoices/:id/confirm-paid
+   * Xác nhận thủ công hóa đơn đã thanh toán (khi PayOS lỗi nhưng khách đã chuyển tiền).
+   */
+  async confirmPaid(invoiceId: string): Promise<InvoiceData> {
+    return apiFetch<InvoiceData>(`/invoices/${invoiceId}/confirm-paid`, {
+      method: 'POST',
+    });
+  },
 };
 
 export type LabWorkflowPaymentState = 'ordered' | 'paid' | 'completed';

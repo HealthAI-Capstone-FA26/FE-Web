@@ -170,9 +170,19 @@ export const EcgLiveChartCard: React.FC<EcgLiveChartCardProps> = ({
     a.click();
   };
 
-  const windowMs = windowSec * 1000;
-  const effectiveStartMs = liveStyle === 'sweep' ? Math.floor(snapshot.positionMs / windowMs) * windowMs : viewStartMs;
-  const effectiveEndMs = liveStyle === 'sweep' ? effectiveStartMs + windowMs : viewEndMs;
+  const windowMs = durationMs > 0 ? Math.min(windowSec * 1000, durationMs) : windowSec * 1000;
+  const effectiveStartMs =
+    liveStyle === 'sweep'
+      ? Math.floor(snapshot.positionMs / windowMs) * windowMs
+      : liveStyle === 'scroll'
+        ? Math.max(0, snapshot.positionMs - windowMs)
+        : viewStartMs;
+  const effectiveEndMs =
+    liveStyle === 'sweep'
+      ? effectiveStartMs + windowMs
+      : liveStyle === 'scroll'
+        ? Math.max(windowMs, snapshot.positionMs)
+        : viewEndMs;
 
   const isStackedMultiLead = selectedLeads.length > 1 && !overlayLeads;
   const canvasHeight = isStackedMultiLead ? Math.min(720, selectedLeads.length * 90) : 220;
@@ -264,18 +274,20 @@ export const EcgLiveChartCard: React.FC<EcgLiveChartCardProps> = ({
             </button>
           </div>
 
-          {/* Cửa sổ thời gian 5s / 10s / 20s / 30s */}
-          <select
-            value={windowSec}
-            onChange={(e) => onChangeWindowSec(Number(e.target.value) as 5 | 10 | 20 | 30)}
-            className="px-2 py-1 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200/90 cursor-pointer"
-            title="Cửa sổ thời gian hiển thị"
-          >
-            <option value={5}>5 giây</option>
-            <option value={10}>10 giây</option>
-            <option value={20}>20 giây</option>
-            <option value={30}>30 giây</option>
-          </select>
+          {/* Cửa sổ thời gian 5s / 10s / 20s / 30s (chỉ áp dụng cho Sweep & Scroll) */}
+          {liveStyle !== 'timeline' && (
+            <select
+              value={windowSec}
+              onChange={(e) => onChangeWindowSec(Number(e.target.value) as 5 | 10 | 20 | 30)}
+              className="px-2 py-1 rounded-lg text-xs font-medium text-slate-700 bg-white border border-slate-200/90 cursor-pointer"
+              title="Cửa sổ thời gian hiển thị"
+            >
+              <option value={5}>5 giây</option>
+              <option value={10}>10 giây</option>
+              <option value={20}>20 giây</option>
+              <option value={30}>30 giây</option>
+            </select>
+          )}
 
           {/* Gain 5 / 10 / 20 mm/mV */}
           <select
