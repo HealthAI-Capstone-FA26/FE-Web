@@ -81,9 +81,13 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
         };
       }
 
-      // Nếu ca khám đang ở trạng thái chờ cận lâm sàng (kể cả trường hợp bác sĩ chỉ định thêm CLS mới sau khi đã thanh toán đợt 1)
-      // và hiện không có hoá đơn nào đang pending -> cho phép lập hoá đơn bổ sung.
-      if (enc.status === 'awaiting_diagnostics') {
+      const hasUnbilledDiagnostics =
+        Array.isArray((enc as any).diagnosticOrders) &&
+        (enc as any).diagnosticOrders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
+
+      // Nếu ca khám đang ở trạng thái chờ cận lâm sàng hoặc còn dịch vụ CLS chưa lập hoá đơn
+      // (kể cả khi ca đang diagnostics_in_progress / awaiting_review do có chỉ định CLS lần trước đang chạy/đã xong)
+      if (enc.status === 'awaiting_diagnostics' || hasUnbilledDiagnostics) {
         const hasDiagnosticsInvoice = invs.some(
           (i) => (i.invoiceType === 'diagnostics' || i.invoiceType === 'combined') && i.status !== 'cancelled'
         );
