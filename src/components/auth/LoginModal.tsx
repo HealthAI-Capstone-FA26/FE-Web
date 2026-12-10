@@ -39,7 +39,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [fullName, setFullName] = useState('');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -56,7 +55,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     setFullName('');
     setEmailOrPhone('');
     setPhoneNumber('');
-    setAvatarUrl('');
     setPassword('');
     setConfirmPassword('');
     setOtpCode('');
@@ -82,7 +80,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           password: password,
           fullName: fullName.trim(),
           phoneNumber: phoneNumber.trim() || undefined,
-          avatarUrl: avatarUrl.trim() || undefined,
         });
         setInfoMessage(res.message || 'Đã gửi lại mã OTP mới tới email của bạn.');
       } else if (otpFlow === 'login') {
@@ -159,7 +156,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           password: password,
           fullName: fullName.trim(),
           phoneNumber: phoneNumber.trim() || undefined,
-          avatarUrl: avatarUrl.trim() || undefined,
         });
         setIsSubmitting(false);
         setOtpFlow('register');
@@ -352,8 +348,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                 setEmail={setEmailOrPhone}
                 phoneNumber={phoneNumber}
                 setPhoneNumber={setPhoneNumber}
-                avatarUrl={avatarUrl}
-                setAvatarUrl={setAvatarUrl}
                 password={password}
                 setPassword={setPassword}
                 confirmPassword={confirmPassword}

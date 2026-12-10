@@ -8,8 +8,6 @@ interface RegisterFormProps {
   setEmail: (val: string) => void;
   phoneNumber: string;
   setPhoneNumber: (val: string) => void;
-  avatarUrl: string;
-  setAvatarUrl: (val: string) => void;
   password: string;
   setPassword: (val: string) => void;
   confirmPassword: string;
@@ -31,8 +29,6 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
   setEmail,
   phoneNumber,
   setPhoneNumber,
-  avatarUrl,
-  setAvatarUrl,
   password,
   setPassword,
   confirmPassword,
@@ -83,17 +79,6 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
           placeholder="vd: 0901234567"
           value={phoneNumber}
           onChange={(e) => setPhoneNumber(e.target.value)}
-          className="w-full bg-white text-slate-800 font-semibold py-2 px-3.5 rounded-xl border text-xs outline-none border-slate-200 focus:border-[#0b3c8f]"
-        />
-      </div>
-
-      <div className="space-y-1.5">
-        <label className="block text-xs font-bold text-slate-700">Đường dẫn ảnh đại diện (avatarUrl)</label>
-        <input
-          type="text"
-          placeholder="vd: https://minio.domain.com/app-uploads/avatars/user.jpg"
-          value={avatarUrl}
-          onChange={(e) => setAvatarUrl(e.target.value)}
           className="w-full bg-white text-slate-800 font-semibold py-2 px-3.5 rounded-xl border text-xs outline-none border-slate-200 focus:border-[#0b3c8f]"
         />
       </div>
