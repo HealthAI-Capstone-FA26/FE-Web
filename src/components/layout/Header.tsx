@@ -102,10 +102,20 @@ export const Header = () => {
                 </div>
               ) : null}
 
-              <Link to="/dat-lich" className="flex items-center space-x-1 text-xs text-white bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 transition-all font-bold uppercase tracking-wider px-4 py-1.5 rounded-full shadow-xs border border-orange-600/20">
+              <button
+                type="button"
+                onClick={() => {
+                  if (location.pathname === '/') {
+                    document.getElementById('booking-form-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } else {
+                    navigate('/#booking-form-section');
+                  }
+                }}
+                className="flex items-center space-x-1 text-xs text-white bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 transition-all font-bold uppercase tracking-wider px-4 py-1.5 rounded-full shadow-xs border border-orange-600/20 cursor-pointer"
+              >
                 <Calendar className="w-3.5 h-3.5" />
                 <span>Đặt lịch khám</span>
-              </Link>
+              </button>
             </div>
 
           </div>

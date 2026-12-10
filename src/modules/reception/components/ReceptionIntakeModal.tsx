@@ -118,6 +118,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   // Form tạo nhanh bệnh nhân mới (Walk-in)
   const [newFullName, setNewFullName] = useState<string>('');
   const [newPhoneNumber, setNewPhoneNumber] = useState<string>('');
+  const [newEmail, setNewEmail] = useState<string>('');
   const [newDateOfBirth, setNewDateOfBirth] = useState<string>('');
   const [newGender, setNewGender] = useState<'male' | 'female' | 'other'>('male');
   const [newIdentityNumber, setNewIdentityNumber] = useState<string>('');
@@ -191,6 +192,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       setSelectedOnlineAppointment(null);
       setNewFullName('');
       setNewPhoneNumber('');
+      setNewEmail('');
       setNewDateOfBirth('');
       setNewGender('male');
       setNewIdentityNumber('');
@@ -797,6 +799,14 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           showToast('Vui lòng nhập số điện thoại bệnh nhân', 'error');
           return;
         }
+        if (!newEmail.trim()) {
+          showToast('Vui lòng nhập email bệnh nhân', 'error');
+          return;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim())) {
+          showToast('Email không đúng định dạng', 'error');
+          return;
+        }
         if (!newDateOfBirth) {
           showToast('Vui lòng chọn ngày sinh bệnh nhân', 'error');
           return;
@@ -860,6 +870,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           payload.patient = {
             fullName: newFullName.trim(),
             phoneNumber: newPhoneNumber.trim(),
+            email: newEmail.trim(),
             dateOfBirth: newDateOfBirth,
             gender: newGender,
             identityNumber: resolvedIdentityNumber,
@@ -1244,6 +1255,16 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     />
                   </div>
                   <div>
+                    <label className="text-[10px] font-bold text-slate-700">Email <span className="text-rose-500">*</span></label>
+                    <input
+                      type="email"
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="nguyenvana@gmail.com"
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
                     <label className="text-[10px] font-bold text-slate-700">Ngày sinh <span className="text-rose-500">*</span></label>
                     <input
                       type="date"
@@ -1300,7 +1321,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-2 lg:col-span-3">
                     <label className="text-[10px] font-bold text-slate-700">Địa chỉ cư trú</label>
                     <input
                       type="text"
