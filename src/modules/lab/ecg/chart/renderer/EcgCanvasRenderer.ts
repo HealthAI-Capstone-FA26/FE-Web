@@ -178,7 +178,8 @@ export class EcgCanvasRenderer {
       prev.gridMode !== next.gridMode ||
       prev.gainMmPerMv !== next.gainMmPerMv ||
       prev.overlayLeads !== next.overlayLeads ||
-      prev.leadIndices.join(',') !== next.leadIndices.join(',')
+      prev.leadIndices.join(',') !== next.leadIndices.join(',') ||
+      prev.viewEndMs - prev.viewStartMs !== next.viewEndMs - next.viewStartMs
     ) {
       this.sweep.reset();
     }

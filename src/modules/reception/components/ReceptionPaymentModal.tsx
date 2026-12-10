@@ -48,6 +48,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
   const [paymentStep, setPaymentStep] = useState<PaymentStep>('select_method');
   const [isProcessing, setIsProcessing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [showManualConfirmModal, setShowManualConfirmModal] = useState(false);
 
   // Tiền mặt
   const [cashPayment, setCashPayment] = useState<PaymentTransaction | null>(null);
@@ -78,6 +79,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
         setCashPayment(null);
         setBankTransferResult(null);
         setActionError(null);
+        setShowManualConfirmModal(false);
       }
     }
   }, [isOpen, invoice?.invoiceId]);
@@ -180,6 +182,22 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
       setActionError(err?.message || 'Không thể kiểm tra trạng thái thanh toán.');
     } finally {
       setIsCheckingPayment(false);
+    }
+  };
+
+  // Lễ tân xác nhận thủ công đã nhận tiền chuyển khoản khi PayOS lỗi / chậm webhook
+  const handleManualConfirmPaid = async () => {
+    if (!invoice) return;
+    setIsProcessing(true);
+    setActionError(null);
+    try {
+      await invoiceService.confirmPaid(invoice.invoiceId);
+      setShowManualConfirmModal(false);
+      notifyPaymentSuccessOnce();
+    } catch (err: any) {
+      setActionError(err?.message || 'Không thể xác nhận đã nhận tiền.');
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -304,20 +322,32 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
           >
             Đổi sang tiền mặt
           </button>
-          <button
-            type="button"
-            onClick={handleManualCheckPayment}
-            disabled={isCheckingPayment}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none flex items-center gap-1.5 transition-colors shadow-xs disabled:opacity-60"
-            title="Bấm để kiểm tra ngay lập tức nếu người bệnh vừa chuyển khoản xong"
-          >
-            {isCheckingPayment ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <RefreshCw className="w-4 h-4" />
-            )}
-            <span>Kiểm tra trạng thái ngay</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleManualCheckPayment}
+              disabled={isCheckingPayment || isProcessing}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none flex items-center gap-1.5 transition-colors shadow-xs disabled:opacity-60"
+              title="Bấm để kiểm tra ngay lập tức nếu người bệnh vừa chuyển khoản xong"
+            >
+              {isCheckingPayment ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              <span>Kiểm tra</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowManualConfirmModal(true)}
+              disabled={isProcessing || isCheckingPayment}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none flex items-center gap-1.5 transition-colors shadow-xs disabled:opacity-60"
+              title="Xác nhận đã nhận tiền chuyển khoản khi PayOS lỗi hoặc chậm cập nhật"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Đã nhận tiền</span>
+            </button>
+          </div>
         </div>
       );
     }
@@ -354,6 +384,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
   };
 
   return (
+    <>
     <Modal
       isOpen={isOpen}
       onClose={paymentStep === 'qr_waiting' ? () => {} : onClose}
@@ -743,5 +774,68 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
         )}
       </div>
     </Modal>
+
+    {/* Modal xác nhận thủ công đã nhận tiền chuyển khoản */}
+    <Modal
+      isOpen={showManualConfirmModal}
+      onClose={() => !isProcessing && setShowManualConfirmModal(false)}
+      title={
+        <span className="flex items-center gap-2 text-emerald-700">
+          <CheckCircle2 className="w-5 h-5" />
+          Xác nhận đã nhận tiền chuyển khoản
+        </span>
+      }
+      maxWidth="sm"
+      footer={
+        <div className="flex justify-end gap-2 w-full">
+          <button
+            type="button"
+            onClick={() => setShowManualConfirmModal(false)}
+            disabled={isProcessing}
+            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none transition-colors"
+          >
+            Quay lại
+          </button>
+          <button
+            type="button"
+            onClick={handleManualConfirmPaid}
+            disabled={isProcessing}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-xs"
+          >
+            {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{isProcessing ? 'Đang xác nhận...' : 'Xác nhận đã nhận tiền'}</span>
+          </button>
+        </div>
+      }
+    >
+      <div className="space-y-3 text-xs">
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+          <p className="font-bold">Lưu ý đối soát trước khi xác nhận</p>
+          <p className="leading-relaxed">
+            Vui lòng kiểm tra chắc chắn tài khoản ngân hàng của phòng khám đã nhận đủ số tiền bên dưới
+            (chỉ dùng khi khách đã chuyển khoản thành công nhưng PayOS chưa cập nhật).
+          </p>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+          <div className="flex justify-between">
+            <span className="text-slate-500">Mã hóa đơn:</span>
+            <span className="font-mono font-bold text-slate-800">{invoice.invoiceCode}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Số tiền cần thu:</span>
+            <span className="font-extrabold text-emerald-700 text-sm">{fmtVND(total)}</span>
+          </div>
+        </div>
+
+        {actionError && (
+          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-red-700">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        )}
+      </div>
+    </Modal>
+  </>
   );
 };
