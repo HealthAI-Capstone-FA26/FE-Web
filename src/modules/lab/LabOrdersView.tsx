@@ -2257,13 +2257,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       {(selectedTask?.orderItem?.testType?.labResultParameters &&
                         selectedTask.orderItem.testType.labResultParameters.length > 0
                         ? selectedTask.orderItem.testType.labResultParameters
-                        : (viewingResult.values || []).map((v) => ({
+                        : (viewingResult.values || []).map((v): LabParameterItem => ({
                           parameterId: v.parameterId,
+                          testTypeId: selectedTask?.orderItem?.testType?.testTypeId || '',
                           parameterCode: v.parameter?.parameterCode || '',
                           parameterName: v.parameter?.parameterName || v.parameter?.parameterCode || 'Chỉ số',
                           unit: v.parameter?.unit,
                           dataType: (v.parameter?.dataType as any) || 'numeric',
-                          labParameterThresholds: v.parameter?.labParameterThresholds || [],
+                          displayOrder: 0,
+                          isActive: true,
+                          labParameterThresholds: (v.parameter?.labParameterThresholds || []) as LabParameterItem['labParameterThresholds'],
                         }))
                       ).map((param) => {
                         const patient = selectedTask?.orderItem?.order?.encounter?.patient;
