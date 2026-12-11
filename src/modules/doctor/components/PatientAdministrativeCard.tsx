@@ -398,25 +398,42 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
               <span>Đã hoàn tất khám</span>
             </span>
           ) : onStartConsultation ? (
-            <button
-              type="button"
-              onClick={onStartConsultation}
-              disabled={isStartingAppointment || (!safeEncounterDetail?.encounterId && !currentPatient?.encounterId && !safeEncounterDetail?.appointmentId && !currentAppointment?.appointmentId)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-98 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              title="Bác sĩ bắt đầu phiên khám lâm sàng (POST /doctor-examination/encounters/:id/start)"
-            >
-              {isStartingAppointment ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Đang kết nối...</span>
-                </>
-              ) : (
-                <>
-                  <PlayCircle className="w-3.5 h-3.5" />
-                  <span>Bắt đầu khám</span>
-                </>
-              )}
-            </button>
+            (() => {
+              const currentEncounterStatus = safeEncounterDetail?.status || currentPatient?.status;
+              const isPreDoctorStatus =
+                currentEncounterStatus === 'arrived' || currentEncounterStatus === 'registered';
+              const isMissingIds =
+                !safeEncounterDetail?.encounterId &&
+                !currentPatient?.encounterId &&
+                !safeEncounterDetail?.appointmentId &&
+                !currentAppointment?.appointmentId;
+
+              return (
+                <button
+                  type="button"
+                  onClick={onStartConsultation}
+                  disabled={isStartingAppointment || isMissingIds || isPreDoctorStatus}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-98 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  title={
+                    isPreDoctorStatus
+                      ? 'Bệnh nhân cần được Điều dưỡng đo chỉ số sinh hiệu trước khi bác sĩ bắt đầu khám'
+                      : 'Bác sĩ bắt đầu phiên khám lâm sàng (POST /doctor-examination/encounters/:id/start)'
+                  }
+                >
+                  {isStartingAppointment ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Đang kết nối...</span>
+                    </>
+                  ) : (
+                    <>
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      <span>Bắt đầu khám</span>
+                    </>
+                  )}
+                </button>
+              );
+            })()
           ) : null}
         </div>
 

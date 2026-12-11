@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { User, Stethoscope, FileText, Calendar, CheckCircle2, AlertTriangle, Trash2, Loader2 } from 'lucide-react';
+import { User, Stethoscope, FileText, Calendar, CheckCircle2, AlertTriangle, Trash2, Loader2, Lock, ChevronDown, ChevronUp } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import {
@@ -726,6 +726,16 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
       return;
     }
 
+    const currentEncStatus = selectedEncounterDetail?.status || currentPatient?.status;
+    if (currentEncStatus === 'arrived' || currentEncStatus === 'registered') {
+      alert(
+        currentEncStatus === 'arrived'
+          ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân, chưa thể bắt đầu khám.'
+          : 'Bệnh nhân chưa hoàn tất đo chỉ số sinh hiệu tại phòng Điều dưỡng, chưa thể bắt đầu khám.'
+      );
+      return;
+    }
+
     setIsStartingAppointment(true);
     try {
       if (encId) {
@@ -1079,6 +1089,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   );
 
   const [showClinicalExamAfterOrder, setShowClinicalExamAfterOrder] = useState(false);
+  const [showClinicalExamWhileWaiting, setShowClinicalExamWhileWaiting] = useState(false);
   const [showAdditionalOrderForm, setShowAdditionalOrderForm] = useState(false);
   const activeEncounterStatus =
     verifiedEncounterDetail?.status ||
@@ -1087,6 +1098,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     activeEncounterStatus === 'finished' ||
     activeEncounterStatus === 'completed' ||
     activeEncounterStatus === 'cancelled';
+  const isWaitingForVitals =
+    activeEncounterStatus === 'arrived' ||
+    activeEncounterStatus === 'registered';
   const canOrderAdditionalTests =
     !isEncounterClosed &&
     (activeEncounterStatus === 'in_progress' ||
@@ -1491,6 +1505,74 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         readOnly
                       />
                     </>
+                  ) : isWaitingForVitals ? (
+                    <div className="space-y-4">
+                      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <h3 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                            <Stethoscope className="w-4 h-4 text-blue-700" />
+                            <span>Ghi nhận Khám lâm sàng </span>
+                          </h3>
+                          <p className="text-xs text-slate-500 font-medium">
+                            {activeEncounterStatus === 'arrived'
+                              ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
+                              : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám và chỉ định CLS.'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                          <span className="px-3 py-1.5 bg-slate-100 text-slate-600 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>
+                              {activeEncounterStatus === 'arrived'
+                                ? 'Chờ hoàn tất tiếp nhận'
+                                : 'Chờ đo sinh hiệu (Chỉ xem)'}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowClinicalExamWhileWaiting((prev) => !prev)}
+                            className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                          >
+                            <span>{showClinicalExamWhileWaiting ? 'Thu gọn' : 'Mở xem'}</span>
+                            {showClinicalExamWhileWaiting ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {showClinicalExamWhileWaiting && (
+                        <ClinicalExamForm
+                          encounterId={activeEncounterId}
+                          patientPosition={patientPosition}
+                          setPatientPosition={setPatientPosition}
+                          inspectionFindings={inspectionFindings}
+                          setInspectionFindings={setInspectionFindings}
+                          palpationFindings={palpationFindings}
+                          setPalpationFindings={setPalpationFindings}
+                          percussionFindings={percussionFindings}
+                          setPercussionFindings={setPercussionFindings}
+                          auscultationFindings={auscultationFindings}
+                          setAuscultationFindings={setAuscultationFindings}
+                          clinicalNotes={clinicalNotes}
+                          setClinicalNotes={setClinicalNotes}
+                          clinicalExamNote={auscultationFindings}
+                          setClinicalExamNote={setAuscultationFindings}
+                          preliminaryDiag={preliminaryDiag}
+                          setPreliminaryDiag={setPreliminaryDiag}
+                          onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
+                          examWarningMsg={examWarningMsg}
+                          readOnly
+                          readOnlyLabel={
+                            activeEncounterStatus === 'arrived'
+                              ? 'Chờ hoàn tất tiếp nhận'
+                              : 'Chờ đo sinh hiệu (Chỉ xem)'
+                          }
+                        />
+                      )}
+                    </div>
                   ) : !hasConfirmedOrderOrResult ? (
                     <>
                       {/* Component 4: Doctor Clinical Examination & Preliminary Diagnosis */}
