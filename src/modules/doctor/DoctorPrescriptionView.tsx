@@ -159,7 +159,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   const queueCounts = useMemo(() => {
     return {
       all: apiEncounters.length,
-      waiting: apiEncounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'arrived' || e.status === 'pending').length,
+      waiting: apiEncounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending').length,
       in_progress: apiEncounters.filter((e) => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress').length,
       awaiting_review: apiEncounters.filter((e) => e.status === 'awaiting_review').length,
       finished: apiEncounters.filter((e) => e.status === 'finished' || e.status === 'completed').length,
@@ -316,7 +316,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
     return apiEncounters.filter((enc) => {
       // Lọc theo nhóm trạng thái
       if (statusFilter === 'waiting') {
-        const isWaiting = !enc.status || enc.status === 'waiting_for_doctor' || enc.status === 'arrived' || enc.status === 'pending';
+        const isWaiting = !enc.status || enc.status === 'waiting_for_doctor' || enc.status === 'pending';
         if (!isWaiting) return false;
       } else if (statusFilter === 'in_progress') {
         const isInProgress = enc.status === 'in_progress' || enc.status === 'awaiting_diagnostics' || enc.status === 'diagnostics_in_progress';
@@ -1284,7 +1284,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       apiEncounters.find(
         (e) =>
           e.encounterId !== activeEncounterId &&
-          (!e.status || e.status === 'waiting_for_doctor' || e.status === 'arrived' || e.status === 'pending')
+          (!e.status || e.status === 'waiting_for_doctor' || e.status === 'pending')
       ) ||
       apiEncounters.find((e) => e.encounterId !== activeEncounterId && e.status !== 'finished' && e.status !== 'completed');
 
@@ -1506,8 +1506,20 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
                         Đã xong
                       </span>
-                    ) : (
+                    ) : enc.status === 'cancelled' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                        Đã hủy
+                      </span>
+                    ) : enc.status === 'registered' ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                        Chờ sinh hiệu
+                      </span>
+                    ) : enc.status === 'arrived' ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                        Đang tiếp nhận
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                         Chờ khám
                       </span>
                     )}

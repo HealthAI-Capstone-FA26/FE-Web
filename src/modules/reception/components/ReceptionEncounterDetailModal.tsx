@@ -89,15 +89,21 @@ export const ReceptionEncounterDetailModal: React.FC<ReceptionEncounterDetailMod
   const renderStatusBadge = (status?: string) => {
     switch (status) {
       case 'arrived':
-        return <Badge variant="warning" size="sm">Vừa tiếp nhận (Arrived)</Badge>;
+        return <Badge variant="warning" size="sm">Đang tiếp nhận</Badge>;
       case 'registered':
-        return <Badge variant="info" size="sm">Đã đăng ký (Registered)</Badge>;
+        return <Badge variant="warning" size="sm">Chờ đo sinh hiệu</Badge>;
       case 'waiting_for_doctor':
-        return <Badge variant="neutral" size="sm">Chờ khám bác sĩ</Badge>;
+        return <Badge variant="info" size="sm">Chờ bác sĩ khám</Badge>;
       case 'in_progress':
-        return <Badge variant="info" size="sm">Đang khám (In Progress)</Badge>;
+        return <Badge variant="info" size="sm">Đang khám</Badge>;
+      case 'awaiting_diagnostics':
+        return <Badge variant="warning" size="sm">Chờ thực hiện CLS</Badge>;
+      case 'diagnostics_in_progress':
+        return <Badge variant="info" size="sm">Đang thực hiện CLS</Badge>;
+      case 'awaiting_review':
+        return <Badge variant="info" size="sm">Đã có kết quả CLS</Badge>;
       case 'finished':
-        return <Badge variant="success" size="sm">Đã hoàn tất (Finished)</Badge>;
+        return <Badge variant="success" size="sm">Đã khám xong</Badge>;
       case 'cancelled':
         return <Badge variant="critical" size="sm">Đã hủy</Badge>;
       default:

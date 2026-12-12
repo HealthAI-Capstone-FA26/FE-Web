@@ -92,5 +92,26 @@ export const queueTicketService = {
       }
     );
   },
+
+  // GET /queue-tickets/:id/assigned-nurse — tra cứu y tá triage được phân công
+  async getAssignedNurse(ticketId: string): Promise<{
+    ticketId: string;
+    triageAssignment: {
+      queueEntryId: string;
+      queueOrder: number;
+      status: string;
+      priority: string;
+      triageQueueDate: string;
+      nurse: {
+        userId: string;
+        email: string;
+        fullName?: string | null;
+      } | null;
+    } | null;
+  }> {
+    return apiFetch(`/queue-tickets/${ticketId}/assigned-nurse`, {
+      method: 'GET',
+    });
+  },
 };
 

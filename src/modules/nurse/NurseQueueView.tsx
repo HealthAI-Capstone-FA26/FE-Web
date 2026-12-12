@@ -116,9 +116,13 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
     try {
       const triageParams = dateParams.date ? { date: dateParams.date } : undefined;
       const encounterParams = Object.keys(dateParams).length > 0 ? dateParams : undefined;
+      const isNurseUser = user?.role === 'NURSE';
 
       const [triageRes, encRes] = await Promise.all([
-        triageQueueService.getTriageQueue(triageParams).catch((err) => {
+        (isNurseUser
+          ? triageQueueService.getMyTriageQueue(triageParams)
+          : triageQueueService.getTriageQueue(triageParams)
+        ).catch((err) => {
           console.warn('Lỗi lấy triage queue:', err);
           return [] as TriageQueueEntryItem[];
         }),
@@ -128,15 +132,40 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         }),
       ]);
 
-      setTriageEntries(Array.isArray(triageRes) ? triageRes : []);
-      setEncounters(Array.isArray(encRes) ? encRes : []);
+      const triageList = Array.isArray(triageRes) ? triageRes : [];
+      const encList = Array.isArray(encRes) ? encRes : [];
+
+      // Bổ sung các encounter bị lệch ngày giữa arrivedAt (ngày cũ) và triageQueueDate (hôm nay)
+      const encIdSet = new Set(encList.map((e) => e.encounterId));
+      const missingIds = Array.from(
+        new Set(
+          triageList
+            .filter((t) => !user?.role || user.role !== 'NURSE' || !user?.id || t.assignedNurseUserId === user.id)
+            .map((t) => t.encounterId)
+            .filter((id) => Boolean(id) && !encIdSet.has(id)),
+        ),
+      );
+
+      let mergedEncounters = encList;
+      if (missingIds.length > 0) {
+        const extraEncounters = await Promise.all(
+          missingIds.map((id) => encounterService.getEncounterById(id).catch(() => null)),
+        );
+        const validExtras = extraEncounters.filter((e): e is EncounterItem => Boolean(e));
+        if (validExtras.length > 0) {
+          mergedEncounters = [...encList, ...validExtras];
+        }
+      }
+
+      setTriageEntries(triageList);
+      setEncounters(mergedEncounters);
     } catch (err: any) {
       console.error('Lỗi khi tải dữ liệu hàng đợi điều dưỡng:', err);
       showToast(err.message || 'Không thể tải dữ liệu hàng đợi từ hệ thống', 'error');
     } finally {
       if (!silent) setIsLoading(false);
     }
-  }, [dateParams]);
+  }, [dateParams, user?.role]);
 
   useWorkspaceRefresh(() => fetchData());
 
@@ -358,8 +387,13 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
     });
   }, [triageEntries, encounters]);
 
-  // Dữ liệu hiển thị (đã được lọc từ Backend theo dateFilterMode)
-  const scopedData = tableData;
+  // Dữ liệu hiển thị: tài khoản Nurse chỉ hiển thị đúng các ca được gán cho mình
+  const scopedData = useMemo(() => {
+    if (user?.role === 'NURSE' && user?.id) {
+      return tableData.filter((r) => r.assignedNurseUserId === user.id);
+    }
+    return tableData;
+  }, [tableData, user?.role, user?.id]);
 
   // Bộ lọc dữ liệu hiển thị theo Tab
   const filteredData = useMemo(() => {
@@ -450,8 +484,10 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
       try {
         await triageQueueService.startProcessing(row.queueEntryId);
         row.triageStatus = 'in_progress';
-      } catch (e) {
+      } catch (e: any) {
         console.warn('Lỗi start processing:', e);
+        showToast(e?.message || 'Không thể bắt đầu đo sinh hiệu cho ca này', 'error');
+        return;
       }
     }
     setSelectedRow(row);

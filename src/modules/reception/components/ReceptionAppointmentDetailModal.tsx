@@ -34,6 +34,7 @@ import {
   type EncounterItem,
   type EncounterVitalSession,
 } from '../../../services/encounter/encounter.service';
+import { queueTicketService } from '../../../services/queue/queue-ticket.service';
 
 interface ReceptionAppointmentDetailModalProps {
   isOpen: boolean;
@@ -68,6 +69,11 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
   const [sourceDiagnoses, setSourceDiagnoses] = useState<DiagnosisConclusionItem[]>([]);
   const [sourceTreatment, setSourceTreatment] = useState<TreatmentConsultationItem | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState<boolean>(false);
+  const [assignedNurseInfo, setAssignedNurseInfo] = useState<{
+    queueOrder: number;
+    status: string;
+    nurse: { userId: string; email: string; fullName?: string | null } | null;
+  } | null>(null);
 
   useEffect(() => {
     if (isOpen && appointment) {
@@ -97,6 +103,17 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
         setEncounter(null);
       }
 
+      // Tải thông tin y tá triage được phân công cho phiếu khám (nếu đã có QueueTicket)
+      const ticketId = appointment.queueTicket?.ticketId;
+      if (ticketId) {
+        queueTicketService
+          .getAssignedNurse(ticketId)
+          .then((res) => setAssignedNurseInfo(res?.triageAssignment ?? null))
+          .catch(() => setAssignedNurseInfo(null));
+      } else {
+        setAssignedNurseInfo(null);
+      }
+
       // Tải chi tiết ca khám gốc đối với ca tái khám
       const sourceEncId = (appointment as any).sourceEncounterId || (appointment as any).sourceEncounter?.encounterId;
       if (sourceEncId) {
@@ -122,6 +139,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
       setSourceEncounter(null);
       setSourceDiagnoses([]);
       setSourceTreatment(null);
+      setAssignedNurseInfo(null);
     }
   }, [isOpen, appointment]);
 
@@ -405,8 +423,8 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                     {appointment.patient?.gender === 'male'
                       ? 'Nam'
                       : appointment.patient?.gender === 'female'
-                      ? 'Nữ'
-                      : appointment.patient?.gender || '---'}
+                        ? 'Nữ'
+                        : appointment.patient?.gender || '---'}
                   </span>
                 </div>
                 <div>
@@ -431,33 +449,62 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
             )}
           </div>
 
-          {/* Block 2: Doctor */}
+          {/* Block 2: Doctor & Assigned Nurse */}
           <div className="p-4 rounded-2xl bg-white border border-slate-200/80 shadow-2xs space-y-3">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-900 border-b border-slate-100 pb-2">
               <Stethoscope className="w-4 h-4 text-blue-600" />
-              <span>Bác Sĩ Phụ Trách</span>
+              <span>Bác Sĩ & Điều Dưỡng Phụ Trách</span>
             </div>
 
-            <div>
-              <span className="text-slate-400 font-medium block">Bác sĩ khám:</span>
-              {appointment.doctor?.fullName ? (
-                <div className="mt-1">
-                  <span className="font-extrabold text-slate-900 text-sm">
-                    {appointment.doctor.title ? `${appointment.doctor.title} ` : ''}
-                    {appointment.doctor.fullName}
-                  </span>
-                  {appointment.doctor?.specialization && (
-                    <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-                      Chuyên khoa: {appointment.doctor.specialization}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <span className="text-slate-400 font-medium block">Bác sĩ khám:</span>
+                {appointment.doctor?.fullName ? (
+                  <div className="mt-1">
+                    <span className="font-extrabold text-slate-900 text-sm">
+                      {appointment.doctor.title ? `${appointment.doctor.title} ` : ''}
+                      {appointment.doctor.fullName}
                     </span>
-                  )}
-                </div>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 mt-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                  <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  Chưa tạo phiếu tiếp nhận khám (Lễ tân chỉ định khi tiếp đón)
-                </span>
-              )}
+                    {appointment.doctor?.specialization && (
+                      <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                        Chuyên khoa: {appointment.doctor.specialization}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 mt-1 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    Chưa tạo phiếu tiếp nhận khám (Lễ tân chỉ định khi tiếp đón)
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <span className="text-slate-400 font-medium block">Điều dưỡng: </span>
+                {assignedNurseInfo?.nurse ? (
+                  <div className="mt-1">
+                    <span className="font-extrabold text-slate-900 text-sm">
+                      {assignedNurseInfo.nurse.fullName || assignedNurseInfo.nurse.email}
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                      STT: <strong className="text-teal-700 font-mono">#{assignedNurseInfo.queueOrder}</strong>
+                      {' • '}
+                      {assignedNurseInfo.status === 'done'
+                        ? 'Đã đo sinh hiệu'
+                        : assignedNurseInfo.status === 'in_progress'
+                          ? 'Đang đo sinh hiệu'
+                          : assignedNurseInfo.status === 'called'
+                            ? 'Đã gọi đo'
+                            : 'Đang chờ đo'}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 mt-1 rounded-md text-[11px] font-medium bg-slate-50 text-slate-500 border border-slate-200">
+                    <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    Chưa phân công (Chờ hoàn tất tiếp nhận / thu phí)
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -498,10 +545,10 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               {typeof encounter?.chiefComplaint?.painLevel === 'number' && (
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${encounter.chiefComplaint.painLevel >= 7
-                      ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                      : encounter.chiefComplaint.painLevel >= 4
-                        ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
+                    : encounter.chiefComplaint.painLevel >= 4
+                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                     }`}
                 >
                   🔥 Mức đau: {encounter.chiefComplaint.painLevel}/10
@@ -700,24 +747,26 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                       <span className="text-[10px] font-mono text-teal-700 font-bold bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
                         Mã ca: {encounter.encounterCode}
                       </span>
-                      <Badge
-                        variant={
-                          encounter.status === 'finished'
-                            ? 'success'
-                            : encounter.status === 'in_progress'
-                              ? 'info'
-                              : 'warning'
-                        }
-                        size="sm"
-                      >
-                        {encounter.status === 'arrived'
-                          ? 'Đã tiếp nhận'
-                          : encounter.status === 'in_progress'
-                            ? 'Đang khám'
-                            : encounter.status === 'finished'
-                              ? 'Đã khám xong'
-                              : encounter.status}
-                      </Badge>
+                      {(() => {
+                        const statusMap: Record<string, { label: string; variant: 'success' | 'info' | 'warning' | 'critical' }> = {
+                          arrived: { label: 'Đang tiếp nhận', variant: 'warning' },
+                          registered: { label: 'Chờ đo sinh hiệu', variant: 'warning' },
+                          waiting_for_doctor: { label: 'Chờ bác sĩ khám', variant: 'info' },
+                          in_progress: { label: 'Đang khám', variant: 'info' },
+                          awaiting_diagnostics: { label: 'Chờ thực hiện CLS', variant: 'warning' },
+                          diagnostics_in_progress: { label: 'Đang thực hiện CLS', variant: 'info' },
+                          awaiting_review: { label: 'Đã có kết quả CLS', variant: 'info' },
+                          finished: { label: 'Đã khám xong', variant: 'success' },
+                          completed: { label: 'Đã khám xong', variant: 'success' },
+                          cancelled: { label: 'Đã hủy', variant: 'critical' },
+                        };
+                        const meta = statusMap[encounter.status] || { label: encounter.status, variant: 'warning' as const };
+                        return (
+                          <Badge variant={meta.variant} size="sm">
+                            {meta.label}
+                          </Badge>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -832,8 +881,8 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                             </span>
                             <span
                               className={`font-bold ${iv.verificationStatus === 'verified'
-                                  ? 'text-emerald-700'
-                                  : 'text-rose-600'
+                                ? 'text-emerald-700'
+                                : 'text-rose-600'
                                 }`}
                             >
                               {iv.verificationStatus === 'verified'
