@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { User, Stethoscope, FileText, Calendar, CheckCircle2, AlertTriangle, Trash2, Loader2, Lock, ChevronDown, ChevronUp } from 'lucide-react';
+import { User, Stethoscope, FileText, Calendar, CheckCircle2, AlertTriangle, Trash2, Loader2, Lock, FlaskConical } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import {
@@ -104,8 +104,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
 
   const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
 
-  // Tab con nội bộ: 'emr_summary' (Hồ sơ EMR & AI01) | 'clinical_orders' (Khám & Chỉ định)
-  const [activeSubTab, setActiveSubTab] = useState<'emr_summary' | 'clinical_orders'>('emr_summary');
+  // Tab con nội bộ: 'emr_summary' (Hồ sơ EMR & AI01) | 'clinical_exam' (Khám lâm sàng & Chẩn đoán) | 'test_orders' (Chỉ định CLS & Phiếu xét nghiệm)
+  const [activeSubTab, setActiveSubTab] = useState<'emr_summary' | 'clinical_exam' | 'test_orders'>('emr_summary');
 
   const effectiveCustomDate = useMemo(() => {
     if (customDate) return customDate;
@@ -1090,6 +1090,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
 
   const [showClinicalExamAfterOrder, setShowClinicalExamAfterOrder] = useState(false);
   const [showClinicalExamWhileWaiting, setShowClinicalExamWhileWaiting] = useState(false);
+  const [showTestOrderWhileWaiting, setShowTestOrderWhileWaiting] = useState(false);
   const [showAdditionalOrderForm, setShowAdditionalOrderForm] = useState(false);
   const activeEncounterStatus =
     verifiedEncounterDetail?.status ||
@@ -1380,7 +1381,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         handleSelectPatientId(targetEncId);
                       }
                     }
-                    setActiveSubTab('clinical_orders');
+                    setActiveSubTab('test_orders');
                     setTimeout(() => {
                       const el = document.getElementById('test-order-history-section');
                       if (el) {
@@ -1407,17 +1408,30 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                   <span>Hồ sơ bệnh nhân</span>
                 </button>
 
-                {/* Tab 2: Ghi nhận Khám lâm sàng & Chỉ định Cận lâm sàng */}
+                {/* Tab 2: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ (Bác sĩ Tim Mạch) */}
                 <button
                   type="button"
-                  onClick={() => setActiveSubTab('clinical_orders')}
-                  className={`flex-1 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeSubTab === 'clinical_orders'
+                  onClick={() => setActiveSubTab('clinical_exam')}
+                  className={`flex-1 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeSubTab === 'clinical_exam'
                     ? 'bg-white text-blue-700 shadow-xs border border-slate-200/60'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
                     }`}
                 >
                   <Stethoscope className="w-4 h-4 text-blue-600" />
-                  <span>Khám & Chỉ định CLS</span>
+                  <span>Khám lâm sàng</span>
+                </button>
+
+                {/* Tab 3: Chỉ định Cận lâm sàng & Tạo phiếu xét nghiệm */}
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('test_orders')}
+                  className={`flex-1 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeSubTab === 'test_orders'
+                    ? 'bg-white text-blue-700 shadow-xs border border-slate-200/60'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                    }`}
+                >
+                  <FlaskConical className="w-4 h-4 text-blue-600" />
+                  <span>Chỉ định xét nghiệm</span>
                   {existingTestOrders.length > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-700 font-extrabold">
                       {existingTestOrders.length}
@@ -1459,8 +1473,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                 </div>
               )}
 
-              {/* Tab 2: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ + Chỉ định Cận lâm sàng + Phiếu đã lập */}
-              {activeSubTab === 'clinical_orders' && (
+              {/* Tab 2: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ (Bác sĩ Tim Mạch) */}
+              {activeSubTab === 'clinical_exam' && (
                 <div className="space-y-6 animate-in fade-in duration-150">
                   {isEncounterClosed ? (
                     <>
@@ -1476,7 +1490,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                                 : 'Ca khám đã hoàn tất'}
                             </p>
                             <p className="text-xs text-slate-600 mt-0.5">
-                              Phiếu khám lâm sàng, chẩn đoán sơ bộ và chỉ định cận lâm sàng đã được khóa ở chế độ chỉ xem.
+                              Phiếu khám lâm sàng và chẩn đoán sơ bộ đã được khóa ở chế độ chỉ xem.
                             </p>
                           </div>
                         </div>
@@ -1506,113 +1520,128 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       />
                     </>
                   ) : isWaitingForVitals ? (
-                    <div className="space-y-4">
-                      <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-1">
-                          <h3 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
-                            <Stethoscope className="w-4 h-4 text-blue-700" />
-                            <span>Ghi nhận Khám lâm sàng </span>
-                          </h3>
-                          <p className="text-xs text-slate-500 font-medium">
-                            {activeEncounterStatus === 'arrived'
-                              ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
-                              : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám và chỉ định CLS.'}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                          <span className="px-3 py-1.5 bg-slate-100 text-slate-600 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>
-                              {activeEncounterStatus === 'arrived'
-                                ? 'Chờ hoàn tất tiếp nhận'
-                                : 'Chờ đo sinh hiệu (Chỉ xem)'}
-                            </span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowClinicalExamWhileWaiting((prev) => !prev)}
-                            className="px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                          >
-                            <span>{showClinicalExamWhileWaiting ? 'Thu gọn' : 'Mở xem'}</span>
-                            {showClinicalExamWhileWaiting ? (
-                              <ChevronUp className="w-3.5 h-3.5" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
+                    <ClinicalExamForm
+                      encounterId={activeEncounterId}
+                      patientPosition={patientPosition}
+                      setPatientPosition={setPatientPosition}
+                      inspectionFindings={inspectionFindings}
+                      setInspectionFindings={setInspectionFindings}
+                      palpationFindings={palpationFindings}
+                      setPalpationFindings={setPalpationFindings}
+                      percussionFindings={percussionFindings}
+                      setPercussionFindings={setPercussionFindings}
+                      auscultationFindings={auscultationFindings}
+                      setAuscultationFindings={setAuscultationFindings}
+                      clinicalNotes={clinicalNotes}
+                      setClinicalNotes={setClinicalNotes}
+                      clinicalExamNote={auscultationFindings}
+                      setClinicalExamNote={setAuscultationFindings}
+                      preliminaryDiag={preliminaryDiag}
+                      setPreliminaryDiag={setPreliminaryDiag}
+                      onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
+                      examWarningMsg={examWarningMsg}
+                      readOnly
+                      readOnlyLabel={
+                        activeEncounterStatus === 'arrived'
+                          ? 'Chờ hoàn tất tiếp nhận'
+                          : 'Chờ đo sinh hiệu (Chỉ xem)'
+                      }
+                      collapsible
+                      isCollapsed={!showClinicalExamWhileWaiting}
+                      onToggleCollapse={() => setShowClinicalExamWhileWaiting((prev) => !prev)}
+                      subtitleOverride={
+                        activeEncounterStatus === 'arrived'
+                          ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
+                          : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám.'
+                      }
+                    />
+                  ) : (
+                    <ClinicalExamForm
+                      encounterId={activeEncounterId}
+                      patientPosition={patientPosition}
+                      setPatientPosition={setPatientPosition}
+                      inspectionFindings={inspectionFindings}
+                      setInspectionFindings={setInspectionFindings}
+                      palpationFindings={palpationFindings}
+                      setPalpationFindings={setPalpationFindings}
+                      percussionFindings={percussionFindings}
+                      setPercussionFindings={setPercussionFindings}
+                      auscultationFindings={auscultationFindings}
+                      setAuscultationFindings={setAuscultationFindings}
+                      clinicalNotes={clinicalNotes}
+                      setClinicalNotes={setClinicalNotes}
+                      clinicalExamNote={auscultationFindings}
+                      setClinicalExamNote={setAuscultationFindings}
+                      preliminaryDiag={preliminaryDiag}
+                      setPreliminaryDiag={setPreliminaryDiag}
+                      onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
+                      examWarningMsg={examWarningMsg}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Tab 3: Chỉ định Cận lâm sàng & Tạo phiếu xét nghiệm + Phiếu Chỉ Định Đã Lập Của Ca Khám */}
+              {activeSubTab === 'test_orders' && (
+                <div className="space-y-6 animate-in fade-in duration-150">
+                  {isEncounterClosed ? (
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5 flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5" />
                       </div>
-
-                      {showClinicalExamWhileWaiting && (
-                        <ClinicalExamForm
-                          encounterId={activeEncounterId}
-                          patientPosition={patientPosition}
-                          setPatientPosition={setPatientPosition}
-                          inspectionFindings={inspectionFindings}
-                          setInspectionFindings={setInspectionFindings}
-                          palpationFindings={palpationFindings}
-                          setPalpationFindings={setPalpationFindings}
-                          percussionFindings={percussionFindings}
-                          setPercussionFindings={setPercussionFindings}
-                          auscultationFindings={auscultationFindings}
-                          setAuscultationFindings={setAuscultationFindings}
-                          clinicalNotes={clinicalNotes}
-                          setClinicalNotes={setClinicalNotes}
-                          clinicalExamNote={auscultationFindings}
-                          setClinicalExamNote={setAuscultationFindings}
-                          preliminaryDiag={preliminaryDiag}
-                          setPreliminaryDiag={setPreliminaryDiag}
-                          onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
-                          examWarningMsg={examWarningMsg}
-                          readOnly
-                          readOnlyLabel={
-                            activeEncounterStatus === 'arrived'
-                              ? 'Chờ hoàn tất tiếp nhận'
-                              : 'Chờ đo sinh hiệu (Chỉ xem)'
-                          }
-                        />
-                      )}
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">
+                          {activeEncounterStatus === 'cancelled'
+                            ? 'Ca khám đã hủy'
+                            : 'Ca khám đã hoàn tất'}
+                        </p>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Chỉ định cận lâm sàng đã được khóa ở chế độ chỉ xem.
+                        </p>
+                      </div>
                     </div>
+                  ) : isWaitingForVitals ? (
+                    <TestOrderCreationCard
+                      services={servicesCatalog}
+                      isLoadingServices={isLoadingServices}
+                      selectedTestTypeIds={selectedTestTypeIds}
+                      onToggleCatalogItem={handleToggleCatalogItem}
+                      totalEstimatedCost={totalEstimatedCost}
+                      orderNotes={orderNotes}
+                      setOrderNotes={setOrderNotes}
+                      isSubmittingOrder={isSubmittingOrder}
+                      submitSuccessMsg={submitSuccessMsg}
+                      submitErrorMsg={submitErrorMsg}
+                      onSubmitOrder={handleConfirmDiagnosis}
+                      readOnly
+                      readOnlyLabel={
+                        activeEncounterStatus === 'arrived'
+                          ? 'Chờ hoàn tất tiếp nhận'
+                          : 'Chờ đo sinh hiệu (Chỉ xem)'
+                      }
+                      collapsible
+                      isCollapsed={!showTestOrderWhileWaiting}
+                      onToggleCollapse={() => setShowTestOrderWhileWaiting((prev) => !prev)}
+                      subtitleOverride={
+                        activeEncounterStatus === 'arrived'
+                          ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
+                          : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'
+                      }
+                    />
                   ) : !hasConfirmedOrderOrResult ? (
-                    <>
-                      {/* Component 4: Doctor Clinical Examination & Preliminary Diagnosis */}
-                      <ClinicalExamForm
-                        encounterId={activeEncounterId}
-                        patientPosition={patientPosition}
-                        setPatientPosition={setPatientPosition}
-                        inspectionFindings={inspectionFindings}
-                        setInspectionFindings={setInspectionFindings}
-                        palpationFindings={palpationFindings}
-                        setPalpationFindings={setPalpationFindings}
-                        percussionFindings={percussionFindings}
-                        setPercussionFindings={setPercussionFindings}
-                        auscultationFindings={auscultationFindings}
-                        setAuscultationFindings={setAuscultationFindings}
-                        clinicalNotes={clinicalNotes}
-                        setClinicalNotes={setClinicalNotes}
-                        clinicalExamNote={auscultationFindings}
-                        setClinicalExamNote={setAuscultationFindings}
-                        preliminaryDiag={preliminaryDiag}
-                        setPreliminaryDiag={setPreliminaryDiag}
-                        onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
-                        examWarningMsg={examWarningMsg}
-                      />
-
-                      {/* Component 5: Test Order Creation Form */}
-                      <TestOrderCreationCard
-                        services={servicesCatalog}
-                        isLoadingServices={isLoadingServices}
-                        selectedTestTypeIds={selectedTestTypeIds}
-                        onToggleCatalogItem={handleToggleCatalogItem}
-                        totalEstimatedCost={totalEstimatedCost}
-                        orderNotes={orderNotes}
-                        setOrderNotes={setOrderNotes}
-                        isSubmittingOrder={isSubmittingOrder}
-                        submitSuccessMsg={submitSuccessMsg}
-                        submitErrorMsg={submitErrorMsg}
-                        onSubmitOrder={handleConfirmDiagnosis}
-                      />
-                    </>
+                    <TestOrderCreationCard
+                      services={servicesCatalog}
+                      isLoadingServices={isLoadingServices}
+                      selectedTestTypeIds={selectedTestTypeIds}
+                      onToggleCatalogItem={handleToggleCatalogItem}
+                      totalEstimatedCost={totalEstimatedCost}
+                      orderNotes={orderNotes}
+                      setOrderNotes={setOrderNotes}
+                      isSubmittingOrder={isSubmittingOrder}
+                      submitSuccessMsg={submitSuccessMsg}
+                      submitErrorMsg={submitErrorMsg}
+                      onSubmitOrder={handleConfirmDiagnosis}
+                    />
                   ) : (
                     <>
                       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1624,27 +1653,14 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                             <p className="text-sm font-bold text-emerald-900">
                               {currentWorkflowState === 'completed'
                                 ? 'Bệnh nhân đã có kết quả Cận lâm sàng'
-                                : 'Đã xác nhận Khám lâm sàng & Chỉ định Cận lâm sàng'}
+                                : 'Đã xác nhận Chỉ định Cận lâm sàng'}
                             </p>
-                            {(isClinicalExamIncomplete || currentWorkflowState !== 'completed') && (
-                              <p className="text-xs text-emerald-700 mt-0.5">
-                                {isClinicalExamIncomplete
-                                  ? 'Bác sĩ chưa ghi nhận thông tin Khám lâm sàng thực thể. Vui lòng bổ sung ở biểu mẫu bên dưới.'
-                                  : 'Phiếu chỉ định đã được xác nhận cho ca khám này. Chi tiết các dịch vụ đã chỉ định hiển thị ở danh sách bên dưới.'}
-                              </p>
-                            )}
+                            <p className="text-xs text-emerald-700 mt-0.5">
+                              Phiếu chỉ định đã được xác nhận cho ca khám này. Chi tiết các dịch vụ đã chỉ định hiển thị ở danh sách bên dưới.
+                            </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                          {!isClinicalExamIncomplete && (
-                            <button
-                              type="button"
-                              onClick={() => setShowClinicalExamAfterOrder((prev) => !prev)}
-                              className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100/60 text-emerald-800 border border-emerald-300 text-xs font-bold transition-colors cursor-pointer"
-                            >
-                              {showClinicalExamAfterOrder ? 'Ẩn Khám lâm sàng' : 'Xem / Sửa Khám lâm sàng'}
-                            </button>
-                          )}
                           {canOrderAdditionalTests && (
                             <button
                               type="button"
@@ -1665,30 +1681,6 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                           )}
                         </div>
                       </div>
-
-                      {(isClinicalExamIncomplete || showClinicalExamAfterOrder) && (
-                        <ClinicalExamForm
-                          encounterId={activeEncounterId}
-                          patientPosition={patientPosition}
-                          setPatientPosition={setPatientPosition}
-                          inspectionFindings={inspectionFindings}
-                          setInspectionFindings={setInspectionFindings}
-                          palpationFindings={palpationFindings}
-                          setPalpationFindings={setPalpationFindings}
-                          percussionFindings={percussionFindings}
-                          setPercussionFindings={setPercussionFindings}
-                          auscultationFindings={auscultationFindings}
-                          setAuscultationFindings={setAuscultationFindings}
-                          clinicalNotes={clinicalNotes}
-                          setClinicalNotes={setClinicalNotes}
-                          clinicalExamNote={auscultationFindings}
-                          setClinicalExamNote={setAuscultationFindings}
-                          preliminaryDiag={preliminaryDiag}
-                          setPreliminaryDiag={setPreliminaryDiag}
-                          onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
-                          examWarningMsg={examWarningMsg}
-                        />
-                      )}
 
                       {canOrderAdditionalTests && showAdditionalOrderForm && (
                         <TestOrderCreationCard

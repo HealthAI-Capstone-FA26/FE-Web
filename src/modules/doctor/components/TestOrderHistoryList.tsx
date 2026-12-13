@@ -87,21 +87,21 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
           status: item.status,
           testType: item.service
             ? {
-                testTypeId: item.service.serviceId,
-                testCode: item.service.serviceCode,
-                testName: formatServiceName(item.service.serviceName),
-                category: 'Xét nghiệm',
-                price: item.service.price,
-              }
+              testTypeId: item.service.serviceId,
+              testCode: item.service.serviceCode,
+              testName: formatServiceName(item.service.serviceName),
+              category: 'Xét nghiệm',
+              price: item.service.price,
+            }
             : item.testType
-            ? {
+              ? {
                 testTypeId: item.testType.testTypeId,
                 testCode: item.testType.testCode,
                 testName: formatServiceName(item.testType.testName),
                 category: item.testType.category,
                 price: item.testType.price,
               }
-            : undefined,
+              : undefined,
           order: {
             orderId: order.orderId,
             orderCode: order.orderCode,
@@ -181,7 +181,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
         <div className="flex items-center gap-2 flex-wrap">
           <FileText className="w-4 h-4 text-blue-700 shrink-0" />
           <h4 className="text-sm font-extrabold text-slate-800">
-            Phiếu Chỉ Định Đã Lập Của Ca Khám
+            Phiếu Chỉ Định Đã Tạo
           </h4>
           <Badge variant="neutral" size="sm">
             {existingTestOrders.length} phiếu
@@ -329,13 +329,12 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
                     return (
                       <div
                         key={item.orderItemId}
-                        className={`px-4 py-3 transition-colors flex flex-col sm:grid sm:grid-cols-[minmax(0,1fr)_110px_140px_96px] sm:items-center gap-2.5 sm:gap-3 text-xs ${
-                          isOnHold
+                        className={`px-4 py-3 transition-colors flex flex-col sm:grid sm:grid-cols-[minmax(0,1fr)_110px_140px_96px] sm:items-center gap-2.5 sm:gap-3 text-xs ${isOnHold
                             ? 'bg-amber-50/50'
                             : isCancelled
-                            ? 'bg-slate-50/50 opacity-70'
-                            : 'bg-white hover:bg-slate-50/60'
-                        }`}
+                              ? 'bg-slate-50/50 opacity-70'
+                              : 'bg-white hover:bg-slate-50/60'
+                          }`}
                       >
                         {/* Col 1: Service Info */}
                         <div className="flex items-start gap-2.5 min-w-0">
@@ -366,9 +365,8 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
                         <div className="flex items-center justify-between sm:contents pl-7 sm:pl-0">
                           {/* Col 2: Unit Price */}
                           <div
-                            className={`font-mono font-bold text-xs tabular-nums whitespace-nowrap sm:text-right ${
-                              isCancelled ? 'line-through text-slate-400' : 'text-slate-800'
-                            }`}
+                            className={`font-mono font-bold text-xs tabular-nums whitespace-nowrap sm:text-right ${isCancelled ? 'line-through text-slate-400' : 'text-slate-800'
+                              }`}
                           >
                             {formatVnd(item.unitPrice)}
                           </div>

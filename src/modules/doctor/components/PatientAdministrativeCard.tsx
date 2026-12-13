@@ -811,7 +811,6 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
           { label: 'Họ và tên', value: overviewPatient?.fullName || patientDetail?.fullName || currentPatient?.name || '---' },
           { label: 'Giới tính / Tuổi', value: `${genderText} (${currentPatient?.age ?? '--'} tuổi)` },
           { label: 'Ngày sinh', value: formatDateDdMmYyyy(overviewPatient?.dateOfBirth || patientDetail?.dateOfBirth || currentPatient?.dob), mono: true },
-          { label: 'Nhóm máu', value: overviewPatient?.bloodType || patientDetail?.bloodType || currentPatient?.bloodType || 'Chưa cập nhật' },
           { label: 'Số điện thoại', value: patientDetail?.phoneNumber || '---', mono: true },
           { label: 'Email', value: patientDetail?.email || 'Chưa cập nhật' },
           { label: 'CCCD / CMND', value: patientDetail?.identityNumber || 'Chưa cập nhật', mono: true },
