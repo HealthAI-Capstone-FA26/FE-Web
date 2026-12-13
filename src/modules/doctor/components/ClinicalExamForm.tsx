@@ -59,6 +59,7 @@ interface ClinicalExamFormProps {
   onQuickDiagnosisSelect: (diagText: string, icd10Code?: string) => void;
   examWarningMsg?: string | null;
   readOnly?: boolean;
+  readOnlyLabel?: string;
 }
 
 export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
@@ -82,6 +83,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
   onQuickDiagnosisSelect,
   examWarningMsg,
   readOnly = false,
+  readOnlyLabel = 'Chỉ xem (Ca đã hoàn tất)',
 }) => {
   const [isSavingExam, setIsSavingExam] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
@@ -238,7 +240,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
           {readOnly ? (
             <span className="px-3 py-1.5 bg-slate-100 text-slate-600 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5" />
-              <span>Chỉ xem (Ca đã hoàn tất)</span>
+              <span>{readOnlyLabel}</span>
             </span>
           ) : (
             <button

@@ -146,7 +146,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const queueCounts = useMemo(() => {
     return {
       all: apiEncounters.length,
-      waiting: apiEncounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'arrived' || e.status === 'pending').length,
+      waiting: apiEncounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending').length,
       in_progress: apiEncounters.filter((e) => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress').length,
       awaiting_review: apiEncounters.filter((e) => e.status === 'awaiting_review').length,
       finished: apiEncounters.filter((e) => e.status === 'finished' || e.status === 'completed').length,
@@ -253,7 +253,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const filteredEncounters = useMemo(() => {
     let result = apiEncounters;
     if (statusFilter === 'waiting') {
-      result = result.filter(e => !e.status || e.status === 'waiting_for_doctor' || e.status === 'arrived' || e.status === 'pending');
+      result = result.filter(e => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending');
     } else if (statusFilter === 'in_progress') {
       result = result.filter(e => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress');
     } else if (statusFilter === 'awaiting_review') {
@@ -949,6 +949,18 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                       ) : enc.status === 'finished' || enc.status === 'completed' ? (
                         <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
                           Đã xong
+                        </span>
+                      ) : enc.status === 'cancelled' ? (
+                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">
+                          Đã hủy
+                        </span>
+                      ) : enc.status === 'registered' ? (
+                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          Chờ sinh hiệu
+                        </span>
+                      ) : enc.status === 'arrived' ? (
+                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                          Đang tiếp nhận
                         </span>
                       ) : (
                         <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">

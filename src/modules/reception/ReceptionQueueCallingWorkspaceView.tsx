@@ -22,7 +22,11 @@ import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/W
 import { LiquidChromeButton } from '../../components/common/LiquidChromeButton';
 import { queueTicketService, type QueueTicketItem } from '../../services/queue/queue-ticket.service';
 import { doctorService, type DoctorResponse } from '../../services/doctor/doctor.service';
-import { encounterService } from '../../services/encounter/encounter.service';
+import {
+  encounterService,
+  formatAssignedNurseMessage,
+  type CompleteRegistrationResponse,
+} from '../../services/encounter/encounter.service';
 import { getVietnameseVoice, speakVietnameseText } from '../../utils/vietnameseTts';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
 import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
@@ -479,7 +483,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
 
     // 4. Kiểm tra đầy đủ điều kiện và chuyển trạng thái Encounter: arrived -> registered
     // (Backend tự động chuyển Patient.status từ draft -> main và đẩy vào TriageQueueEntry)
-    await encounterService.completeRegistration(encId);
+    return await encounterService.completeRegistration(encId);
   };
 
   /** Sau khi tiếp nhận thành công -> tự động mở hóa đơn phí khám để thu tiền */
@@ -524,12 +528,18 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         // Nếu đã thanh toán từ trước (online)
         if (appointmentId) {
           const createdEnc = await encounterService.createFromPaidAppointment(appointmentId);
-          await completeEncounterRegistration(createdEnc, intakeData);
-          showToast('Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!', 'success');
+          const regRes = await completeEncounterRegistration(createdEnc, intakeData);
+          showToast(
+            formatAssignedNurseMessage(regRes, 'Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!'),
+            'success',
+          );
           fetchTickets(true);
         } else if (encounterId) {
-          await completeEncounterRegistration({ encounterId, patientId: intakeData?.patientId }, intakeData);
-          showToast('Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!', 'success');
+          const regRes = await completeEncounterRegistration({ encounterId, patientId: intakeData?.patientId }, intakeData);
+          showToast(
+            formatAssignedNurseMessage(regRes, 'Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!'),
+            'success',
+          );
           fetchTickets(true);
         }
       }
@@ -629,8 +639,9 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         // Tạo Encounter chính thức sau khi examination fee của Appointment đã thanh toán
         const createdEnc = await encounterService.createFromPaidAppointment(apptId);
         // Chỉ gọi complete-registration nếu encounter đang ở trạng thái arrived
+        let regRes: CompleteRegistrationResponse | null = null;
         if (!createdEnc?.status || createdEnc.status === 'arrived') {
-          await completeEncounterRegistration(createdEnc, intakeToApply);
+          regRes = await completeEncounterRegistration(createdEnc, intakeToApply);
         }
         try {
           localStorage.removeItem(`pending_intake_${apptId}`);
@@ -638,10 +649,22 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         if (pendingPaymentTicket?.ticketId) {
           setPaidTicketIds((prev) => new Set(prev).add(pendingPaymentTicket.ticketId));
         }
-        showToast('Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.', 'success');
+        showToast(
+          formatAssignedNurseMessage(
+            regRes,
+            'Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.',
+          ),
+          'success',
+        );
       } else if (encId) {
-        await completeEncounterRegistration({ encounterId: encId, patientId: pId }, intakeToApply);
-        showToast('Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.', 'success');
+        const regRes = await completeEncounterRegistration({ encounterId: encId, patientId: pId }, intakeToApply);
+        showToast(
+          formatAssignedNurseMessage(
+            regRes,
+            'Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.',
+          ),
+          'success',
+        );
       } else {
         showToast('Thu tiền viện phí thành công!', 'success');
       }

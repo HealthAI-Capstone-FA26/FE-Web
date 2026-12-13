@@ -31,7 +31,7 @@ export const PatientQueueSidebar: React.FC<PatientQueueSidebarProps> = ({
   const counts = useMemo(() => {
     return {
       all: patientList.length,
-      waiting: patientList.filter(p => !p.status || p.status === 'waiting_for_doctor' || p.status === 'arrived' || p.status === 'pending').length,
+      waiting: patientList.filter(p => !p.status || p.status === 'waiting_for_doctor' || p.status === 'pending').length,
       in_progress: patientList.filter(p => p.status === 'in_progress' || p.status === 'awaiting_diagnostics' || p.status === 'diagnostics_in_progress').length,
       awaiting_review: patientList.filter(p => p.status === 'awaiting_review').length,
       finished: patientList.filter(p => p.status === 'finished' || p.status === 'completed').length,
@@ -43,7 +43,7 @@ export const PatientQueueSidebar: React.FC<PatientQueueSidebarProps> = ({
 
     // Lọc theo Segmented Pills
     if (statusFilter === 'waiting') {
-      result = result.filter(p => !p.status || p.status === 'waiting_for_doctor' || p.status === 'arrived' || p.status === 'pending');
+      result = result.filter(p => !p.status || p.status === 'waiting_for_doctor' || p.status === 'pending');
     } else if (statusFilter === 'in_progress') {
       result = result.filter(p => p.status === 'in_progress' || p.status === 'awaiting_diagnostics' || p.status === 'diagnostics_in_progress');
     } else if (statusFilter === 'awaiting_review') {
@@ -203,6 +203,18 @@ export const PatientQueueSidebar: React.FC<PatientQueueSidebarProps> = ({
                   ) : p.status === 'finished' || p.status === 'completed' ? (
                     <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
                       Đã xong
+                    </span>
+                  ) : p.status === 'cancelled' ? (
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200">
+                      Đã hủy
+                    </span>
+                  ) : p.status === 'registered' ? (
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                      Chờ sinh hiệu
+                    </span>
+                  ) : p.status === 'arrived' ? (
+                    <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                      Đang tiếp nhận
                     </span>
                   ) : (
                     <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">

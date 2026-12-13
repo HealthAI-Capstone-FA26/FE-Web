@@ -81,6 +81,32 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
               if (session.notes) {
                 setNotes((prev) => prev || session.notes || '');
               }
+              if (!patientRow.vitals && Array.isArray(session.observations)) {
+                const findVal = (...codes: string[]) => {
+                  const obs = session.observations?.find((o) =>
+                    o.item?.itemCode && codes.some((c) => c.toLowerCase() === o.item?.itemCode?.toLowerCase())
+                  );
+                  return obs?.observationValue !== undefined && obs?.observationValue !== null
+                    ? Number(obs.observationValue)
+                    : undefined;
+                };
+                const p = findVal('HR', 'PULSE');
+                const sys = findVal('SBP', 'BP_SYS', 'BP_SYSTOLIC');
+                const dia = findVal('DBP', 'BP_DIA', 'BP_DIASTOLIC');
+                const t = findVal('TEMP', 'TEMPERATURE');
+                const rr = findVal('RR', 'RESP', 'RESPIRATORY_RATE');
+                const sp = findVal('SPO2');
+                const h = findVal('HEIGHT');
+                const w = findVal('WEIGHT');
+                if (p !== undefined) setPulse((prev) => (prev === '' ? p : prev));
+                if (sys !== undefined) setBpSystolic((prev) => (prev === '' ? sys : prev));
+                if (dia !== undefined) setBpDiastolic((prev) => (prev === '' ? dia : prev));
+                if (t !== undefined) setTemp((prev) => (prev === '' ? t : prev));
+                if (rr !== undefined) setRespiratoryRate((prev) => (prev === '' ? rr : prev));
+                if (sp !== undefined) setSpo2((prev) => (prev === '' ? sp : prev));
+                if (h !== undefined) setHeight((prev) => (prev === '' ? h : prev));
+                if (w !== undefined) setWeight((prev) => (prev === '' ? w : prev));
+              }
             }
           })
           .catch(() => {});

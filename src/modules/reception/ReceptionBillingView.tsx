@@ -8,7 +8,12 @@ import {
 import { Badge, type BadgeVariant } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
-import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
+import {
+  encounterService,
+  formatAssignedNurseMessage,
+  type CompleteRegistrationResponse,
+  type EncounterItem,
+} from '../../services/encounter/encounter.service';
 import { patientService } from '../../services/patient/patient.service';
 import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
 import { consentService } from '../../services/consent/consent.service';
@@ -149,8 +154,9 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     }
 
     // 3. Hoàn tất đăng ký tiếp nhận -> Chuyển status arrived -> registered -> Hàng đợi Điều dưỡng
+    let registrationResult: CompleteRegistrationResponse | null = null;
     try {
-      await encounterService.completeRegistration(encId);
+      registrationResult = await encounterService.completeRegistration(encId);
     } catch (regErr: any) {
       console.warn('Lỗi completeRegistration tự động:', regErr);
     }
@@ -160,7 +166,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
       localStorage.removeItem(`pending_intake_${apptId}`);
     } catch {}
 
-    return createdEnc;
+    return { encounter: createdEnc, registrationResult };
   };
 
   /** Tự động tạo Encounter cho hóa đơn phí khám đã thanh toán */
@@ -182,8 +188,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
 
     setIsCreatingEncounterId(invoice.invoiceId);
     try {
-      await processPaidConsultationAppointment(apptId);
-      showToast('Đã khởi tạo ca khám (Encounter) và chuyển sang phòng Điều dưỡng thành công!', 'success');
+      const { registrationResult } = await processPaidConsultationAppointment(apptId);
+      showToast(
+        formatAssignedNurseMessage(
+          registrationResult,
+          'Đã khởi tạo ca khám (Encounter) và chuyển sang phòng Điều dưỡng thành công!',
+        ),
+        'success',
+      );
       await fetchInvoices();
     } catch (err: any) {
       console.error('Lỗi khởi tạo ca khám:', err);
@@ -783,8 +795,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
           // Tự động tạo Encounter và chuyển tiếp nếu là hóa đơn phí khám ban đầu
           if (apptId && !paidInv?.encounterId) {
             try {
-              await processPaidConsultationAppointment(apptId);
-              showToast('Đã thu tiền và tự động chuyển ca khám sang phòng Điều dưỡng thành công!', 'success');
+              const { registrationResult } = await processPaidConsultationAppointment(apptId);
+              showToast(
+                formatAssignedNurseMessage(
+                  registrationResult,
+                  'Đã thu tiền và tự động chuyển ca khám sang phòng Điều dưỡng thành công!',
+                ),
+                'success',
+              );
             } catch (encErr) {
               console.error('Lỗi tự động tạo Encounter sau thanh toán:', encErr);
             }
