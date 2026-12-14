@@ -21,6 +21,8 @@ import type { TimelineEvent, TimelineEventType } from '../../../services/doctor/
 import { resolveAttachmentUrl } from '../../../services/lab/lab-result.service';
 import { formatServiceName } from '../../../utils/serviceName';
 import { TIMELINE_TYPE_META, type IndexedTimelineEvent } from '../emrTimeline.utils';
+import { formatFindingSentence, parseStepFindings } from './cardiacExamConfig';
+import type { ExamStep } from './cardiacExamConfig';
 
 interface EmrTimelineEventProps {
   item: IndexedTimelineEvent;
@@ -110,15 +112,39 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
         : event.summary;
     }
     if (event.type === 'clinical_examination') {
-      return (
-        data.auscultationFindings ||
-        data.examinationFindings ||
-        event.summary ||
-        'Đã ghi nhận khám lâm sàng'
-      );
+      return 'Phiếu thăm khám lâm sàng tim mạch';
     }
     return event.summary || meta.label;
   })();
+
+  const clinicalSteps = (() => {
+    if (event.type !== 'clinical_examination') return [];
+    const defs: Array<{ step: ExamStep; label: string; raw?: string }> = [
+      { step: 'inspection', label: '1. Nhìn', raw: data.inspectionFindings },
+      { step: 'palpation', label: '2. Sờ', raw: data.palpationFindings },
+      { step: 'percussion', label: '3. Gõ', raw: data.percussionFindings },
+      {
+        step: 'auscultation',
+        label: '4. Nghe',
+        raw: data.auscultationFindings || data.examinationFindings,
+      },
+    ];
+    return defs
+      .filter((d) => Boolean(d.raw && d.raw.trim()))
+      .map((d) => ({
+        ...d,
+        parsed: parseStepFindings(d.step, d.raw || ''),
+      }));
+  })();
+
+  const clinicalAbnormalCount = clinicalSteps.reduce(
+    (sum, s) => sum + s.parsed.findings.filter((f) => f.isAbnormal).length,
+    0,
+  );
+  const clinicalParsedCount = clinicalSteps.reduce(
+    (sum, s) => sum + s.parsed.findings.length,
+    0,
+  );
 
   const hasDetails = (() => {
     switch (event.type) {
@@ -131,6 +157,8 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
           data.inspectionFindings ||
             data.palpationFindings ||
             data.percussionFindings ||
+            data.auscultationFindings ||
+            data.examinationFindings ||
             data.patientPosition ||
             data.clinicalNotes,
         );
@@ -174,6 +202,17 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
           }`}
         >
           {isEcgAbnormal ? 'Có bất thường' : 'Bình thường'}
+        </span>
+      );
+    }
+    if (event.type === 'clinical_examination' && clinicalParsedCount > 0) {
+      return clinicalAbnormalCount > 0 ? (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200">
+          {clinicalAbnormalCount} dấu hiệu bất thường
+        </span>
+      ) : (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          Bình thường
         </span>
       );
     }
@@ -307,32 +346,61 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
                 )}
 
                 {event.type === 'clinical_examination' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                    {data.inspectionFindings && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Nhìn:</span> {data.inspectionFindings}
-                      </p>
-                    )}
-                    {data.palpationFindings && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Sờ:</span> {data.palpationFindings}
-                      </p>
-                    )}
-                    {data.percussionFindings && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Gõ:</span> {data.percussionFindings}
-                      </p>
-                    )}
+                  <div className="space-y-2.5 text-xs">
                     {data.patientPosition && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Tư thế:</span> {data.patientPosition}
-                      </p>
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/90 border border-slate-200/80 text-[11px] font-medium text-slate-700">
+                        <span className="font-bold text-slate-500">Tư thế:</span>
+                        <span>{data.patientPosition}</span>
+                      </div>
                     )}
+
+                    {clinicalSteps.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {clinicalSteps.map(({ step, label, parsed }) => (
+                          <div
+                            key={step}
+                            className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1.5"
+                          >
+                            <div className="text-[11px] font-extrabold text-slate-700">
+                              {label}
+                            </div>
+                            {parsed.findings.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {parsed.findings.map((finding) => (
+                                  <span
+                                    key={finding.siteId}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                                      finding.isAbnormal
+                                        ? 'bg-orange-50 text-orange-800 border-orange-200'
+                                        : 'bg-emerald-50/80 text-emerald-800 border-emerald-200/80'
+                                    }`}
+                                  >
+                                    <span className="font-bold">
+                                      {finding.isAbnormal ? '!' : '✓'}
+                                    </span>
+                                    <span>{formatFindingSentence(finding)}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {parsed.extraNote && (
+                              <p className="text-[11px] text-slate-600 leading-relaxed">
+                                {parsed.findings.length > 0 && (
+                                  <span className="font-semibold text-slate-500">Ghi chú thêm: </span>
+                                )}
+                                {parsed.extraNote}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {data.clinicalNotes && (
-                      <p className="sm:col-span-2 italic text-slate-600">
-                        <span className="font-semibold not-italic text-slate-500">Ghi chú:</span>{' '}
-                        {data.clinicalNotes}
-                      </p>
+                      <div className="p-2.5 rounded-xl bg-purple-50/50 border border-purple-200/70 text-[11px] text-slate-700 leading-relaxed">
+                        <span className="font-bold text-purple-800">Nhận định lâm sàng: </span>
+                        <span>{data.clinicalNotes}</span>
+                      </div>
                     )}
                   </div>
                 )}
