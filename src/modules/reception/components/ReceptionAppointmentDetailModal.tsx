@@ -48,6 +48,7 @@ interface ReceptionAppointmentDetailModalProps {
   onConfirmMain?: (appointment: AppointmentItem) => void;
   onCallQueueTicket?: () => void;
   queueTicketCode?: string;
+  queueTicketId?: string;
 }
 
 export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetailModalProps> = ({
@@ -62,6 +63,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
   onConfirmMain,
   onCallQueueTicket,
   queueTicketCode,
+  queueTicketId,
 }) => {
   const [encounter, setEncounter] = useState<EncounterItem | null>(null);
   const [isLoadingEncounter, setIsLoadingEncounter] = useState<boolean>(false);
@@ -104,7 +106,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
       }
 
       // Tải thông tin y tá triage được phân công cho phiếu khám (nếu đã có QueueTicket)
-      const ticketId = appointment.queueTicket?.ticketId;
+      const ticketId = queueTicketId || appointment.queueTicket?.ticketId;
       if (ticketId) {
         queueTicketService
           .getAssignedNurse(ticketId)
@@ -141,7 +143,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
       setSourceTreatment(null);
       setAssignedNurseInfo(null);
     }
-  }, [isOpen, appointment]);
+  }, [isOpen, appointment, queueTicketId]);
 
   if (!isOpen || !appointment) return null;
 

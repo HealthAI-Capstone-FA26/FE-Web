@@ -1573,6 +1573,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               : undefined
           }
           queueTicketCode={detailModalTicket ? formatTicketCode(detailModalTicket) : undefined}
+          queueTicketId={detailModalTicket?.ticketId}
         />
       )}
     </div>

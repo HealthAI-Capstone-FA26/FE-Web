@@ -1102,6 +1102,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   const isWaitingForVitals =
     activeEncounterStatus === 'arrived' ||
     activeEncounterStatus === 'registered';
+  const isWaitingForDoctorStart = activeEncounterStatus === 'waiting_for_doctor';
+  const isLockedBeforeExamStart = isWaitingForVitals || isWaitingForDoctorStart;
   const canOrderAdditionalTests =
     !isEncounterClosed &&
     (activeEncounterStatus === 'in_progress' ||
@@ -1519,7 +1521,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         readOnly
                       />
                     </>
-                  ) : isWaitingForVitals ? (
+                  ) : isLockedBeforeExamStart ? (
                     <ClinicalExamForm
                       encounterId={activeEncounterId}
                       patientPosition={patientPosition}
@@ -1544,7 +1546,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       readOnlyLabel={
                         activeEncounterStatus === 'arrived'
                           ? 'Chờ hoàn tất tiếp nhận'
-                          : 'Chờ đo sinh hiệu (Chỉ xem)'
+                          : isWaitingForDoctorStart
+                            ? 'Chờ bắt đầu khám (Chỉ xem)'
+                            : 'Chờ đo sinh hiệu (Chỉ xem)'
                       }
                       collapsible
                       isCollapsed={!showClinicalExamWhileWaiting}
@@ -1552,7 +1556,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       subtitleOverride={
                         activeEncounterStatus === 'arrived'
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
-                          : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám.'
+                          : isWaitingForDoctorStart
+                            ? 'Vui lòng bấm "Bắt đầu khám" ở tab Hồ sơ bệnh nhân trước khi ghi nhận khám lâm sàng.'
+                            : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám.'
                       }
                     />
                   ) : (
@@ -1600,7 +1606,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         </p>
                       </div>
                     </div>
-                  ) : isWaitingForVitals ? (
+                  ) : isLockedBeforeExamStart ? (
                     <TestOrderCreationCard
                       services={servicesCatalog}
                       isLoadingServices={isLoadingServices}
@@ -1617,7 +1623,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       readOnlyLabel={
                         activeEncounterStatus === 'arrived'
                           ? 'Chờ hoàn tất tiếp nhận'
-                          : 'Chờ đo sinh hiệu (Chỉ xem)'
+                          : isWaitingForDoctorStart
+                            ? 'Chờ bắt đầu khám (Chỉ xem)'
+                            : 'Chờ đo sinh hiệu (Chỉ xem)'
                       }
                       collapsible
                       isCollapsed={!showTestOrderWhileWaiting}
@@ -1625,7 +1633,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       subtitleOverride={
                         activeEncounterStatus === 'arrived'
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
-                          : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'
+                          : isWaitingForDoctorStart
+                            ? 'Vui lòng bấm "Bắt đầu khám" ở tab Hồ sơ bệnh nhân trước khi chỉ định cận lâm sàng.'
+                            : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'
                       }
                     />
                   ) : !hasConfirmedOrderOrResult ? (

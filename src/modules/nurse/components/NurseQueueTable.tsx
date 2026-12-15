@@ -9,7 +9,6 @@ import {
   Loader2,
   Eye,
 } from 'lucide-react';
-import { Badge } from '../../../components/common/Badge';
 import { DataTable, type Column } from '../../../components/common/DataTable';
 import type { NursePatientRow } from '../../../services/encounter/encounter.service';
 
@@ -69,29 +68,6 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
     }
   };
 
-  const getPriorityBadge = (priority?: string) => {
-    switch (priority?.toLowerCase()) {
-      case 'emergency':
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200">
-            Cấp cứu
-          </span>
-        );
-      case 'urgent':
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
-            Khẩn cấp
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-            Thường
-          </span>
-        );
-    }
-  };
-
   const getTriageStatusBadge = (triageStatus?: string, rowStatus?: string) => {
     switch (triageStatus) {
       case 'waiting':
@@ -136,22 +112,24 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
 
   const columns: Column<NursePatientRow>[] = [
     {
-      header: 'STT & Ưu tiên',
+      header: 'STT (Triage)',
       cell: (row) => {
         const isToday = isSameDayAsToday(row.arrivedAt);
         return (
           <div className="flex flex-col items-start gap-1">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               <span className="font-black text-slate-900 font-mono text-sm">
                 {row.queueOrder !== undefined ? `#${String(row.queueOrder).padStart(2, '0')}` : '---'}
               </span>
               {!isToday && (
-                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-purple-100 text-purple-700 border border-purple-200" title="Ca từ ngày hôm trước chưa hoàn tất">
+                <span
+                  className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-200"
+                  title="Ca từ ngày hôm trước chưa hoàn tất"
+                >
                   Tồn đọng
                 </span>
               )}
             </div>
-            {getPriorityBadge(row.priority)}
           </div>
         );
       },
@@ -173,7 +151,7 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
       ),
     },
     {
-      header: 'Bệnh Nhân',
+      header: 'Thông Tin Bệnh Nhân',
       cell: (row) => (
         <div className="whitespace-nowrap">
           <div className="flex items-center gap-1.5">
@@ -203,53 +181,6 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
           </div>
         </div>
       ),
-    },
-    {
-      header: 'Chỉ Số Sinh Hiệu',
-      cell: (row) => {
-        if (!row.vitals) {
-          return (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-              <Clock className="w-3 h-3 text-amber-600 animate-pulse" />
-              Chờ đo sinh hiệu
-            </span>
-          );
-        }
-
-        return (
-          <div className="text-xs space-y-0.5 whitespace-nowrap">
-            <div>
-              HA: <strong className="text-blue-900">{row.vitals.bpSystolic}/{row.vitals.bpDiastolic} mmHg</strong>
-              {' • '}
-              Mạch: <strong className="text-slate-800">{row.vitals.pulse} bpm</strong>
-            </div>
-            <div className="text-[11px] text-slate-600">
-              Nhiệt độ: <strong>{row.vitals.temp}°C</strong>
-              {' • '}
-              SpO2: <strong className={row.vitals.spo2 && row.vitals.spo2 < 95 ? 'text-rose-600 font-bold' : ''}>{row.vitals.spo2}%</strong>
-              {row.vitals.bmi ? (
-                <>
-                  {' • '}
-                  BMI: <strong>{row.vitals.bmi}</strong>
-                </>
-              ) : null}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      header: 'Cảnh Báo Sớm',
-      cell: (row) => {
-        if (!row.vitals) {
-          return <Badge variant="neutral" size="sm">Đang chờ</Badge>;
-        }
-        return (
-          <Badge variant={row.vitals.isAbnormal ? 'critical' : 'normal'} size="sm">
-            {row.vitals.isAbnormal ? 'Cảnh báo bất thường!' : 'Sinh hiệu ổn định'}
-          </Badge>
-        );
-      },
     },
     {
       header: 'Thao Tác',
@@ -294,7 +225,7 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
                 ? 'Đo lại'
                 : row.triageStatus === 'in_progress'
                 ? 'Tiếp tục đo'
-                : 'Nhập sinh hiệu'}
+                : 'Đo sinh hiệu'}
             </span>
           </button>
 

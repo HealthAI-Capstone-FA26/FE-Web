@@ -45,6 +45,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
   // Quản lý các tab đã từng được mở (Lazy Mount + Keep-Alive)
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set([activeTabId]));
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const prevActiveTabRef = useRef<string>(activeTabId);
 
   useEffect(() => {
     if (activeTabId) {
@@ -54,6 +55,10 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
         next.add(activeTabId);
         return next;
       });
+      if (prevActiveTabRef.current !== activeTabId) {
+        prevActiveTabRef.current = activeTabId;
+        window.dispatchEvent(new CustomEvent('workspace-refresh'));
+      }
     }
   }, [activeTabId]);
 
