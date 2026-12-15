@@ -579,18 +579,27 @@ export const parseStepFindings = (
   const extraParts: string[] = [];
 
   for (const segment of segments) {
+    // Backend lưu dạng "[Loại] nội dung" — bỏ nhãn trước khi khớp; ý không khớp loại nào giữ nguyên.
+    const tagged = segment.match(/^\[([^\]]+)\]\s*(.*)$/);
+    const category = tagged?.[1].trim();
+    const body = tagged ? tagged[2].trim() : segment;
+    const candidates = category ? [body, `${category}: ${body}`] : [body];
+
     let matched: ExamFinding | null = null;
     for (const site of sites) {
       if (findingsBySite.has(site.id)) continue;
-      const parsed = tryParseSegmentForSite(segment, site);
-      if (parsed) {
-        matched = parsed;
-        findingsBySite.set(site.id, parsed);
-        break;
+      for (const text of candidates) {
+        const parsed = tryParseSegmentForSite(text, site);
+        if (parsed) {
+          matched = parsed;
+          findingsBySite.set(site.id, parsed);
+          break;
+        }
       }
+      if (matched) break;
     }
     if (!matched) {
-      extraParts.push(segment);
+      extraParts.push(category === 'Khác' ? body : segment);
     }
   }
 

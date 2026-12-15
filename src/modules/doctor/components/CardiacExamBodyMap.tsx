@@ -147,17 +147,26 @@ export const CardiacExamBodyMap: React.FC<CardiacExamBodyMapProps> = ({
     (o) => o.id === selectedFinding?.valueId
   );
 
-  const generatedStepText = useMemo(() => {
+  const generatedFindings = useMemo(() => {
     const order = currentSites.map((s) => s.id);
     return [...currentFindings]
       .sort((a, b) => order.indexOf(a.siteId) - order.indexOf(b.siteId))
-      .map((f) => formatFindingSentence(f))
-      .filter(Boolean)
-      .join('; ');
+      .map((finding) => {
+        const site = currentSites.find((item) => item.id === finding.siteId);
+        const sentence = formatFindingSentence(finding);
+        if (!site || !sentence) return null;
+        const prefixedLabel = `${site.label}:`;
+        return {
+          siteLabel: site.label,
+          sentence: sentence.startsWith(prefixedLabel)
+            ? sentence.slice(prefixedLabel.length).trim()
+            : sentence,
+        };
+      })
+      .filter((finding): finding is { siteLabel: string; sentence: string } => finding !== null);
   }, [currentFindings, currentSites]);
 
   const handleSelectSite = (siteId: string) => {
-    if (readOnly) return;
     setSelectedSiteByStep((prev) => ({ ...prev, [activeStep]: siteId }));
   };
 
@@ -165,7 +174,6 @@ export const CardiacExamBodyMap: React.FC<CardiacExamBodyMapProps> = ({
     e: React.KeyboardEvent<SVGGElement>,
     siteId: string
   ) => {
-    if (readOnly) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       handleSelectSite(siteId);
@@ -430,12 +438,12 @@ export const CardiacExamBodyMap: React.FC<CardiacExamBodyMapProps> = ({
                   <g
                     key={site.id}
                     role="button"
-                    tabIndex={readOnly ? -1 : 0}
+                    tabIndex={0}
                     aria-label={`${site.label} - ${statusLabel}`}
                     aria-pressed={isSelected}
                     onClick={() => handleSelectSite(site.id)}
                     onKeyDown={(e) => handleSiteKeyDown(e, site.id)}
-                    className={readOnly ? 'cursor-default' : 'cursor-pointer focus:outline-none'}
+                    className="cursor-pointer focus:outline-none"
                   >
                     {/* Vùng bấm tối thiểu >= 32px (đường kính 36px) */}
                     <circle
@@ -507,7 +515,6 @@ export const CardiacExamBodyMap: React.FC<CardiacExamBodyMapProps> = ({
                 <button
                   key={site.id}
                   type="button"
-                  disabled={readOnly}
                   onClick={() => handleSelectSite(site.id)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors flex items-center gap-1 cursor-pointer disabled:cursor-default ${
                     isSelected
@@ -670,7 +677,13 @@ export const CardiacExamBodyMap: React.FC<CardiacExamBodyMapProps> = ({
             <span>Kết quả từ hình ({stepMeta?.label}):</span>
           </div>
           <div className="min-h-[54px] p-2 rounded-lg bg-slate-50 border border-slate-100 text-xs font-medium text-slate-700 leading-relaxed">
-            {generatedStepText || (
+            {generatedFindings.length > 0 ? generatedFindings.map((finding, index) => (
+              <React.Fragment key={`${finding.siteLabel}-${index}`}>
+                {index > 0 && '; '}
+                <strong className="font-bold text-slate-900">{finding.siteLabel}:</strong>{' '}
+                {finding.sentence}
+              </React.Fragment>
+            )) : (
               <span className="text-slate-400 italic">
                 Chưa chọn điểm khám nào trên sơ đồ ở bước này.
               </span>

@@ -108,6 +108,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
   onExamSaved,
 }) => {
   const [isSavingExam, setIsSavingExam] = useState(false);
+  const [isCompletingExam, setIsCompletingExam] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
   const [icd10Search, setIcd10Search] = useState('');
@@ -253,11 +254,8 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
     if (setClinicalExamNote) setClinicalExamNote(val);
   };
 
-  const handleSaveOnlyClinicalExam = async () => {
-    if (!encounterId) return;
-
+  const getMissingExamFields = () => {
     const missingErrors: string[] = [];
-
     if (!patientPosition.trim()) {
       missingErrors.push('Tư thế người bệnh khi khám');
     }
@@ -279,12 +277,6 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
         missingErrors.push(`${stepMeta.label} (thiếu: ${missingSites.join(', ')})`);
       }
 
-      if (stepMeta.id === 'auscultation') {
-        const rhythmFinding = findings.find((f) => f.siteId === 'heart_rhythm');
-        if (rhythmFinding && (rhythmFinding.numericValue === undefined || rhythmFinding.numericValue <= 0)) {
-          missingErrors.push('Tần số tim (lần/phút) ở bước 4. Nghe');
-        }
-      }
     }
 
     if (!clinicalNotes.trim()) {
@@ -294,19 +286,11 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
     if (initialDiagnoses.length === 0 && !preliminaryDiag.trim()) {
       missingErrors.push('Chẩn đoán sơ bộ của Bác sĩ');
     }
+    return missingErrors;
+  };
 
-    if (missingErrors.length > 0) {
-      const onlyMissingHeartRate =
-        missingErrors.length === 1 &&
-        missingErrors[0] === 'Tần số tim (lần/phút) ở bước 4. Nghe';
-      setSaveErrorMsg(
-        onlyMissingHeartRate
-          ? 'Vui lòng nhập Tần số tim (lần/phút) ở bước 4. Nghe → Nhịp tim trước khi lưu.'
-          : 'Vui lòng nhập đầy đủ thông tin khám lâm sàng trước khi lưu.'
-      );
-      return;
-    }
-
+  const handleSaveOnlyClinicalExam = async () => {
+    if (!encounterId) return false;
     const hasExamFields = Boolean(
       patientPosition.trim() ||
       inspectionFindings.trim() ||
@@ -319,7 +303,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
 
     if (!hasExamFields && !hasInitialDiagnosis) {
       setSaveErrorMsg('Vui lòng nhập ít nhất một nội dung khám (tư thế, nhìn, sờ, gõ, nghe, nhận định hoặc chẩn đoán sơ bộ).');
-      return;
+      return false;
     }
 
     setIsSavingExam(true);
@@ -372,7 +356,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
         await initialDiagnosisService.upsertInitialDiagnosis(encounterId, preliminaryDiag);
       }
 
-      setSaveSuccessMsg('Đã lưu đầy đủ kết quả khám thực thể lâm sàng và chẩn đoán sơ bộ thành công!');
+      setSaveSuccessMsg('Đã lưu nháp khám lâm sàng và chẩn đoán sơ bộ. Bạn vẫn có thể tiếp tục chỉnh sửa.');
       setDeletedDiagnosisIds([]);
 
       // 3. Gọi lại GET để đồng bộ dữ liệu mới nhất từ DB cho đúng từng mục
@@ -421,11 +405,39 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
         setPreliminaryDiag(savedDiagText);
       }
       onExamSaved?.();
+      return true;
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || 'Không thể lưu khám lâm sàng';
       setSaveErrorMsg(`Lỗi lưu khám: ${msg}`);
+      return false;
     } finally {
       setIsSavingExam(false);
+    }
+  };
+
+  const handleCompleteClinicalExam = async () => {
+    if (!encounterId) return;
+    const missingErrors = getMissingExamFields();
+    if (missingErrors.length > 0) {
+      setSaveErrorMsg(`Chưa thể hoàn tất khám. Vui lòng bổ sung: ${missingErrors.join('; ')}.`);
+      return;
+    }
+
+    const saved = await handleSaveOnlyClinicalExam();
+    if (!saved) return;
+
+    setIsCompletingExam(true);
+    setSaveSuccessMsg(null);
+    setSaveErrorMsg(null);
+    try {
+      await clinicalExamService.completeClinicalExamination(encounterId);
+      setSaveSuccessMsg('Đã hoàn tất khám lâm sàng. Phiếu khám và chẩn đoán sơ bộ đã được khóa; có thể chuyển sang chỉ định.');
+      onExamSaved?.();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || 'Không thể hoàn tất khám lâm sàng';
+      setSaveErrorMsg(`Lỗi hoàn tất khám: ${msg}`);
+    } finally {
+      setIsCompletingExam(false);
     }
   };
 
@@ -449,20 +461,28 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               <span>{readOnlyLabel}</span>
             </span>
           ) : (
-            <button
-              type="button"
-              onClick={handleSaveOnlyClinicalExam}
-              disabled={isSavingExam || !encounterId}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
-              title="Lưu kết quả"
-            >
-              {isSavingExam ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Save className="w-3.5 h-3.5" />
-              )}
-              <span>{isSavingExam ? 'Đang lưu...' : 'Lưu khám'}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveOnlyClinicalExam}
+                disabled={isSavingExam || isCompletingExam || !encounterId}
+                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
+                title="Lưu nháp khám"
+              >
+                {isSavingExam ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{isSavingExam ? 'Đang lưu...' : 'Lưu nháp'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCompleteClinicalExam}
+                disabled={isSavingExam || isCompletingExam || !encounterId}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
+                title="Hoàn tất để chuyển sang chỉ định"
+              >
+                {isCompletingExam ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>{isCompletingExam ? 'Đang hoàn tất...' : 'Hoàn tất khám'}</span>
+              </button>
+            </div>
           )}
           {collapsible && onToggleCollapse && (
             <button
@@ -497,7 +517,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
             </div>
           )}
 
-          <fieldset disabled={readOnly} className="space-y-6 disabled:opacity-90 border-0 p-0 m-0 min-w-0">
+          <div className={`space-y-6 border-0 p-0 m-0 min-w-0 ${readOnly ? 'opacity-90' : ''}`}>
             {/* ── MỤC 1: TƯ THẾ NGƯỜI BỆNH ── */}
             <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2">
               <div className="flex items-center justify-between">
@@ -508,6 +528,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               </div>
               <input
                 type="text"
+                disabled={readOnly}
                 value={patientPosition}
                 onChange={(e) => setPatientPosition?.(e.target.value)}
                 placeholder="Ví dụ: Nằm ngửa, đầu cao 30 độ / Ngồi thẳng / Nằm nghiêng trái..."
@@ -524,6 +545,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                   <button
                     key={pos}
                     type="button"
+                    disabled={readOnly}
                     onClick={() => setPatientPosition?.(pos)}
                     className={`px-2 py-0.5 text-[10px] font-semibold rounded-lg border transition-colors cursor-pointer ${patientPosition === pos
                       ? 'bg-blue-600 text-white border-blue-600'
@@ -567,6 +589,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               </div>
               <textarea
                 rows={2}
+                disabled={readOnly}
                 value={clinicalNotes}
                 onChange={(e) => setClinicalNotes?.(e.target.value)}
                 placeholder="Tóm tắt hội chứng nghi ngờ (hội chứng suy tim, hẹp/hở van, đau ngực do thiếu máu cơ tim...)"
@@ -707,7 +730,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                 </div>
               )}
             </div>
-          </fieldset>
+          </div>
         </>
       )}
     </div>
