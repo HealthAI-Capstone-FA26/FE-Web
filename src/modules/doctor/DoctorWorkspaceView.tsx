@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Stethoscope, FileText, Pill, Activity, Calendar, QrCode } from 'lucide-react';
+import { Stethoscope, FileText, Activity, Calendar, QrCode } from 'lucide-react';
 import { EcgWorkspacePage } from '../lab/ecg/EcgWorkspacePage';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { ZaloBotQrPanel } from '../../components/common/ZaloBotQrPanel';
 import { DoctorEMRView, type DoctorDateFilterMode } from './DoctorEMRView';
-import { DoctorDiagnosisView } from './DoctorDiagnosisView';
-import { DoctorPrescriptionView } from './DoctorPrescriptionView';
+import { DoctorDiagnosisContainerView } from './DoctorDiagnosisContainerView';
 import { useAuth } from '../../context/AuthContext';
 import { doctorService } from '../../services/doctor/doctor.service';
 import { doctorScheduleService } from '../../services/doctor/doctor-schedule.service';
@@ -137,12 +136,33 @@ export const DoctorWorkspaceView: React.FC = () => {
     fetchCount();
   }, [user?.doctorId, dateParams]);
 
-  const [, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Tương thích link cũ ?tab=prescription -> chuyển vào subtab prescription của tab Chẩn đoán bệnh
+  useEffect(() => {
+    if (searchParams.get('tab') === 'prescription') {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', 'icd10-diagnosis');
+        next.set('subtab', 'prescription');
+        return next;
+      }, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const handleNavigateTab = useCallback((tabId: string) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('tab', tabId);
+      if (tabId === 'prescription') {
+        next.set('tab', 'icd10-diagnosis');
+        next.set('subtab', 'prescription');
+      } else if (tabId === 'icd10-diagnosis') {
+        next.set('tab', 'icd10-diagnosis');
+        next.set('subtab', 'diagnosis');
+      } else {
+        next.set('tab', tabId);
+        next.delete('subtab');
+      }
       return next;
     });
   }, [setSearchParams]);
@@ -163,22 +183,10 @@ export const DoctorWorkspaceView: React.FC = () => {
     },
     {
       id: 'icd10-diagnosis',
-      label: 'Chẩn đoán bệnh ',
+      label: 'Chẩn đoán bệnh',
       icon: FileText,
       component: (
-        <DoctorDiagnosisView
-          onNavigateTab={handleNavigateTab}
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
-        />
-      )
-    },
-    {
-      id: 'prescription',
-      label: 'Kê đơn thuốc & Ký số',
-      icon: Pill,
-      component: (
-        <DoctorPrescriptionView
+        <DoctorDiagnosisContainerView
           onNavigateTab={handleNavigateTab}
           dateFilterMode={dateFilterMode}
           customDate={customDate}

@@ -94,12 +94,14 @@ export interface DoctorPrescriptionViewProps {
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
+  subTabHeader?: React.ReactNode;
 }
 
 export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   onNavigateTab,
   dateFilterMode = 'today',
   customDate,
+  subTabHeader,
 }) => {
   const { user } = useAuth();
   const [, setSearchParams] = useSearchParams();
@@ -1533,6 +1535,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
 
         {/* Right Column: Prescription editor, directory selector, follow-up, signing (8 cols) */}
         <div className="lg:col-span-8 flex flex-col gap-6">
+          {subTabHeader}
 
           {/* Stepper Quy trình Kê đơn 3 bước */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-2.5">

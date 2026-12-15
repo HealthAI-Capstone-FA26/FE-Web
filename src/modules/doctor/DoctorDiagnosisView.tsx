@@ -75,12 +75,14 @@ export interface DoctorDiagnosisViewProps {
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
+  subTabHeader?: React.ReactNode;
 }
 
 export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   onNavigateTab,
   dateFilterMode = 'today',
   customDate,
+  subTabHeader,
 }) => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1040,6 +1042,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
         {/* Right column: Paraclinical Readiness, ICD-10 Diagnosis & Treatment Consultation (8 cols) */}
         <div className="lg:col-span-8 space-y-6">
+          {subTabHeader}
           {!currentPatient ? (
             <div className="bg-white p-12 rounded-3xl border border-slate-200/90 text-center space-y-4 shadow-xs">
               <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center">
