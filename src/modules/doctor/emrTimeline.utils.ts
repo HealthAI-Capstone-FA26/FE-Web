@@ -71,6 +71,7 @@ export interface TypedTimelineEventData {
   diagnosisType?: string;
   diagnosisName?: string;
   icd10Code?: string;
+  isPrimary?: boolean;
   notes?: string;
   conditionExplanation?: string;
   treatmentPlan?: string;

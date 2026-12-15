@@ -6,6 +6,7 @@ import {
   FileText,
   FlaskConical,
   HeartPulse,
+  Star,
   Stethoscope,
   Thermometer,
   Wind,
@@ -34,7 +35,16 @@ export const EmrTimelineSummary: React.FC<EmrTimelineSummaryProps> = ({ items, o
 
   const latestDiagnosis = [...items]
     .filter((i) => i.event.type === 'diagnosis')
-    .sort((a, b) => new Date(b.event.occurredAt).getTime() - new Date(a.event.occurredAt).getTime())[0];
+    .sort((a, b) => {
+      const typeWeight = (t?: string) => (t === 'final' ? 2 : t === 'initial' ? 1 : 0);
+      const tDiff = typeWeight(b.data.diagnosisType) - typeWeight(a.data.diagnosisType);
+      if (tDiff !== 0) return tDiff;
+
+      const pDiff = Number(Boolean(b.data.isPrimary)) - Number(Boolean(a.data.isPrimary));
+      if (pDiff !== 0) return pDiff;
+
+      return new Date(b.event.occurredAt).getTime() - new Date(a.event.occurredAt).getTime();
+    })[0];
 
   return (
     <div className="space-y-3.5">
@@ -208,9 +218,17 @@ export const EmrTimelineSummary: React.FC<EmrTimelineSummaryProps> = ({ items, o
             onClick={() => onJumpToEvent(latestDiagnosis.key)}
             className="w-full text-left p-2.5 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200/80 transition cursor-pointer space-y-1"
           >
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-amber-800">
-              <FileText className="w-3 h-3" />
-              <span>{latestDiagnosis.data.diagnosisType === 'final' ? 'Chính thức' : 'Sơ bộ'}</span>
+            <div className="flex items-center justify-between gap-1.5 text-[10px] font-bold uppercase text-amber-800">
+              <span className="inline-flex items-center gap-1.5">
+                <FileText className="w-3 h-3" />
+                <span>{latestDiagnosis.data.diagnosisType === 'final' ? 'Chính thức' : 'Sơ bộ'}</span>
+              </span>
+              {latestDiagnosis.data.isPrimary && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-extrabold normal-case">
+                  <Star className="w-2.5 h-2.5 fill-current" />
+                  <span>Chính</span>
+                </span>
+              )}
             </div>
             <div className="text-xs font-extrabold text-slate-900 leading-snug">
               {latestDiagnosis.data.diagnosisName || latestDiagnosis.event.summary}

@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Pill,
   Sparkles,
+  Star,
   Stethoscope,
   TestTube,
 } from 'lucide-react';
@@ -217,9 +218,18 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
       );
     }
     if (event.type === 'diagnosis') {
+      const isFinal = data.diagnosisType === 'final';
       return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-          {data.diagnosisType === 'final' ? 'Chẩn đoán chính thức' : 'Chẩn đoán sơ bộ'}
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+            {isFinal ? 'Chẩn đoán chính thức' : 'Chẩn đoán sơ bộ'}
+          </span>
+          {data.isPrimary && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-600 text-white">
+              <Star className="w-2.5 h-2.5 fill-current" />
+              <span>{isFinal ? 'Chính thức chính' : 'Sơ bộ chính'}</span>
+            </span>
+          )}
         </span>
       );
     }

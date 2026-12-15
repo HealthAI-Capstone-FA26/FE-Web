@@ -14,6 +14,8 @@ import {
   Lock,
   ChevronDown,
   ChevronUp,
+  Star,
+  Trash2,
 } from 'lucide-react';
 import { CardiacExamBodyMap } from './CardiacExamBodyMap';
 import {
@@ -34,6 +36,13 @@ export interface DynamicAiDiagnosis {
   diseaseName: string;
   confidenceScore: number;
   rationale: string;
+}
+
+interface DraftInitialDiagnosis {
+  diagnosisId?: string;
+  icd10Code: string;
+  diagnosisName: string;
+  isPrimary: boolean;
 }
 
 interface ClinicalExamFormProps {
@@ -67,6 +76,7 @@ interface ClinicalExamFormProps {
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   subtitleOverride?: string;
+  onExamSaved?: () => void;
 }
 
 export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
@@ -95,6 +105,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
   isCollapsed = false,
   onToggleCollapse,
   subtitleOverride,
+  onExamSaved,
 }) => {
   const [isSavingExam, setIsSavingExam] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
@@ -102,6 +113,54 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
   const [icd10Search, setIcd10Search] = useState('');
   const [icd10Results, setIcd10Results] = useState<Array<{ code: string; name: string }>>([]);
   const [isSearchingIcd, setIsSearchingIcd] = useState(false);
+  const [initialDiagnoses, setInitialDiagnoses] = useState<DraftInitialDiagnosis[]>([]);
+  const [deletedDiagnosisIds, setDeletedDiagnosisIds] = useState<string[]>([]);
+  const [savedPrimaryId, setSavedPrimaryId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!encounterId) {
+      setInitialDiagnoses([]);
+      setDeletedDiagnosisIds([]);
+      setSavedPrimaryId(null);
+      return;
+    }
+
+    initialDiagnosisService
+      .getByEncounterId(encounterId, { diagnosisType: 'initial' })
+      .then((list) => {
+        if (!active) return;
+        const initialOnly = (Array.isArray(list) ? list : []).filter(
+          (d) => d.diagnosisType === 'initial'
+        );
+        const mapped: DraftInitialDiagnosis[] = initialOnly.map((d) => ({
+          diagnosisId: d.diagnosisId,
+          icd10Code: d.icd10Code,
+          diagnosisName:
+            d.diagnosisName?.trim() ||
+            d.icd10?.descriptionVi?.trim() ||
+            d.icd10?.icd10Name?.trim() ||
+            d.icd10Code,
+          isPrimary: Boolean(d.isPrimary),
+        }));
+        if (mapped.length > 0 && !mapped.some((d) => d.isPrimary)) {
+          mapped[0].isPrimary = true;
+        }
+        setInitialDiagnoses(mapped);
+        setDeletedDiagnosisIds([]);
+        setSavedPrimaryId(mapped.find((d) => d.isPrimary)?.diagnosisId || null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setInitialDiagnoses([]);
+        setDeletedDiagnosisIds([]);
+        setSavedPrimaryId(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [encounterId]);
 
   useEffect(() => {
     const keyword = icd10Search.trim();
@@ -131,10 +190,60 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
     return () => clearTimeout(timer);
   }, [icd10Search]);
 
+  const syncPrimaryText = (list: DraftInitialDiagnosis[]) => {
+    const primary = list.find((d) => d.isPrimary) || list[0];
+    if (primary) {
+      onQuickDiagnosisSelect(primary.diagnosisName, primary.icd10Code);
+    } else {
+      setPreliminaryDiag('');
+    }
+  };
+
   const handleSelectInitialIcd = (item: { code: string; name: string }) => {
-    onQuickDiagnosisSelect(item.name, item.code);
+    const exists = initialDiagnoses.some(
+      (d) => d.icd10Code.toUpperCase() === item.code.toUpperCase()
+    );
+    if (!exists) {
+      const next: DraftInitialDiagnosis[] = [
+        ...initialDiagnoses,
+        {
+          icd10Code: item.code,
+          diagnosisName: item.name,
+          isPrimary: initialDiagnoses.length === 0,
+        },
+      ];
+      setInitialDiagnoses(next);
+      syncPrimaryText(next);
+    }
     setIcd10Search('');
     setIcd10Results([]);
+  };
+
+  const handleSetPrimaryDiagnosis = (icd10Code: string) => {
+    if (readOnly) return;
+    const next = initialDiagnoses.map((d) => ({
+      ...d,
+      isPrimary: d.icd10Code.toUpperCase() === icd10Code.toUpperCase(),
+    }));
+    setInitialDiagnoses(next);
+    syncPrimaryText(next);
+  };
+
+  const handleRemoveDiagnosis = (target: DraftInitialDiagnosis) => {
+    if (readOnly) return;
+    const remaining = initialDiagnoses.filter(
+      (d) => d.icd10Code.toUpperCase() !== target.icd10Code.toUpperCase()
+    );
+    if (target.diagnosisId) {
+      setDeletedDiagnosisIds((prev) =>
+        prev.includes(target.diagnosisId!) ? prev : [...prev, target.diagnosisId!]
+      );
+    }
+    if (remaining.length > 0 && !remaining.some((d) => d.isPrimary)) {
+      remaining[0] = { ...remaining[0], isPrimary: true };
+    }
+    setInitialDiagnoses(remaining);
+    syncPrimaryText(remaining);
   };
 
   // Đồng bộ giá trị khám nghe (auscultationFindings ưu tiên, fallback clinicalExamNote)
@@ -182,12 +291,19 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
       missingErrors.push('Tóm tắt diễn tiến & Nhận định lâm sàng');
     }
 
-    if (!preliminaryDiag.trim()) {
+    if (initialDiagnoses.length === 0 && !preliminaryDiag.trim()) {
       missingErrors.push('Chẩn đoán sơ bộ của Bác sĩ');
     }
 
     if (missingErrors.length > 0) {
-      setSaveErrorMsg('Vui lòng nhập đầy đủ thông tin khám lâm sàng trước khi lưu.');
+      const onlyMissingHeartRate =
+        missingErrors.length === 1 &&
+        missingErrors[0] === 'Tần số tim (lần/phút) ở bước 4. Nghe';
+      setSaveErrorMsg(
+        onlyMissingHeartRate
+          ? 'Vui lòng nhập Tần số tim (lần/phút) ở bước 4. Nghe → Nhịp tim trước khi lưu.'
+          : 'Vui lòng nhập đầy đủ thông tin khám lâm sàng trước khi lưu.'
+      );
       return;
     }
 
@@ -199,7 +315,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
       currentAuscultation.trim() ||
       clinicalNotes.trim()
     );
-    const hasInitialDiagnosis = Boolean(preliminaryDiag.trim());
+    const hasInitialDiagnosis = initialDiagnoses.length > 0 || Boolean(preliminaryDiag.trim());
 
     if (!hasExamFields && !hasInitialDiagnosis) {
       setSaveErrorMsg('Vui lòng nhập ít nhất một nội dung khám (tư thế, nhìn, sờ, gõ, nghe, nhận định hoặc chẩn đoán sơ bộ).');
@@ -210,7 +326,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
     setSaveSuccessMsg(null);
     setSaveErrorMsg(null);
     try {
-      // 1. Lưu Mục 1–3 vào bảng clinical_examinations (tách biệt hoàn toàn clinical_notes của Mục 3 với Mục 5)
+      // 1. Lưu Mục 1–3 vào bảng clinical_examinations
       if (hasExamFields) {
         await clinicalExamService.upsertClinicalExamination(encounterId, {
           patientPosition: patientPosition.trim() || undefined,
@@ -222,12 +338,42 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
         });
       }
 
-      // 2. Lưu Mục 5 (Chẩn đoán sơ bộ) vào bảng diagnoses (diagnosisType === 'initial')
-      if (hasInitialDiagnosis) {
+      // 2. Đồng bộ nhiều Chẩn đoán sơ bộ (diagnosisType === 'initial') & chọn Sơ bộ chính (isPrimary)
+      if (initialDiagnoses.length > 0) {
+        for (const delId of deletedDiagnosisIds) {
+          await initialDiagnosisService.remove(encounterId, delId);
+        }
+
+        const normalizedList = initialDiagnoses.some((d) => d.isPrimary)
+          ? initialDiagnoses
+          : initialDiagnoses.map((d, idx) => ({ ...d, isPrimary: idx === 0 }));
+
+        const newItems = normalizedList.filter((d) => !d.diagnosisId);
+        const orderedNewItems = [
+          ...newItems.filter((d) => !d.isPrimary),
+          ...newItems.filter((d) => d.isPrimary),
+        ];
+        for (const item of orderedNewItems) {
+          await initialDiagnosisService.create(encounterId, {
+            icd10Code: item.icd10Code,
+            diagnosisName: item.diagnosisName,
+            diagnosisType: 'initial',
+            isPrimary: item.isPrimary,
+          });
+        }
+
+        const existingPrimary = normalizedList.find((d) => d.isPrimary && d.diagnosisId);
+        if (existingPrimary?.diagnosisId && existingPrimary.diagnosisId !== savedPrimaryId) {
+          await initialDiagnosisService.update(encounterId, existingPrimary.diagnosisId, {
+            isPrimary: true,
+          });
+        }
+      } else if (preliminaryDiag.trim()) {
         await initialDiagnosisService.upsertInitialDiagnosis(encounterId, preliminaryDiag);
       }
 
       setSaveSuccessMsg('Đã lưu đầy đủ kết quả khám thực thể lâm sàng và chẩn đoán sơ bộ thành công!');
+      setDeletedDiagnosisIds([]);
 
       // 3. Gọi lại GET để đồng bộ dữ liệu mới nhất từ DB cho đúng từng mục
       const [reloaded, reloadedDiags] = await Promise.all([
@@ -253,10 +399,28 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
           setClinicalNotes(reloaded.clinicalNotes || '');
         }
       }
+      const reloadedInitial = (Array.isArray(reloadedDiags) ? reloadedDiags : []).filter(
+        (d) => d.diagnosisType === 'initial'
+      );
+      if (reloadedInitial.length > 0) {
+        const mappedReloaded: DraftInitialDiagnosis[] = reloadedInitial.map((d) => ({
+          diagnosisId: d.diagnosisId,
+          icd10Code: d.icd10Code,
+          diagnosisName:
+            d.diagnosisName?.trim() ||
+            d.icd10?.descriptionVi?.trim() ||
+            d.icd10?.icd10Name?.trim() ||
+            d.icd10Code,
+          isPrimary: Boolean(d.isPrimary),
+        }));
+        setInitialDiagnoses(mappedReloaded);
+        setSavedPrimaryId(mappedReloaded.find((d) => d.isPrimary)?.diagnosisId || null);
+      }
       const savedDiagText = extractPrimaryInitialDiagnosisText(reloadedDiags);
       if (setPreliminaryDiag && savedDiagText) {
         setPreliminaryDiag(savedDiagText);
       }
+      onExamSaved?.();
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || 'Không thể lưu khám lâm sàng';
       setSaveErrorMsg(`Lỗi lưu khám: ${msg}`);
@@ -410,11 +574,16 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               />
             </div>
 
-            {/* ── MỤC 4: CHẨN ĐOÁN SƠ BỘ CỦA BÁC SĨ ── */}
+            {/* ── MỤC 4: CHẨN ĐOÁN SƠ BỘ CỦA BÁC SĨ (NHIỀU CHẨN ĐOÁN + SƠ BỘ CHÍNH) ── */}
             <div className="space-y-2.5 text-xs">
-              <label className="block font-bold text-slate-700">
-                Chẩn đoán sơ bộ của Bác sĩ (*):
-              </label>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="block font-bold text-slate-700">
+                  Chẩn đoán sơ bộ của Bác sĩ <span className="text-rose-500">*</span>:
+                </label>
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Có thể chọn nhiều chẩn đoán sơ bộ và đánh dấu 1 <strong>Sơ bộ chính</strong> (chỉ dùng cho bước sơ bộ).
+                </span>
+              </div>
 
               {/* Tra cứu mã bệnh ICD-10 */}
               {!readOnly && (
@@ -423,7 +592,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                     <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
-                      placeholder="Tra cứu mã hoặc tên bệnh ICD-10 (Ví dụ: I10, I50.9, Đau ngực, Viêm phế quản)..."
+                      placeholder="Tra cứu mã hoặc tên bệnh ICD-10 để thêm chẩn đoán sơ bộ (VD: I20.9, I10, Đau ngực)..."
                       value={icd10Search}
                       onChange={(e) => setIcd10Search(e.target.value)}
                       className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 focus:bg-white bg-slate-50/60 transition-all placeholder:text-slate-400"
@@ -437,21 +606,34 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                           Đang tra cứu danh mục ICD-10...
                         </div>
                       ) : icd10Results.length > 0 ? (
-                        icd10Results.map((item) => (
-                          <div
-                            key={item.code}
-                            onClick={() => handleSelectInitialIcd(item)}
-                            className="p-3 hover:bg-blue-50 cursor-pointer flex justify-between items-center text-slate-700"
-                          >
-                            <div>
-                              <span className="font-mono bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded mr-2">
-                                {item.code}
-                              </span>
-                              <span>{item.name}</span>
+                        icd10Results.map((item) => {
+                          const alreadyAdded = initialDiagnoses.some(
+                            (d) => d.icd10Code.toUpperCase() === item.code.toUpperCase()
+                          );
+                          return (
+                            <div
+                              key={item.code}
+                              onClick={() => handleSelectInitialIcd(item)}
+                              className={`p-3 flex justify-between items-center ${
+                                alreadyAdded
+                                  ? 'bg-slate-50 text-slate-400 cursor-default'
+                                  : 'hover:bg-blue-50 cursor-pointer text-slate-700'
+                              }`}
+                            >
+                              <div>
+                                <span className="font-mono bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded mr-2">
+                                  {item.code}
+                                </span>
+                                <span>{item.name}</span>
+                              </div>
+                              {alreadyAdded ? (
+                                <span className="text-[10px] font-bold text-emerald-600 shrink-0">Đã thêm</span>
+                              ) : (
+                                <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              )}
                             </div>
-                            <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                          </div>
-                        ))
+                          );
+                        })
                       ) : (
                         <div className="p-3.5 text-center text-slate-400 font-medium">
                           Không tìm thấy mã bệnh khớp từ khóa "{icd10Search}".
@@ -462,14 +644,68 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                 </>
               )}
 
-              <input
-                type="text"
-                value={preliminaryDiag}
-                onChange={(e) => setPreliminaryDiag(e.target.value)}
-                placeholder={readOnly ? 'Chưa ghi nhận chẩn đoán sơ bộ' : 'Nhập hoặc chọn từ danh mục ICD-10 (Ví dụ: [I10] Tăng huyết áp vô căn)'}
-                required
-                className="w-full p-3 rounded-xl border border-slate-200 font-extrabold outline-none focus:border-blue-600 text-xs md:text-sm text-slate-800 transition-colors disabled:bg-slate-50"
-              />
+              {/* Danh sách Chẩn đoán sơ bộ đã chọn */}
+              {initialDiagnoses.length > 0 ? (
+                <div className="space-y-2">
+                  {initialDiagnoses.map((diag) => (
+                    <div
+                      key={diag.icd10Code}
+                      className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
+                        diag.isPrimary
+                          ? 'bg-blue-50/70 border-blue-300 shadow-2xs'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start sm:items-center gap-2 min-w-0">
+                        <span className="font-mono bg-white text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-bold shrink-0">
+                          {diag.icd10Code}
+                        </span>
+                        <span className="font-bold text-slate-800 break-words">
+                          {diag.diagnosisName}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                        {diag.isPrimary ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-extrabold">
+                            <Star className="w-3 h-3 fill-current" />
+                            <span>Sơ bộ chính</span>
+                          </span>
+                        ) : !readOnly ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetPrimaryDiagnosis(diag.icd10Code)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            Đặt làm sơ bộ chính
+                          </button>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-semibold">
+                            Sơ bộ phụ
+                          </span>
+                        )}
+
+                        {!readOnly && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDiagnosis(diag)}
+                            title="Xóa chẩn đoán sơ bộ này"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 text-slate-500 text-xs font-medium">
+                  {readOnly
+                    ? preliminaryDiag || 'Chưa ghi nhận chẩn đoán sơ bộ.'
+                    : 'Chưa có chẩn đoán sơ bộ nào. Vui lòng tra cứu và chọn từ danh mục ICD-10 ở trên.'}
+                </div>
+              )}
             </div>
           </fieldset>
         </>

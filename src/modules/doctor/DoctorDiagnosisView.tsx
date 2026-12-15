@@ -38,20 +38,6 @@ import { Mascot } from 'page-mascot';
  *           selecting official ICD-10 cardiovascular diagnosis, and formulating treatment consultations.
  */
 
-// Danh mục mã bệnh ICD-10 tim mạch phổ biến (Gợi ý nhanh cho Bác sĩ Tim mạch)
-const CARDIOLOGY_QUICK_ICD10 = [
-  { code: 'I20.9', name: 'Đau thắt ngực, không đặc hiệu (Angina pectoris, unspecified)', shortName: 'Đau thắt ngực' },
-  { code: 'I21.9', name: 'Nhồi máu cơ tim cấp, không đặc hiệu (Acute myocardial infarction)', shortName: 'Nhồi máu cơ tim cấp' },
-  { code: 'I25.1', name: 'Bệnh tim do xơ vữa động mạch (Atherosclerotic heart disease)', shortName: 'Bệnh tim xơ vữa' },
-  { code: 'I50.9', name: 'Suy tim, không đặc hiệu (Heart failure, unspecified)', shortName: 'Suy tim' },
-  { code: 'I10', name: 'Tăng huyết áp vô căn (nguyên phát) (Essential hypertension)', shortName: 'Tăng huyết áp' },
-  { code: 'I48.9', name: 'Rung nhĩ và cuồng nhĩ, không đặc hiệu (Atrial fibrillation & flutter)', shortName: 'Rung nhĩ / Cuồng nhĩ' },
-  { code: 'I47.1', name: 'Nhịp nhanh trên thất kịch phát (Supraventricular tachycardia)', shortName: 'Nhịp nhanh trên thất' },
-  { code: 'I42.0', name: 'Bệnh cơ tim giãn (Dilated cardiomyopathy)', shortName: 'Bệnh cơ tim giãn' },
-  { code: 'I35.0', name: 'Hẹp van động mạch chủ (Aortic valve stenosis)', shortName: 'Hẹp van ĐMC' },
-  { code: 'I05.0', name: 'Hẹp van hai lá do thấp (Rheumatic mitral stenosis)', shortName: 'Hẹp van 2 lá' },
-];
-
 interface CurrentPatientInfo {
   id: string;
   encounterId: string;
@@ -407,8 +393,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   // Form states cho Chẩn đoán ICD-10 chính thức
   const [icd10Search, setIcd10Search] = useState('');
   const [selectedIcd, setSelectedIcd] = useState<{ code: string; name: string }>({
-    code: 'I20.9',
-    name: 'Đau thắt ngực, không đặc hiệu (Angina pectoris, unspecified)',
+    code: '',
+    name: '',
   });
   const [diagnosisNotes, setDiagnosisNotes] = useState('');
   const [isPrimaryDiagnosis, setIsPrimaryDiagnosis] = useState(true);
@@ -572,8 +558,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
     setSelectedSlotId('');
     setAvailableSlots([]);
     setSelectedIcd({
-      code: 'I20.9',
-      name: 'Đau thắt ngực, không đặc hiệu (Angina pectoris, unspecified)',
+      code: '',
+      name: '',
     });
     setDiagnosisNotes('');
     setIsPrimaryDiagnosis(true);
@@ -990,9 +976,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
             );
             const updatedTimeText = timelineLastUpdatedAt
               ? timelineLastUpdatedAt.toLocaleTimeString('vi-VN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
+                hour: '2-digit',
+                minute: '2-digit',
+              })
               : null;
 
             return (
@@ -1369,32 +1355,6 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                       </div>
                     )}
 
-                    {/* Quick Pick Chips for Cardiology ICD-10 */}
-                    <div className="space-y-2">
-                      <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider block">
-                        Gợi ý bệnh lý tim mạch thường gặp:
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {CARDIOLOGY_QUICK_ICD10.map((cardio) => {
-                          const isChosen = selectedIcd.code === cardio.code;
-                          return (
-                            <button
-                              key={cardio.code}
-                              type="button"
-                              onClick={() => handleSelectIcd({ code: cardio.code, name: cardio.name })}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${isChosen
-                                ? 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-600/30 ring-2 ring-rose-200'
-                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                                }`}
-                            >
-                              <span className="font-mono text-[10px] opacity-80">{cardio.code}</span>
-                              <span>{cardio.shortName}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
                     {/* Search bar for full ICD-10 catalog */}
                     <div className="space-y-2">
                       <label className="block text-xs font-extrabold text-slate-700">
@@ -1443,27 +1403,41 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     </div>
 
                     {/* Selected ICD-10 Card */}
-                    <div className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-900 shadow-2xs">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                          <BookOpen className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <span className="text-blue-800 font-semibold block text-[10px] uppercase tracking-wider">
-                            Mã bệnh lý chính thức đã chọn:
-                          </span>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="font-mono bg-blue-700 text-white px-2.5 py-0.5 rounded-md text-xs font-black">
-                              {selectedIcd.code}
+                    {selectedIcd.code ? (
+                      <div className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-900 shadow-2xs">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                            <BookOpen className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <span className="text-blue-800 font-semibold block text-[10px] uppercase tracking-wider">
+                              Mã bệnh lý chính thức đã chọn:
                             </span>
-                            <span className="text-slate-900 font-extrabold text-sm">{selectedIcd.name}</span>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="font-mono bg-blue-700 text-white px-2.5 py-0.5 rounded-md text-xs font-black">
+                                {selectedIcd.code}
+                              </span>
+                              <span className="text-slate-900 font-extrabold text-sm">{selectedIcd.name}</span>
+                            </div>
                           </div>
                         </div>
+                        <Badge variant={isPrimaryDiagnosis ? 'normal' : 'info'} size="sm">
+                          {isPrimaryDiagnosis ? 'Chẩn đoán chính' : 'Chẩn đoán phụ'}
+                        </Badge>
                       </div>
-                      <Badge variant={isPrimaryDiagnosis ? 'normal' : 'info'} size="sm">
-                        {isPrimaryDiagnosis ? 'Chẩn đoán chính' : 'Chẩn đoán phụ'}
-                      </Badge>
-                    </div>
+                    ) : (
+                      <div className="p-4 bg-slate-50/80 border border-dashed border-slate-300 rounded-2xl flex items-center gap-3 text-xs text-slate-500">
+                        <div className="w-9 h-9 rounded-xl bg-slate-200/70 text-slate-500 flex items-center justify-center shrink-0">
+                          <BookOpen className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="font-bold text-slate-700 block">Chưa chọn mã bệnh lý chính thức</span>
+                          <span className="text-[11px] text-slate-500">
+                            Vui lòng tra cứu và chọn mã bệnh ở ô tìm kiếm
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Clinical diagnostic notes */}
                     <div className="space-y-1.5 text-xs">
@@ -1746,8 +1720,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         {values.map((v: any) => {
                           const enumOpt = Array.isArray(v.parameter?.allowedValues)
                             ? v.parameter.allowedValues.find((opt: any) =>
-                                typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
-                              )
+                              typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
+                            )
                             : undefined;
                           const enumLabel = enumOpt
                             ? typeof enumOpt === 'string'
@@ -1758,10 +1732,10 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                             v.valueNumeric !== null && v.valueNumeric !== undefined
                               ? v.valueNumeric
                               : typeof v.valueBoolean === 'boolean'
-                              ? v.valueBoolean
-                                ? 'Có'
-                                : 'Không'
-                              : enumLabel || '—';
+                                ? v.valueBoolean
+                                  ? 'Có'
+                                  : 'Không'
+                                : enumLabel || '—';
                           return (
                             <tr key={v.resultValueId || v.parameterId} className={v.isAbnormal ? 'bg-rose-50/70 font-semibold' : 'hover:bg-slate-50'}>
                               <td className="py-2 px-3 text-slate-800 font-bold">

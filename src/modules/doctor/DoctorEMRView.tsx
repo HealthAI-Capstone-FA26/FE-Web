@@ -1104,6 +1104,26 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     activeEncounterStatus === 'registered';
   const isWaitingForDoctorStart = activeEncounterStatus === 'waiting_for_doctor';
   const isLockedBeforeExamStart = isWaitingForVitals || isWaitingForDoctorStart;
+  const cachedExamForActive = activeEncounterId
+    ? encounterCacheRef.current[activeEncounterId]?.clinicalExam
+    : undefined;
+  const hasSavedClinicalExam = Boolean(
+    cachedExamForActive?.patientPosition?.trim() &&
+    cachedExamForActive?.inspectionFindings?.trim() &&
+    cachedExamForActive?.palpationFindings?.trim() &&
+    cachedExamForActive?.percussionFindings?.trim() &&
+    cachedExamForActive?.auscultationFindings?.trim() &&
+    cachedExamForActive?.clinicalNotes?.trim()
+  );
+  const hasSavedInitialDiagnosis = Boolean(
+    (verifiedCaseOverview?.initialDiagnoses && verifiedCaseOverview.initialDiagnoses.length > 0) ||
+    (verifiedEncounterDetail as any)?.diagnoses?.some((d: any) => d.diagnosisType === 'initial') ||
+    cachedExamForActive?.preliminaryDiag?.trim()
+  );
+  const isWaitingForClinicalExamSave =
+    !isEncounterClosed &&
+    !isLockedBeforeExamStart &&
+    !(hasSavedClinicalExam && hasSavedInitialDiagnosis);
   const canOrderAdditionalTests =
     !isEncounterClosed &&
     (activeEncounterStatus === 'in_progress' ||
@@ -1547,8 +1567,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         activeEncounterStatus === 'arrived'
                           ? 'Chờ hoàn tất tiếp nhận'
                           : isWaitingForDoctorStart
-                            ? 'Chờ bắt đầu khám (Chỉ xem)'
-                            : 'Chờ đo sinh hiệu (Chỉ xem)'
+                            ? 'Chờ bắt đầu khám'
+                            : 'Chờ đo sinh hiệu'
                       }
                       collapsible
                       isCollapsed={!showClinicalExamWhileWaiting}
@@ -1582,6 +1602,11 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       setPreliminaryDiag={setPreliminaryDiag}
                       onQuickDiagnosisSelect={handleQuickDiagnosisSelect}
                       examWarningMsg={examWarningMsg}
+                      onExamSaved={() => {
+                        if (selectedPatientId) {
+                          handleSelectPatientId(selectedPatientId, true);
+                        }
+                      }}
                     />
                   )}
                 </div>
@@ -1606,7 +1631,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         </p>
                       </div>
                     </div>
-                  ) : isLockedBeforeExamStart ? (
+                  ) : (isLockedBeforeExamStart || (isWaitingForClinicalExamSave && !hasConfirmedOrderOrResult)) ? (
                     <TestOrderCreationCard
                       services={servicesCatalog}
                       isLoadingServices={isLoadingServices}
@@ -1624,8 +1649,10 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         activeEncounterStatus === 'arrived'
                           ? 'Chờ hoàn tất tiếp nhận'
                           : isWaitingForDoctorStart
-                            ? 'Chờ bắt đầu khám (Chỉ xem)'
-                            : 'Chờ đo sinh hiệu (Chỉ xem)'
+                            ? 'Chờ bắt đầu khám'
+                            : isWaitingForVitals
+                              ? 'Chờ đo sinh hiệu'
+                              : 'Chưa khám lâm sàng'
                       }
                       collapsible
                       isCollapsed={!showTestOrderWhileWaiting}
@@ -1635,7 +1662,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
                           : isWaitingForDoctorStart
                             ? 'Vui lòng bấm "Bắt đầu khám" ở tab Hồ sơ bệnh nhân trước khi chỉ định cận lâm sàng.'
-                            : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'
+                            : isWaitingForVitals
+                              ? 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'
+                              : 'Vui lòng hoàn tất và lưu Khám lâm sàng & Chẩn đoán sơ bộ ở tab Khám lâm sàng trước khi chỉ định xét nghiệm.'
                       }
                     />
                   ) : !hasConfirmedOrderOrResult ? (
