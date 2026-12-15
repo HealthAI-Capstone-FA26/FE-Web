@@ -7,6 +7,7 @@ import {
   History,
   Save,
 } from 'lucide-react';
+import { Modal } from '../../../../components/common/Modal';
 import {
   patientAllergyService,
   parseAllergiesFromText,
@@ -16,12 +17,25 @@ import {
   type AllergyStatus,
 } from '../../../../services/patient/patient-allergy.service';
 
+const toFriendlyError = (err: unknown, fallback: string): string => {
+  const e = err as { status?: number; statusCode?: number; message?: string; data?: { statusCode?: number; message?: string } };
+  const rawMsg = e?.data?.message || e?.message || '';
+  const status = e?.status || e?.statusCode || e?.data?.statusCode;
+  if (status === 403 || rawMsg.includes('Yêu cầu quyền:')) {
+    console.warn('Chi tiết phân quyền từ BE:', rawMsg);
+    return 'Tài khoản hiện tại chưa được cấp quyền ghi nhận dị ứng. Vui lòng liên hệ Quản trị viên để được phân quyền.';
+  }
+  return rawMsg || fallback;
+};
+
 interface EncounterDetailAllergiesTabProps {
   patientId: string;
   patientName?: string;
   encounterId?: string;
   onSuccess?: (message: string) => void;
   onError?: (message: string) => void;
+  requireConfirmation?: boolean;
+  onCountChange?: (count: number) => void;
 }
 
 export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabProps> = ({
@@ -30,16 +44,19 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   encounterId: _encounterId,
   onSuccess,
   onError,
+  requireConfirmation = false,
+  onCountChange,
 }) => {
   const [allergies, setAllergies] = useState<PatientAllergyItem[]>([]);
   const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [localFeedback, setLocalFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Form states: 4 bước tuần tự
   const [allergyType, setAllergyType] = useState<AllergyType>('food');
   const [allergenName, setAllergenName] = useState<string>('');
-  const [severity, setSeverity] = useState<AllergySeverity>('severe');
+  const [severity] = useState<AllergySeverity>('mild');
   const [reactionDescription, setReactionDescription] = useState<string>('');
 
   const fetchAllergies = useCallback(async () => {
@@ -47,7 +64,9 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
     setIsLoadingList(true);
     try {
       const data = await patientAllergyService.getAllergies(patientId);
-      setAllergies(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setAllergies(list);
+      onCountChange?.(list.length);
     } catch (err: any) {
       console.error('Lỗi khi tải danh sách dị ứng:', err);
     } finally {
@@ -60,23 +79,13 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       fetchAllergies();
       setAllergyType('food');
       setAllergenName('');
-      setSeverity('severe');
       setReactionDescription('');
       setLocalFeedback(null);
     }
   }, [patientId, fetchAllergies]);
 
-  const handleSubmitAllergy = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!patientId) return;
-
-    if (!allergenName.trim()) {
-      const msg = 'Vui lòng điền nội dung / tác nhân dị ứng!';
-      setLocalFeedback({ message: msg, type: 'error' });
-      if (onError) onError(msg);
-      return;
-    }
-
+  const executeSaveAllergy = async () => {
+    if (!patientId || !allergenName.trim()) return;
     try {
       setIsSubmitting(true);
       setLocalFeedback(null);
@@ -94,15 +103,36 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       // Reset form
       setAllergenName('');
       setReactionDescription('');
+      setShowConfirmModal(false);
       await fetchAllergies();
     } catch (err: any) {
       console.error('Lỗi khi lưu dị ứng:', err);
-      const errMsg = err.message || 'Không thể ghi nhận dị ứng. Vui lòng kiểm tra lại.';
+      const errMsg = toFriendlyError(err, 'Không thể ghi nhận dị ứng. Vui lòng kiểm tra lại.');
       setLocalFeedback({ message: errMsg, type: 'error' });
+      setShowConfirmModal(false);
       if (onError) onError(errMsg);
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleSubmitAllergy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!patientId) return;
+
+    if (!allergenName.trim()) {
+      const msg = 'Vui lòng điền nội dung / tác nhân dị ứng!';
+      setLocalFeedback({ message: msg, type: 'error' });
+      if (onError) onError(msg);
+      return;
+    }
+
+    if (requireConfirmation) {
+      setShowConfirmModal(true);
+      return;
+    }
+
+    await executeSaveAllergy();
   };
 
   const handleUpdateStatus = async (allergyId: string, newStatus: AllergyStatus) => {
@@ -114,7 +144,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       fetchAllergies();
     } catch (err: any) {
       console.error('Lỗi khi đổi trạng thái dị ứng:', err);
-      const errMsg = err.message || 'Không thể đổi trạng thái dị ứng';
+      const errMsg = toFriendlyError(err, 'Không thể đổi trạng thái dị ứng');
       setLocalFeedback({ message: errMsg, type: 'error' });
       if (onError) onError(errMsg);
     }
@@ -189,21 +219,35 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          {/* 1. Dropdown Chọn loại */}
-          <div className="space-y-1">
+          {/* 1. Chọn nhanh loại dị ứng */}
+          <div className="space-y-1.5 sm:col-span-2">
             <label className="font-bold text-slate-800 text-[11px] block">
               1. Loại dị ứng (*):
             </label>
-            <select
-              value={allergyType}
-              onChange={(e) => setAllergyType(e.target.value as AllergyType)}
-              className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-bold outline-none focus:border-rose-500 text-xs text-slate-900 cursor-pointer"
-            >
-              <option value="food">Thực phẩm</option>
-              <option value="drug">Thuốc / Kháng sinh</option>
-              <option value="environmental">Môi trường / Dị nguyên khác</option>
-              <option value="other">Tác nhân khác</option>
-            </select>
+            <div className="flex flex-wrap gap-2">
+              {[
+                { value: 'food' as AllergyType, label: 'Thực phẩm' },
+                { value: 'drug' as AllergyType, label: 'Thuốc / Kháng sinh' },
+                { value: 'environmental' as AllergyType, label: 'Môi trường / Dị nguyên khác' },
+                { value: 'other' as AllergyType, label: 'Tác nhân khác' },
+              ].map((opt) => {
+                const isSelected = allergyType === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setAllergyType(opt.value)}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300 hover:bg-rose-50/70'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* 2. Điền nội dung / Tên tác nhân dị ứng */}
@@ -221,27 +265,10 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
             />
           </div>
 
-          {/* 3. Dropdown Chọn Mức độ */}
+          {/* 3. Input Ghi nội dung phản ứng */}
           <div className="space-y-1">
             <label className="font-bold text-slate-800 text-[11px] block">
-              3. Mức độ nghiêm trọng:
-            </label>
-            <select
-              value={severity}
-              onChange={(e) => setSeverity(e.target.value as AllergySeverity)}
-              className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-bold outline-none focus:border-rose-500 text-xs text-slate-900 cursor-pointer"
-            >
-              <option value="severe">Nặng</option>
-              <option value="moderate">Trung bình</option>
-              <option value="mild">Nhẹ</option>
-              <option value="life_threatening">Nguy hiểm tính mạng</option>
-            </select>
-          </div>
-
-          {/* 4. Input Ghi nội dung phản ứng */}
-          <div className="space-y-1">
-            <label className="font-bold text-slate-800 text-[11px] block">
-              4. Nội dung phản ứng:
+              3. Nội dung phản ứng <span className="font-normal text-slate-500">(nếu không có thì để trống)</span>:
             </label>
             <input
               type="text"
@@ -362,6 +389,50 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
           </div>
         )}
       </div>
+
+      {/* Modal xác nhận lưu dị ứng */}
+      <Modal
+        isOpen={showConfirmModal}
+        onClose={() => !isSubmitting && setShowConfirmModal(false)}
+        maxWidth="md"
+        title="Xác Nhận Ghi Nhận Dị Ứng"
+        subtitle={patientName ? `Bệnh nhân: ${patientName}` : undefined}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setShowConfirmModal(false)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer border-none"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={executeSaveAllergy}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50"
+            >
+              {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+              <span>Xác nhận lưu</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-2.5 text-xs text-slate-700">
+          <p className="font-medium text-slate-600">
+            Vui lòng kiểm tra lại thông tin dị ứng trước khi lưu vào hồ sơ bệnh nhân:
+          </p>
+          <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
+            <div><span className="font-bold text-slate-600">Loại dị ứng:</span> {getTypeBadge(allergyType)}</div>
+            <div><span className="font-bold text-slate-600">Tác nhân:</span> <strong className="text-slate-900">{allergenName.trim()}</strong></div>
+            <div><span className="font-bold text-slate-600">Mức độ:</span> {getSeverityBadge(severity)}</div>
+            {reactionDescription.trim() && (
+              <div><span className="font-bold text-slate-600">Phản ứng:</span> {reactionDescription.trim()}</div>
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

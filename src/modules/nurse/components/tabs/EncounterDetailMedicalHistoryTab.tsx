@@ -9,6 +9,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Badge } from '../../../../components/common/Badge';
+import { Modal } from '../../../../components/common/Modal';
 import {
   patientMedicalHistoryService,
   type PatientMedicalHistoryItem,
@@ -16,12 +17,25 @@ import {
   type MedicalHistoryStatus,
 } from '../../../../services/patient/patient-medical-history.service';
 
+const toFriendlyError = (err: unknown, fallback: string): string => {
+  const e = err as { status?: number; statusCode?: number; message?: string; data?: { statusCode?: number; message?: string } };
+  const rawMsg = e?.data?.message || e?.message || '';
+  const status = e?.status || e?.statusCode || e?.data?.statusCode;
+  if (status === 403 || rawMsg.includes('Yêu cầu quyền:')) {
+    console.warn('Chi tiết phân quyền từ BE:', rawMsg);
+    return 'Tài khoản hiện tại chưa được cấp quyền ghi nhận tiền sử bệnh. Vui lòng liên hệ Quản trị viên để được phân quyền.';
+  }
+  return rawMsg || fallback;
+};
+
 interface EncounterDetailMedicalHistoryTabProps {
   patientId: string;
   patientName?: string;
   encounterId?: string;
   onSuccess?: (message: string) => void;
   onError?: (message: string) => void;
+  requireConfirmation?: boolean;
+  onCountChange?: (count: number) => void;
 }
 
 const HISTORY_TYPE_LABELS: Record<MedicalHistoryType, { label: string; color: string }> = {
@@ -32,26 +46,19 @@ const HISTORY_TYPE_LABELS: Record<MedicalHistoryType, { label: string; color: st
   risk_factor: { label: 'Yếu tố nguy cơ', color: 'bg-orange-50 text-orange-700 border-orange-200' },
 };
 
-const COMMON_CARDIAC_CONDITIONS = [
-  { type: 'chronic_disease' as MedicalHistoryType, name: 'Tăng huyết áp nguyên phát' },
-  { type: 'chronic_disease' as MedicalHistoryType, name: 'Đái tháo đường Type 2' },
-  { type: 'chronic_disease' as MedicalHistoryType, name: 'Rối loạn lipid máu (Mỡ máu cao)' },
-  { type: 'cardiac_procedure' as MedicalHistoryType, name: 'Đặt Stent mạch vành (PCI)' },
-  { type: 'cardiac_procedure' as MedicalHistoryType, name: 'Nong van hai lá bằng bóng' },
-  { type: 'risk_factor' as MedicalHistoryType, name: 'Tiền sử hút thuốc lá (>10 năm)' },
-  { type: 'family_history' as MedicalHistoryType, name: 'Gia đình có người nhồi máu cơ tim sớm' },
-];
-
 export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHistoryTabProps> = ({
   patientId,
   patientName,
   encounterId,
   onSuccess,
   onError,
+  requireConfirmation = false,
+  onCountChange,
 }) => {
   const [histories, setHistories] = useState<PatientMedicalHistoryItem[]>([]);
   const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [activeFilterTab, setActiveFilterTab] = useState<string>('all');
   const [localFeedback, setLocalFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
@@ -67,7 +74,9 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
     setIsLoadingList(true);
     try {
       const data = await patientMedicalHistoryService.getMedicalHistories(patientId);
-      setHistories(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setHistories(list);
+      onCountChange?.(list.length);
     } catch (err: any) {
       console.error('Lỗi khi tải danh sách tiền sử bệnh:', err);
     } finally {
@@ -91,14 +100,8 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
     return item.historyType === activeFilterTab;
   });
 
-  const handleCreateHistory = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!patientId) return;
-
-    if (!conditionName.trim()) {
-      setFormError('Vui lòng nhập tên bệnh lý hoặc thủ thuật.');
-      return;
-    }
+  const executeCreateHistory = async () => {
+    if (!patientId || !conditionName.trim()) return;
 
     try {
       setIsSubmitting(true);
@@ -119,16 +122,36 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
       setConditionName('');
       setOnsetDate('');
       setNotes('');
+      setShowConfirmModal(false);
       await fetchHistories();
     } catch (err: any) {
       console.error('Lỗi khi thêm tiền sử bệnh:', err);
-      const errMsg = err?.data?.message || err?.message || 'Không thể lưu tiền sử bệnh.';
-      setFormError(errMsg);
+      const errMsg = toFriendlyError(err, 'Không thể lưu tiền sử bệnh.');
+      setFormError(null);
       setLocalFeedback({ message: errMsg, type: 'error' });
+      setShowConfirmModal(false);
       if (onError) onError(errMsg);
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleCreateHistory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!patientId) return;
+
+    if (!conditionName.trim()) {
+      setFormError('Vui lòng nhập tên bệnh lý hoặc thủ thuật.');
+      return;
+    }
+
+    if (requireConfirmation) {
+      setFormError(null);
+      setShowConfirmModal(true);
+      return;
+    }
+
+    await executeCreateHistory();
   };
 
   const handleUpdateStatus = async (historyId: string, newStatus: MedicalHistoryStatus) => {
@@ -142,7 +165,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
       if (onSuccess) onSuccess(msg);
     } catch (err: any) {
       console.error('Lỗi khi cập nhật trạng thái tiền sử bệnh:', err);
-      const errMsg = err?.message || 'Không thể cập nhật trạng thái.';
+      const errMsg = toFriendlyError(err, 'Không thể cập nhật trạng thái.');
       setLocalFeedback({ message: errMsg, type: 'error' });
       if (onError) onError(errMsg);
     }
@@ -181,28 +204,6 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
           <span className="text-[10px] text-indigo-700 bg-indigo-100/80 px-2.5 py-0.5 rounded-full font-bold">
             Lưu dài hạn vào EMR
           </span>
-        </div>
-
-        {/* Gợi ý nhanh các bệnh lý tim mạch */}
-        <div className="space-y-1.5 pt-0.5">
-          <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">
-            Gợi ý bệnh lý tim mạch & yếu tố nguy cơ:
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {COMMON_CARDIAC_CONDITIONS.map((c, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  setHistoryType(c.type);
-                  setConditionName(c.name);
-                }}
-                className="px-2.5 py-1 bg-white hover:bg-indigo-100 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
-              >
-                + {c.name}
-              </button>
-            ))}
-          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
@@ -245,7 +246,9 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
         </div>
 
         <div className="space-y-1">
-          <label className="block font-bold text-slate-700 text-[11px]">Ghi chú điều trị / diễn tiến:</label>
+          <label className="block font-bold text-slate-700 text-[11px]">
+            Ghi chú điều trị / diễn tiến <span className="font-normal text-slate-500">(nếu không có thì để trống)</span>:
+          </label>
           <input
             type="text"
             value={notes}
@@ -396,6 +399,58 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
           </div>
         )}
       </div>
+
+      {/* Modal xác nhận lưu tiền sử bệnh */}
+      <Modal
+        isOpen={showConfirmModal}
+        onClose={() => !isSubmitting && setShowConfirmModal(false)}
+        maxWidth="md"
+        title="Xác Nhận Lưu Tiền Sử Bệnh"
+        subtitle={patientName ? `Bệnh nhân: ${patientName}` : undefined}
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => setShowConfirmModal(false)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer border-none"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={executeCreateHistory}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50"
+            >
+              {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+              <span>Xác nhận lưu</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-2.5 text-xs text-slate-700">
+          <p className="font-medium text-slate-600">
+            Vui lòng kiểm tra lại thông tin tiền sử bệnh trước khi lưu vào hồ sơ bệnh nhân:
+          </p>
+          <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
+            <div>
+              <span className="font-bold text-slate-600">Phân loại:</span>{' '}
+              <span className="font-bold text-indigo-800">{HISTORY_TYPE_LABELS[historyType]?.label || historyType}</span>
+            </div>
+            <div>
+              <span className="font-bold text-slate-600">Bệnh lý / Thủ thuật:</span>{' '}
+              <strong className="text-slate-900">{conditionName.trim()}</strong>
+            </div>
+            {onsetDate && (
+              <div><span className="font-bold text-slate-600">Ngày khởi phát:</span> {onsetDate}</div>
+            )}
+            {notes.trim() && (
+              <div><span className="font-bold text-slate-600">Ghi chú:</span> {notes.trim()}</div>
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

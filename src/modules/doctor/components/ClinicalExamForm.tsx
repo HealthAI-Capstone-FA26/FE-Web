@@ -3,7 +3,6 @@ import {
   Stethoscope,
   Sparkles,
   Check,
-  Tag,
   Save,
   Loader2,
   AlertCircle,
@@ -17,6 +16,11 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { CardiacExamBodyMap } from './CardiacExamBodyMap';
+import {
+  EXAM_STEPS,
+  getSitesByStep,
+  parseStepFindings,
+} from './cardiacExamConfig';
 import {
   clinicalExamService,
   initialDiagnosisService,
@@ -140,21 +144,52 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
     if (setClinicalExamNote) setClinicalExamNote(val);
   };
 
-  const appendToField = (
-    currentVal: string,
-    setter?: (val: string) => void,
-    snippet?: string
-  ) => {
-    if (!setter || !snippet) return;
-    if (!currentVal.trim()) {
-      setter(snippet);
-    } else if (!currentVal.includes(snippet)) {
-      setter(`${currentVal.trim()}; ${snippet}`);
-    }
-  };
-
   const handleSaveOnlyClinicalExam = async () => {
     if (!encounterId) return;
+
+    const missingErrors: string[] = [];
+
+    if (!patientPosition.trim()) {
+      missingErrors.push('Tư thế người bệnh khi khám');
+    }
+
+    const stepInputs = {
+      inspection: inspectionFindings,
+      palpation: palpationFindings,
+      percussion: percussionFindings,
+      auscultation: currentAuscultation,
+    } as const;
+
+    for (const stepMeta of EXAM_STEPS) {
+      const sites = getSitesByStep(stepMeta.id);
+      const { findings } = parseStepFindings(stepMeta.id, stepInputs[stepMeta.id]);
+      const recordedIds = new Set(findings.map((f) => f.siteId));
+      const missingSites = sites.filter((s) => !recordedIds.has(s.id)).map((s) => s.label);
+
+      if (missingSites.length > 0) {
+        missingErrors.push(`${stepMeta.label} (thiếu: ${missingSites.join(', ')})`);
+      }
+
+      if (stepMeta.id === 'auscultation') {
+        const rhythmFinding = findings.find((f) => f.siteId === 'heart_rhythm');
+        if (rhythmFinding && (rhythmFinding.numericValue === undefined || rhythmFinding.numericValue <= 0)) {
+          missingErrors.push('Tần số tim (lần/phút) ở bước 4. Nghe');
+        }
+      }
+    }
+
+    if (!clinicalNotes.trim()) {
+      missingErrors.push('Tóm tắt diễn tiến & Nhận định lâm sàng');
+    }
+
+    if (!preliminaryDiag.trim()) {
+      missingErrors.push('Chẩn đoán sơ bộ của Bác sĩ');
+    }
+
+    if (missingErrors.length > 0) {
+      setSaveErrorMsg('Vui lòng nhập đầy đủ thông tin khám lâm sàng trước khi lưu.');
+      return;
+    }
 
     const hasExamFields = Boolean(
       patientPosition.trim() ||
@@ -304,7 +339,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Tư thế người bệnh khi khám:</span>
+                  <span>Tư thế người bệnh khi khám <span className="text-rose-500">*</span>:</span>
                 </label>
               </div>
               <input
@@ -341,7 +376,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>Bốn bước thăm khám thực thể tim mạch:</span>
+                  <span>Bốn bước thăm khám thực thể tim mạch <span className="text-rose-500">*</span>:</span>
                 </h4>
               </div>
 
@@ -363,7 +398,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <FileText className="w-3.5 h-3.5 text-slate-600" />
-                  <span>Tóm tắt diễn tiến & Nhận định lâm sàng:</span>
+                  <span>Tóm tắt diễn tiến & Nhận định lâm sàng <span className="text-rose-500">*</span>:</span>
                 </label>
               </div>
               <textarea
@@ -373,24 +408,6 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                 placeholder="Tóm tắt hội chứng nghi ngờ (hội chứng suy tim, hẹp/hở van, đau ngực do thiếu máu cơ tim...)"
                 className="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-medium outline-none focus:border-blue-600 text-xs text-slate-800 transition-colors leading-relaxed"
               />
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-[10px] text-slate-400 font-bold">Gợi ý hội chứng:</span>
-                {[
-                  'Chưa phát hiện hội chứng suy tim',
-                  'Theo dõi hội chứng vành cấp',
-                  'Nghi ngờ hẹp/hở van tim',
-                  'Tình trạng huyết động ổn định',
-                ].map((syn) => (
-                  <button
-                    key={syn}
-                    type="button"
-                    onClick={() => appendToField(clinicalNotes, setClinicalNotes, syn)}
-                    className="px-2 py-0.5 text-[10px] font-semibold rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
-                  >
-                    + {syn}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {/* ── MỤC 4: CHẨN ĐOÁN SƠ BỘ CỦA BÁC SĨ ── */}
@@ -453,33 +470,6 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
                 required
                 className="w-full p-3 rounded-xl border border-slate-200 font-extrabold outline-none focus:border-blue-600 text-xs md:text-sm text-slate-800 transition-colors disabled:bg-slate-50"
               />
-
-              {/* Quick Diagnosis Tags */}
-              {!readOnly && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[11px] text-slate-400 font-bold flex items-center gap-1 mr-1">
-                    <Tag className="w-3 h-3 text-slate-400" /> Gợi ý nhanh:
-                  </span>
-                  {[
-                    'Viêm phế quản cấp',
-                    'Theo dõi cơn đau thắt ngực ổn định',
-                    'Tăng huyết áp vô căn (nguyên phát)',
-                    'Suy tim mạn',
-                    'Rối loạn nhịp tim',
-                    'Viêm dạ dày - tá tràng',
-                    'Khám sức khỏe tổng quát',
-                  ].map((tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => onQuickDiagnosisSelect(tag)}
-                      className="px-2 py-0.5 text-[10px] font-bold rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 hover:border-blue-300 text-slate-600 transition-colors cursor-pointer"
-                    >
-                      + {tag}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           </fieldset>
         </>

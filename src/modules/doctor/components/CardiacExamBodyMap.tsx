@@ -680,7 +680,7 @@ export const CardiacExamBodyMap: React.FC<CardiacExamBodyMapProps> = ({
 
         <div className="p-3 rounded-xl bg-white border border-slate-200/90 space-y-1.5">
           <label className="text-[11px] font-bold text-slate-700 block">
-            Ghi chú thêm ({stepMeta?.label}):
+            Ghi chú thêm ({stepMeta?.label}) <span className="font-normal text-slate-500">(không có ghi chú có thể để trống)</span>:
           </label>
           <textarea
             rows={2}

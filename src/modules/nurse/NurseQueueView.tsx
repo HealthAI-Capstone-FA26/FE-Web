@@ -29,11 +29,9 @@ import { useAuth } from '../../context/AuthContext';
 import { useVitalAlertSocket, type VitalAlertPushPayload } from '../../hooks/useVitalAlertSocket';
 import { NurseStatsHeader } from './components/NurseStatsHeader';
 import { NurseQueueTable } from './components/NurseQueueTable';
-import { NurseVitalModal } from './components/NurseVitalModal';
+import { NurseVitalWorkspace } from './components/NurseVitalWorkspace';
 import { NurseVitalHistoryModal } from './components/NurseVitalHistoryModal';
 import { EncounterDetailModal } from './components/EncounterDetailModal';
-import { NurseAllergyModal } from './components/NurseAllergyModal';
-import { NurseMedicalHistoryModal } from './components/NurseMedicalHistoryModal';
 
 export type NurseDateFilterMode = 'today' | 'yesterday' | '7days' | 'all' | 'custom';
 
@@ -54,12 +52,10 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   const [isTakingNext, setIsTakingNext] = useState<boolean>(false);
   const [filterTab, setFilterTab] = useState<'waiting' | 'done' | 'abnormal' | 'all'>('waiting');
 
-  // State các Modal
+  // State giao diện đo sinh hiệu & các Modal phụ trợ
   const [selectedRow, setSelectedRow] = useState<NursePatientRow | null>(null);
-  const [isInputModalOpen, setIsInputModalOpen] = useState<boolean>(false);
+  const [activeMeasureRow, setActiveMeasureRow] = useState<NursePatientRow | null>(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
-  const [isAllergyModalOpen, setIsAllergyModalOpen] = useState<boolean>(false);
-  const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
   const [selectedDetailEncounterId, setSelectedDetailEncounterId] = useState<string | null>(null);
 
   // Toast notification (xếp chồng gọn gàng, không đè nhau khi có cảnh báo WebSocket đồng thời)
@@ -277,12 +273,13 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
     const hM = height && height > 0 ? height / 100 : 0;
     const bmi = hM > 0 && weight && weight > 0 ? parseFloat((weight / (hM * hM)).toFixed(1)) : undefined;
 
-    const isAbnormal =
-      (bpSystolic !== undefined && (bpSystolic >= 140 || bpSystolic <= 90)) ||
-      (temp !== undefined && (temp >= 38.0 || temp <= 35.5)) ||
-      (spo2 !== undefined && spo2 < 95) ||
-      (pulse !== undefined && (pulse >= 100 || pulse <= 50)) ||
-      observations.some((o) => o.isAbnormal);
+    const hasBackendFlags = observations.some((o) => typeof o.isAbnormal === 'boolean');
+    const isAbnormal = hasBackendFlags
+      ? observations.some((o) => Boolean(o.isAbnormal))
+      : (bpSystolic !== undefined && (bpSystolic >= 140 || bpSystolic <= 90)) ||
+        (temp !== undefined && (temp >= 38.0 || temp <= 35.5)) ||
+        (spo2 !== undefined && spo2 < 95) ||
+        (pulse !== undefined && (pulse >= 100 || pulse <= 50));
 
     return {
       vitalSessionId: latest.vitalSessionId,
@@ -301,22 +298,10 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
     };
   };
 
-  // Trọng số ưu tiên (Cấp cứu > Khẩn cấp > Thường)
-  const getPriorityWeight = (priority?: string) => {
-    switch (priority?.toLowerCase()) {
-      case 'emergency':
-        return 3;
-      case 'urgent':
-        return 2;
-      default:
-        return 1;
-    }
-  };
-
-  // Chuẩn hóa và sắp xếp dữ liệu:
+  // Chuẩn hóa và sắp xếp đúng theo thứ tự triage_queue (không phân mức ưu tiên):
   // 1. Ca chưa đo (Pending) xếp trước ca đã đo (Measured)
-  // 2. Ca ưu tiên cao hơn (Emergency > Urgent > Normal) xếp trước
-  // 3. Cùng mức ưu tiên thì ai đến trước xếp trước (queueOrder / arrivedAt)
+  // 2. Ca ngày cũ hơn xếp trước (khi xem nhiều ngày)
+  // 3. Sắp xếp theo queueOrder tăng dần của triage_queue
   const tableData: NursePatientRow[] = useMemo(() => {
     const encMap = new Map<string, EncounterItem>();
     encounters.forEach((e) => encMap.set(e.encounterId, e));
@@ -368,22 +353,21 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         return a.status === 'Pending' ? -1 : 1;
       }
 
-      // 2. Mức độ ưu tiên cao xếp trước (Cấp cứu > Khẩn cấp > Thường)
-      const prioDiff = getPriorityWeight(b.priority) - getPriorityWeight(a.priority);
-      if (prioDiff !== 0) return prioDiff;
-
-      // 3. FIFO theo Ngày & Giờ tiếp nhận: Ca đến trước (ngày cũ hơn hoặc giờ sớm hơn) phải xếp TRƯỚC!
-      const timeA = new Date(a.arrivedAt || 0).getTime();
-      const timeB = new Date(b.arrivedAt || 0).getTime();
-      if (timeA !== timeB) {
-        return timeA - timeB;
+      // 2. Ngày tiếp nhận cũ hơn xếp trước (khi lọc nhiều ngày)
+      const dayA = (a.arrivedAt || '').slice(0, 10);
+      const dayB = (b.arrivedAt || '').slice(0, 10);
+      if (dayA && dayB && dayA !== dayB) {
+        return dayA.localeCompare(dayB);
       }
 
-      // 4. Nếu cùng thời gian thì mới xét đến số thứ tự trong ngày
-      if (a.queueOrder !== undefined && b.queueOrder !== undefined) {
+      // 3. Sắp xếp đúng theo queueOrder của triage_queue
+      if (a.queueOrder !== undefined && b.queueOrder !== undefined && a.queueOrder !== b.queueOrder) {
         return a.queueOrder - b.queueOrder;
       }
-      return 0;
+
+      const timeA = new Date(a.arrivedAt || 0).getTime();
+      const timeB = new Date(b.arrivedAt || 0).getTime();
+      return timeA - timeB;
     });
   }, [triageEntries, encounters]);
 
@@ -465,8 +449,7 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         chiefComplaint: enc?.chiefComplaint,
       };
 
-      setSelectedRow(targetRow);
-      setIsInputModalOpen(true);
+      setActiveMeasureRow(targetRow);
       showToast(`Đã tiếp nhận hồ sơ STT #${calledEntry.queueOrder} - ${p?.fullName || 'Bệnh nhân'}`, 'success');
       await fetchData(true);
     } catch (err: any) {
@@ -477,7 +460,7 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
     }
   };
 
-  // Mở modal đo sinh hiệu từ nút trên dòng bảng
+  // Mở giao diện đo sinh hiệu toàn trang từ nút trên dòng bảng
   const handleOpenMeasure = async (row: NursePatientRow) => {
     // Nếu ca đang ở trạng thái waiting hoặc called, chuyển sang in_progress để bắt đầu đo
     if (row.queueEntryId && (row.triageStatus === 'waiting' || row.triageStatus === 'called')) {
@@ -490,8 +473,7 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         return;
       }
     }
-    setSelectedRow(row);
-    setIsInputModalOpen(true);
+    setActiveMeasureRow(row);
   };
 
   // Xử lý mở Modal Chi tiết ca khám (Encounter Detail)
@@ -503,18 +485,6 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   const handleOpenHistory = (row: NursePatientRow) => {
     setSelectedRow(row);
     setIsHistoryModalOpen(true);
-  };
-
-  // Xử lý mở Modal Dị ứng
-  const handleOpenAllergy = (row: NursePatientRow) => {
-    setSelectedRow(row);
-    setIsAllergyModalOpen(true);
-  };
-
-  // Xử lý mở Modal Tiền sử bệnh
-  const handleOpenMedicalHistory = (row: NursePatientRow) => {
-    setSelectedRow(row);
-    setIsMedicalHistoryModalOpen(true);
   };
 
   // Xử lý bắt đầu đo cho bệnh nhân đã gọi (triage-queue start)
@@ -562,8 +532,24 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         </div>
       )}
 
-      {/* Header & Thẻ thống kê - bấm thẻ để lọc nhanh */}
-      <NurseStatsHeader
+      {activeMeasureRow ? (
+        <NurseVitalWorkspace
+          patientRow={activeMeasureRow}
+          currentUserId={user?.id}
+          onBack={() => {
+            setActiveMeasureRow(null);
+            fetchData(true);
+          }}
+          onSuccess={(msg) => {
+            showToast(msg, 'success');
+            fetchData(true);
+          }}
+          onError={(err) => showToast(err, 'error')}
+        />
+      ) : (
+        <>
+          {/* Header & Thẻ thống kê - bấm thẻ để lọc nhanh */}
+          <NurseStatsHeader
         totalCount={stats.total}
         pendingCount={stats.pending}
         measuredCount={stats.measured}
@@ -669,8 +655,6 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         onOpenMeasure={handleOpenMeasure}
         onOpenHistory={handleOpenHistory}
         onOpenDetail={handleOpenDetail}
-        onOpenAllergy={handleOpenAllergy}
-        onOpenMedicalHistory={handleOpenMedicalHistory}
         onStartProcessing={handleStartProcessing}
       />
 
@@ -681,51 +665,12 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         onClose={() => setSelectedDetailEncounterId(null)}
         onOpenMeasure={(encId) => {
           const row = tableData.find((r) => r.encounterId === encId);
+          setSelectedDetailEncounterId(null);
           if (row) {
             handleOpenMeasure(row);
           }
         }}
         onSuccess={(msg) => showToast(msg, 'success')}
-        onError={(err) => showToast(err, 'error')}
-      />
-
-      {/* Modal Khai báo & Quản lý dị ứng */}
-      <NurseAllergyModal
-        isOpen={isAllergyModalOpen}
-        onClose={() => {
-          setIsAllergyModalOpen(false);
-          setSelectedRow(null);
-        }}
-        patientRow={selectedRow}
-        onSuccess={(msg) => showToast(msg, 'success')}
-        onError={(err) => showToast(err, 'error')}
-      />
-
-      {/* Modal Khai báo & Quản lý tiền sử bệnh án */}
-      <NurseMedicalHistoryModal
-        isOpen={isMedicalHistoryModalOpen}
-        onClose={() => {
-          setIsMedicalHistoryModalOpen(false);
-          setSelectedRow(null);
-        }}
-        patientRow={selectedRow}
-        onSuccess={(msg) => showToast(msg, 'success')}
-        onError={(err) => showToast(err, 'error')}
-      />
-
-      {/* Modal Đo / Cập nhật sinh hiệu */}
-      <NurseVitalModal
-        isOpen={isInputModalOpen}
-        onClose={() => {
-          setIsInputModalOpen(false);
-          setSelectedRow(null);
-        }}
-        patientRow={selectedRow}
-        currentUserId={user?.id}
-        onSuccess={(msg) => {
-          showToast(msg, 'success');
-          fetchData(true);
-        }}
         onError={(err) => showToast(err, 'error')}
       />
 
@@ -738,6 +683,8 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         }}
         patientRow={selectedRow}
       />
+        </>
+      )}
     </div>
   );
 };
