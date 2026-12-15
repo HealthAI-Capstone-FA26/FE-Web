@@ -162,7 +162,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
       return (
         <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
           <Clock className="w-3 h-3 text-indigo-600 shrink-0" />
-          <span>Chờ lấy mẫu</span>
+          <span>Chờ thực hiện</span>
         </span>
       );
     }
