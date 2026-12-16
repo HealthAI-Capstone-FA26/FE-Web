@@ -128,9 +128,24 @@ function parseEffectiveFromMs(raw?: string | Date | null): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+function isMissingAgeForThreshold(
+  rawThresholds: any[] | undefined | null,
+  patient?: { dateOfBirth?: string | null } | null,
+): boolean {
+  if (!Array.isArray(rawThresholds) || rawThresholds.length === 0) return false;
+  if (calculatePatientAge(patient?.dateOfBirth) !== null) return false;
+  return rawThresholds.some(
+    (t) =>
+      t &&
+      t.isActive !== false &&
+      ((t.ageMin !== null && t.ageMin !== undefined) || (t.ageMax !== null && t.ageMax !== undefined)),
+  );
+}
+
 /**
  * Lọc các ngưỡng tham chiếu áp dụng đúng theo Tuổi + Giới tính + phiên bản effectiveFrom mới nhất
- * (đồng bộ với ResultThresholdResolver ở Backend — loại ngưỡng chưa tới ngày hiệu lực và chỉ giữ effectiveFrom mới nhất).
+ * (đồng bộ với ResultThresholdResolver ở Backend — loại ngưỡng chưa tới ngày hiệu lực, chỉ giữ effectiveFrom mới nhất,
+ * và khi thiếu ngày sinh chỉ lấy ngưỡng không ràng buộc tuổi thay vì trộn lẫn các nhóm tuổi).
  */
 function resolveApplicableThresholdBands(
   rawThresholds: any[] | undefined | null,
@@ -155,7 +170,9 @@ function resolveApplicableThresholdBands(
     return effMs === null || effMs <= atMs;
   });
   const poolByAge = active.filter((t) => {
-    if (age === null) return true;
+    if (age === null) {
+      return (t.ageMin === null || t.ageMin === undefined) && (t.ageMax === null || t.ageMax === undefined);
+    }
     const minOk = t.ageMin === null || t.ageMin === undefined || Number(t.ageMin) <= age;
     const maxOk = t.ageMax === null || t.ageMax === undefined || Number(t.ageMax) >= age;
     return minOk && maxOk;
@@ -2087,8 +2104,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     const g = normalizePatientGender(p?.gender);
                     const gLabel = g === 'male' ? 'Nam' : g === 'female' ? 'Nữ' : 'Chung';
                     return (
-                      <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-blue-800 font-bold">
-                        Hệ quy chiếu ngưỡng: {gLabel}{age !== null ? ` • ${age} tuổi` : ''}
+                      <span
+                        className={`px-2 py-0.5 rounded-md border font-bold ${
+                          age === null
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-white border-blue-200 text-blue-800'
+                        }`}
+                      >
+                        Hệ quy chiếu ngưỡng: {gLabel}
+                        {age !== null ? ` • ${age} tuổi` : ' • ⚠ Thiếu ngày sinh'}
                       </span>
                     );
                   })()}
@@ -2150,6 +2174,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         {selectedTask.orderItem.testType.labResultParameters.map((param) => {
                           const patient = selectedTask.orderItem?.order?.encounter?.patient;
                           const bands = resolveApplicableThresholdBands(param.labParameterThresholds, patient);
+                          const needsDob = bands.length === 0 && isMissingAgeForThreshold(param.labParameterThresholds, patient);
                           const numVal = paramValues[param.parameterId]?.valueNumeric;
                           const evalRes = evaluateNumericAgainstBands(numVal, bands);
                           const riskBands = bands.filter((b) => b.riskLevel !== 'normal');
@@ -2172,6 +2197,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   'Không'
                                 ) : isQualitative ? (
                                   <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
+                                ) : needsDob ? (
+                                  <span className="text-amber-700 italic font-sans font-semibold">Cần ngày sinh</span>
                                 ) : (
                                   formatBandRange(evalRes.normalBand)
                                 )}
@@ -2183,6 +2210,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   <span className="text-[11px] text-rose-700 font-semibold">Có: Bất thường</span>
                                 ) : isQualitative ? (
                                   <span className="text-slate-400 italic text-[11px]">Không áp dụng ngưỡng số</span>
+                                ) : needsDob ? (
+                                  <span className="text-amber-700 italic text-[11px] font-medium">
+                                    Cần ngày sinh để xác định ngưỡng theo tuổi
+                                  </span>
                                 ) : riskBands.length > 0 ? (
                                   <div className="flex flex-wrap gap-1.5">
                                     {riskBands.map((b, idx) => {
