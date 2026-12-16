@@ -306,7 +306,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const setDateFilterMode = onChangeDateFilterMode ?? setLocalDateFilterMode;
 
   // Action Loading States
-  const [receivingTaskId, setReceivingTaskId] = useState<string | null>(null);
+  const [startingTaskId, setStartingTaskId] = useState<string | null>(null);
 
   // Modal 1: Nhập kết quả lần đầu (in_progress)
   const MAX_LAB_ATTACHMENTS = 3;
@@ -577,7 +577,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       handleOpenInputModal(task);
       return;
     }
-    setReceivingTaskId(task.labTaskId);
+    setStartingTaskId(task.labTaskId);
     try {
       const received = await labTaskService.receiveLabTask(task.labTaskId);
       const activeTask: LabTaskItem = {
@@ -591,10 +591,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
       handleOpenInputModal(activeTask);
     } catch (err: any) {
-      showToast(err?.message || 'Tiếp nhận mẫu thất bại. Vui lòng kiểm tra phân công phòng.', 'error');
+      showToast(err?.message || 'Không thể bắt đầu xét nghiệm. Vui lòng kiểm tra phân công phòng.', 'error');
       fetchTasks(true);
     } finally {
-      setReceivingTaskId(null);
+      setStartingTaskId(null);
     }
   };
 
@@ -1346,7 +1346,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     {
       header: 'Thao Tác KTV',
       cell: (row) => {
-        const isReceiving = receivingTaskId === row.labTaskId;
+        const isStarting = startingTaskId === row.labTaskId;
 
         // 1. Chưa thanh toán -> Khóa
         if (!row.paymentVerified) {
@@ -1361,18 +1361,18 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           );
         }
 
-        // 2. Chờ lấy mẫu (ready) & Đang thực hiện (in_progress) -> Gộp 1 nút Thực hiện / Nhập kết quả
+        // 2. Đã thanh toán (ready) & Đang thực hiện (in_progress) -> Gộp 1 nút Thực hiện / Nhập kết quả
         if (row.status === 'ready' || row.status === 'in_progress') {
           const isTaskExecutable = isTaskInAssignedRoom(row);
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
                 onClick={() => handleStartOrOpenInput(row)}
-                disabled={isReceiving || !isTaskExecutable}
+                disabled={isStarting || !isTaskExecutable}
                 title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Thực hiện xét nghiệm và nhập kết quả'}
                 className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
-                {isReceiving ? (
+                {isStarting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                     <span>Đang mở...</span>
@@ -1465,7 +1465,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               <span>Bàn Làm Việc Kỹ Thuật Viên Xét Nghiệm (Lab Worklist)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tiếp nhận mẫu bệnh phẩm đã thanh toán, thực hiện xét nghiệm, nhập chỉ số kỹ thuật và trả kết quả EMR
+              Thực hiện xét nghiệm đã thanh toán, nhập chỉ số kỹ thuật và trả kết quả EMR
             </p>
           </div>
 
@@ -1623,13 +1623,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         </div>
 
         <div className="p-3.5 rounded-2xl border border-amber-200/80 bg-amber-50/40 shadow-2xs">
-          <span className="text-[11px] font-bold text-amber-800 block">Chờ lấy mẫu</span>
+          <span className="text-[11px] font-bold text-amber-800 block">Chờ thực hiện</span>
           <div className="text-xl font-black text-amber-700 mt-1 flex items-center justify-between">
             <span>{activeDateStats.ready}</span>
             <Clock className="w-4 h-4 text-amber-500" />
           </div>
           <span className="text-[10px] text-amber-600 font-medium block mt-0.5">
-            Cần KTV tiếp nhận mẫu
+            KTV cần bắt đầu xét nghiệm
           </span>
         </div>
 
@@ -1664,7 +1664,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Trạng thái:</span>
             {[
               { key: 'ALL', label: 'Tất cả ca' },
-              { key: 'ready', label: '📥 Chờ tiếp nhận mẫu' },
+              { key: 'ready', label: '📥 Chờ thực hiện' },
               { key: 'in_progress', label: '⚙️ Đang thực hiện' },
               { key: 'completed', label: '✅ Đã có kết quả EMR' },
             ].map((tab) => (

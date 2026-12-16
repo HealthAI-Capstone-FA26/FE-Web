@@ -290,12 +290,11 @@ export const labTaskService = {
 
   /**
    * POST /api/v1/lab-tasks/:id/receive
-   * KTV tiếp nhận mẫu xét nghiệm (chuyển ready -> in_progress)
+   * KTV bắt đầu thực hiện xét nghiệm (chuyển ready -> in_progress)
    */
-  async receiveLabTask(id: string, data?: { specimenCode?: string; specimenCollectedAt?: string }): Promise<LabTaskItem> {
+  async receiveLabTask(id: string): Promise<LabTaskItem> {
     const raw = await apiFetch<any>(`/lab-tasks/${id}/receive`, {
       method: 'POST',
-      body: JSON.stringify(data || {}),
     });
     return normalizeLabTask(raw);
   },
