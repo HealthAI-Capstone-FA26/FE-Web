@@ -273,10 +273,11 @@ function evaluateNumericAgainstBands(
   normalBand: ApplicableThresholdBand | null;
   isAbnormal: boolean;
   riskLevel: RiskLevelKey;
+  noMatchingBand: boolean;
 } {
-  const normalBand = bands.find((b) => b.riskLevel === 'normal') ?? bands[0] ?? null;
-  if (value === undefined || Number.isNaN(value)) {
-    return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal' };
+  const normalBand = bands.find((b) => b.riskLevel === 'normal') ?? null;
+  if (value === undefined || Number.isNaN(value) || bands.length === 0) {
+    return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal', noMatchingBand: false };
   }
 
   const matchedBand =
@@ -293,22 +294,28 @@ function evaluateNumericAgainstBands(
       normalBand,
       isAbnormal,
       riskLevel: matchedBand.riskLevel,
+      noMatchingBand: false,
     };
   }
 
-  // Fallback nếu giá trị nằm ngoài khoảng normalBand nhưng không khớp dải nào khác
-  if (normalBand) {
-    const min = normalBand.rangeMin;
-    const max = normalBand.rangeMax;
-    if (min !== undefined && value < min) {
-      return { matchedBand: null, normalBand, isAbnormal: true, riskLevel: 'low' };
-    }
-    if (max !== undefined && value > max) {
-      return { matchedBand: null, normalBand, isAbnormal: true, riskLevel: 'high' };
-    }
-  }
+  // Đồng bộ BE RuleBasedLabDetector: giá trị rơi vào khe hở giữa 2 dải ngưỡng -> không tự gán bất thường,
+  // đánh dấu noMatchingBand = true để hiển thị rõ "Khe hở ngưỡng — bác sĩ tự đánh giá".
+  return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal', noMatchingBand: true };
+}
 
-  return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal' };
+const THRESHOLD_GAP_TOOLTIP =
+  'Giá trị nằm trong khe hở giữa 2 dải ngưỡng — hệ thống BE không tự cảnh báo, bác sĩ cần tự đánh giá.';
+
+function renderThresholdGapBadge() {
+  return (
+    <span
+      title={THRESHOLD_GAP_TOOLTIP}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-700 border-slate-300"
+    >
+      <Info className="w-3 h-3 shrink-0 text-amber-600" />
+      <span>Khe hở ngưỡng (BS tự đánh giá)</span>
+    </span>
+  );
 }
 
 export interface LabOrdersViewProps {
@@ -1405,6 +1412,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         let deviationText = RISK_LEVEL_META[finalRisk]?.label || 'Bình thường';
         if (isPositiveNegative) {
           deviationText = isPositive ? 'Dương tính (Bất thường)' : 'Âm tính (Bình thường)';
+        } else if (isNumeric && !isServerAbnormal && evalRes.noMatchingBand) {
+          deviationText = 'Khe hở ngưỡng (BS tự đánh giá)';
         }
 
         return {
@@ -2554,6 +2563,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                 <span className="text-[11px] text-amber-700 italic font-semibold">Cần nhập số</span>
                                               ) : !alert && bands.length === 0 ? (
                                                 <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                              ) : !alert && evalRes.noMatchingBand ? (
+                                                renderThresholdGapBadge()
                                               ) : (
                                                 <span
                                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -2683,6 +2694,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                                   ) : numVal === undefined ? (
                                                     <span className="text-[11px] text-amber-700 italic font-semibold">Cần nhập bù</span>
+                                                  ) : evalRes.noMatchingBand ? (
+                                                    renderThresholdGapBadge()
                                                   ) : (
                                                     <span
                                                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -2995,6 +3008,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                                   ) : numVal === undefined ? (
                                                     <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
+                                                  ) : evalRes.noMatchingBand ? (
+                                                    renderThresholdGapBadge()
                                                   ) : (
                                                     <span
                                                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -3252,6 +3267,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                         <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                       ) : numVal === undefined ? (
                                         <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
+                                      ) : evalRes.noMatchingBand ? (
+                                        renderThresholdGapBadge()
                                       ) : (
                                         <span
                                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
