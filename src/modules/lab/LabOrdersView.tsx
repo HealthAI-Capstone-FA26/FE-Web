@@ -1793,54 +1793,82 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               : ''
             }`}
           maxWidth="4xl"
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => setIsInputModalOpen(false)}
-                className="px-4 py-2 border border-slate-200 text-slate-600 font-bold rounded-xl text-xs hover:bg-slate-50 cursor-pointer"
-              >
-                Đóng lại
-              </button>
-              <button
-                type="button"
-                onClick={handleSubmitResult}
-                disabled={
-                  isSubmittingResult ||
-                  isScanningOcr ||
-                  (isBloodTestTask(selectedTask) &&
-                    (() => {
-                      if (!ocrScanResult?.scanId) return true;
-                      const validOcr = ocrScanResult.fields.filter(
-                        (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
-                      );
-                      if (validOcr.length === 0) return true;
-                      const panelParams = selectedTask.orderItem?.testType?.labResultParameters || [];
-                      if (panelParams.length === 0) return false;
-                      return panelParams.some((p) => {
-                        const v = paramValues[p.parameterId]?.valueNumeric;
-                        return v === undefined || !Number.isFinite(Number(v));
-                      });
-                    })()) ||
-                  (isXrayTask(selectedTask) &&
-                    (!xrayScanResult?.scanId || (!findingsText.trim() && !overallConclusion.trim())))
+          footer={(() => {
+            const onThresholdsTab = inputModalTab === 'thresholds';
+            let submitDisabledReason: string | null = null;
+            if (isSubmittingResult) {
+              submitDisabledReason = 'Đang lưu kết quả EMR...';
+            } else if (isScanningOcr) {
+              submitDisabledReason = 'Đang xử lý ảnh, vui lòng chờ hoàn tất.';
+            } else if (isBloodTestTask(selectedTask)) {
+              const validOcr = (ocrScanResult?.fields || []).filter(
+                (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
+              );
+              if (!ocrScanResult?.scanId || validOcr.length === 0) {
+                submitDisabledReason = onThresholdsTab
+                  ? 'Quay lại Tab 1 để tải ảnh phiếu và quét OCR trước khi lưu.'
+                  : 'Vui lòng tải ảnh phiếu xét nghiệm máu và quét OCR trước khi lưu.';
+              } else {
+                const panelParams = selectedTask.orderItem?.testType?.labResultParameters || [];
+                const missingCount = panelParams.filter((p) => {
+                  const v = paramValues[p.parameterId]?.valueNumeric;
+                  return v === undefined || !Number.isFinite(Number(v));
+                }).length;
+                if (missingCount > 0) {
+                  submitDisabledReason = onThresholdsTab
+                    ? `Quay lại Tab 1 để nhập bù đủ ${missingCount} chỉ số còn thiếu trước khi lưu.`
+                    : `Còn thiếu ${missingCount} chỉ số chưa có giá trị — hãy nhập bù trước khi lưu.`;
                 }
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isSubmittingResult ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang lưu EMR...</span>
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Lưu & Hoàn Tất Kết Quả EMR</span>
-                  </>
+              }
+            } else if (isXrayTask(selectedTask)) {
+              if (!xrayScanResult?.scanId) {
+                submitDisabledReason = onThresholdsTab
+                  ? 'Quay lại Tab 1 để tải ảnh phim X-quang và xác thực trước khi lưu.'
+                  : 'Vui lòng tải ảnh phim X-quang ngực thẳng và xác thực trước khi lưu.';
+              } else if (!findingsText.trim() && !overallConclusion.trim()) {
+                submitDisabledReason = onThresholdsTab
+                  ? 'Quay lại Tab 1 để nhập Mô tả hình ảnh hoặc Kết luận trước khi lưu.'
+                  : 'Vui lòng nhập Mô tả hình ảnh hoặc Kết luận tổng quát trước khi lưu.';
+              }
+            }
+
+            return (
+              <>
+                {submitDisabledReason && !isSubmittingResult && !isScanningOcr && (
+                  <span className="mr-auto text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span>{submitDisabledReason}</span>
+                  </span>
                 )}
-              </button>
-            </>
-          }
+                <button
+                  type="button"
+                  onClick={() => setIsInputModalOpen(false)}
+                  className="px-4 py-2 border border-slate-200 text-slate-600 font-bold rounded-xl text-xs hover:bg-slate-50 cursor-pointer"
+                >
+                  Đóng lại
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSubmitResult}
+                  disabled={Boolean(submitDisabledReason)}
+                  title={submitDisabledReason ?? undefined}
+                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isSubmittingResult ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Đang lưu EMR...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Lưu & Hoàn Tất Kết Quả EMR</span>
+                    </>
+                  )}
+                </button>
+              </>
+            );
+          })()}
         >
           <div className="space-y-4 text-xs text-slate-800">
             {/* Input parameters */}
