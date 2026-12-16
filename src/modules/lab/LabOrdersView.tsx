@@ -352,6 +352,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [alertSummary, setAlertSummary] = useState<ThresholdAlertSummary | null>(null);
   const [isAlertSummaryModalOpen, setIsAlertSummaryModalOpen] = useState<boolean>(false);
 
+  // Modal Ký số kết quả EMR (POST /lab-results/:id/sign sau khi Complete)
+  const [pendingSign, setPendingSign] = useState<{
+    labResultId: string;
+    task: LabTaskItem;
+    summary: ThresholdAlertSummary;
+  } | null>(null);
+  const [signPassword, setSignPassword] = useState<string>('');
+  const [signError, setSignError] = useState<string | null>(null);
+  const [isSigningResult, setIsSigningResult] = useState<boolean>(false);
+
   // Modal Error states (Hiển thị trực tiếp bên trong Modal)
   const [modalError, setModalError] = useState<string | null>(null);
   const [editModalError, setEditModalError] = useState<string | null>(null);
@@ -1084,7 +1094,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         result = await labResultService.updateLabResult(existingResultId, {
           values: filteredValues,
           overallConclusion: overallConclusion.trim() || undefined,
-          resultStatus: 'final',
+          resultStatus: 'preliminary',
           ...ocrScanIdPayload,
         });
       } else {
@@ -1092,7 +1102,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           result = await labResultService.submitLabResult(selectedTask.labTaskId, {
             values: filteredValues,
             overallConclusion: overallConclusion.trim() || undefined,
-            resultStatus: 'final',
+            resultStatus: 'preliminary',
             ...ocrScanIdPayload,
           });
         } catch (submitErr: any) {
@@ -1102,7 +1112,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             result = await labResultService.updateLabResult(existing.labResultId, {
               values: filteredValues,
               overallConclusion: overallConclusion.trim() || undefined,
-              resultStatus: 'final',
+              resultStatus: 'preliminary',
               ...ocrScanIdPayload,
             });
           } else {
@@ -1118,11 +1128,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         if (uploadedList.length > 0) hasUploadedAttachment = true;
       }
 
-      // Đối với dịch vụ báo cáo hình ảnh (image_report: X-quang, Siêu âm tim), backend giữ task ở 'in_progress'
-      // cho tới khi gọi POST /lab-results/:id/complete để chuyển task sang 'completed' và báo kết quả cho Bác sĩ.
+      // Bước Complete: đóng dấu completedAt (máu: kiểm đủ panel; hình ảnh: có ảnh/noImageReason) -> chờ Ký số
+      let completedResult: LabResultDetail = result;
       if (result.labResultId) {
         try {
-          await labResultService.completeLabResult(
+          completedResult = await labResultService.completeLabResult(
             result.labResultId,
             hasUploadedAttachment
               ? {}
@@ -1135,7 +1145,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           );
         } catch (completeErr: any) {
           const msg = String(completeErr?.message || '');
-          // Nếu dịch vụ không phải image_report (đã tự động hoàn tất ở submitLabResult) thì bỏ qua
           if (!msg.includes('báo cáo hình ảnh') && !msg.includes('đã được hoàn tất')) {
             throw completeErr;
           }
@@ -1202,25 +1211,68 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       });
 
       const abnormalCount = summaryItems.filter((i) => i.isAbnormal).length;
-
-      setAlertSummary({
+      const summaryPayload: ThresholdAlertSummary = {
         task: selectedTask,
         labResultId: result.labResultId,
         totalParameters: summaryItems.length,
         abnormalCount,
         items: summaryItems,
-      });
+      };
 
       setIsInputModalOpen(false);
-      setIsAlertSummaryModalOpen(true);
-      showToast(`Đã lưu kết quả EMR cho ca ${selectedTask.orderItem?.testType?.testName || ''}!`, 'success');
-      await fetchTasks(true);
+      // Nếu BE yêu cầu ký số (chưa signedAt & vẫn preliminary), mở modal nhập mật khẩu ký số
+      if (completedResult.resultStatus !== 'final' && !completedResult.signedAt) {
+        setPendingSign({
+          labResultId: result.labResultId,
+          task: selectedTask,
+          summary: summaryPayload,
+        });
+        setSignPassword('');
+        setSignError(null);
+        showToast('Đã lưu & hoàn tất kết quả. Vui lòng nhập mật khẩu để ký số chốt EMR.', 'info');
+        fetchTasks(true);
+      } else {
+        setAlertSummary(summaryPayload);
+        setIsAlertSummaryModalOpen(true);
+        showToast(`Đã lưu kết quả EMR cho ca ${selectedTask.orderItem?.testType?.testName || ''}!`, 'success');
+        await fetchTasks(true);
+      }
     } catch (err: any) {
       const errMessage = err?.message || 'Không thể lưu kết quả xét nghiệm. Vui lòng thử lại.';
       setModalError(errMessage);
       showToast(errMessage, 'error');
     } finally {
       setIsSubmittingResult(false);
+    }
+  };
+
+  // Xác nhận ký số kết quả EMR bằng mật khẩu KTV (POST /lab-results/:id/sign)
+  const handleConfirmSign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingSign) return;
+    if (!signPassword.trim()) {
+      setSignError('Vui lòng nhập mật khẩu tài khoản KTV để ký xác nhận kết quả.');
+      return;
+    }
+
+    setIsSigningResult(true);
+    setSignError(null);
+    try {
+      await labResultService.signLabResult(pendingSign.labResultId, signPassword);
+      const { summary, task } = pendingSign;
+      setPendingSign(null);
+      setSignPassword('');
+      setAlertSummary(summary);
+      setIsAlertSummaryModalOpen(true);
+      showToast(`Đã ký số & hoàn tất kết quả EMR cho ca ${task.orderItem?.testType?.testName || ''}!`, 'success');
+      window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
+      await fetchTasks(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Ký số thất bại. Vui lòng kiểm tra lại mật khẩu xác nhận.';
+      setSignError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsSigningResult(false);
     }
   };
 
@@ -3726,6 +3778,96 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           }
         }}
       />
+
+      {/* Modal Ký số kết quả xét nghiệm EMR (POST /lab-results/:id/sign) */}
+      {pendingSign && (
+        <Modal
+          isOpen={!!pendingSign}
+          onClose={() => {
+            if (!isSigningResult) {
+              setPendingSign(null);
+              setSignPassword('');
+              setSignError(null);
+            }
+          }}
+          title="Ký số xác nhận kết quả EMR"
+          subtitle={`Bệnh nhân: ${pendingSign.task.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} • ${pendingSign.task.orderItem?.testType?.testName || 'Xét nghiệm'}`}
+          maxWidth="md"
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={isSigningResult}
+                onClick={() => {
+                  setPendingSign(null);
+                  setSignPassword('');
+                  setSignError(null);
+                }}
+                className="px-4 py-2 border border-slate-200 text-slate-600 font-bold rounded-xl text-xs hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              >
+                Để sau (giữ bản nháp)
+              </button>
+              <button
+                type="submit"
+                form="lab-result-sign-form"
+                disabled={isSigningResult || !signPassword.trim()}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isSigningResult ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Đang ký số...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Xác nhận &amp; Ký số EMR</span>
+                  </>
+                )}
+              </button>
+            </>
+          }
+        >
+          <form id="lab-result-sign-form" onSubmit={handleConfirmSign} className="space-y-4 text-xs text-slate-700">
+            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-blue-900 space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>Kết quả đã lưu &amp; hoàn tất kiểm tra ({pendingSign.summary.totalParameters} chỉ số)</span>
+              </div>
+              <p className="text-[11px] text-blue-800">
+                Nhập lại mật khẩu tài khoản KTV để ký số chốt kết quả chính thức (sau khi ký sẽ khóa chỉnh sửa và gửi về Bác sĩ).
+              </p>
+            </div>
+
+            {signError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span className="text-[11px] font-semibold">{signError}</span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="lab-sign-password" className="block font-extrabold text-slate-800 text-xs">
+                Mật khẩu tài khoản KTV (*):
+              </label>
+              <input
+                id="lab-sign-password"
+                type="password"
+                autoFocus
+                autoComplete="current-password"
+                value={signPassword}
+                disabled={isSigningResult}
+                onChange={(e) => {
+                  setSignPassword(e.target.value);
+                  if (signError) setSignError(null);
+                }}
+                placeholder="Nhập mật khẩu đăng nhập của bạn..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium text-slate-900 outline-none focus:border-emerald-600 bg-white"
+              />
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {/* Drawer: Chi tiết tiến trình sự cố nhiệm vụ */}
       <ExceptionTimelineDrawer
