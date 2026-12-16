@@ -185,12 +185,13 @@ export const labResultService = {
    * POST /api/v1/lab-tasks/:id/ocr-scan
    * Quét ảnh phiếu xét nghiệm máu -> trả về các chỉ số đã qua backend validate
    */
-  async scanBloodSheetOcr(labTaskId: string, file: File): Promise<LabOcrScanResult> {
+  async scanBloodSheetOcr(labTaskId: string, file: File, signal?: AbortSignal): Promise<LabOcrScanResult> {
     const formData = new FormData();
     formData.append('file', file);
     return apiFetch<LabOcrScanResult>(`/lab-tasks/${labTaskId}/ocr-scan`, {
       method: 'POST',
       body: formData,
+      signal,
     });
   },
 
