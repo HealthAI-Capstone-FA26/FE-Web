@@ -1143,14 +1143,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         return;
       }
 
-      const ocrByParamId = new Set(scannedFields.map((f) => f.parameterId));
       const stillMissing = parameters.filter((p) => {
-        if (ocrByParamId.has(p.parameterId)) return false;
-        const manualVal = paramValues[p.parameterId]?.valueNumeric;
-        return manualVal === undefined || !Number.isFinite(Number(manualVal));
+        const v = paramValues[p.parameterId]?.valueNumeric;
+        return v === undefined || !Number.isFinite(Number(v));
       });
       if (stillMissing.length > 0) {
-        const err = `Còn thiếu ${stillMissing.length} chỉ số chưa nhập bù: ${stillMissing.map((p) => p.parameterCode).join(', ')}. Vui lòng đối chiếu ảnh phiếu và nhập bù trước khi hoàn tất.`;
+        const err = `Còn thiếu ${stillMissing.length} chỉ số chưa có giá trị: ${stillMissing.map((p) => p.parameterCode).join(', ')}. Vui lòng đối chiếu ảnh phiếu và nhập đủ trước khi hoàn tất.`;
         setModalError(err);
         showToast(err, 'error');
         return;
@@ -1182,25 +1180,26 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             string,
             { parameterId: string; valueNumeric: number; valueBoolean: undefined; valueText: undefined }
           >();
-          // 1. Giữ nguyên giá trị OCR đọc đạt (read-only, không bị ghi đè)
-          for (const f of ocrScanResult?.fields || []) {
-            if (f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected') {
-              byParamId.set(f.parameterId, {
-                parameterId: f.parameterId,
-                valueNumeric: Number(f.valueNumeric),
+          // Lấy giá trị từ paramValues (đã điền sẵn từ OCR và cập nhật nếu KTV chỉnh sửa / nhập bù)
+          for (const p of parameters) {
+            const v = paramValues[p.parameterId]?.valueNumeric;
+            if (v !== undefined && Number.isFinite(Number(v))) {
+              byParamId.set(p.parameterId, {
+                parameterId: p.parameterId,
+                valueNumeric: Number(v),
                 valueBoolean: undefined,
                 valueText: undefined,
               });
             }
           }
-          // 2. Bổ sung các chỉ số bị thiếu / bị OCR từ chối mà KTV đã nhập bù
-          for (const p of parameters) {
-            if (byParamId.has(p.parameterId)) continue;
-            const manualVal = paramValues[p.parameterId]?.valueNumeric;
-            if (manualVal !== undefined && Number.isFinite(Number(manualVal))) {
-              byParamId.set(p.parameterId, {
-                parameterId: p.parameterId,
-                valueNumeric: Number(manualVal),
+          // Dự phòng trường hợp OCR có field không nằm trong list parameters cache
+          for (const f of ocrScanResult?.fields || []) {
+            if (byParamId.has(f.parameterId)) continue;
+            const v = paramValues[f.parameterId]?.valueNumeric;
+            if (v !== undefined && Number.isFinite(Number(v))) {
+              byParamId.set(f.parameterId, {
+                parameterId: f.parameterId,
+                valueNumeric: Number(v),
                 valueBoolean: undefined,
                 valueText: undefined,
               });
@@ -1999,10 +1998,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
                       );
                       if (validOcr.length === 0) return true;
-                      const ocrIds = new Set(validOcr.map((f) => f.parameterId));
                       const panelParams = selectedTask.orderItem?.testType?.labResultParameters || [];
+                      if (panelParams.length === 0) return false;
                       return panelParams.some((p) => {
-                        if (ocrIds.has(p.parameterId)) return false;
                         const v = paramValues[p.parameterId]?.valueNumeric;
                         return v === undefined || !Number.isFinite(Number(v));
                       });
@@ -2242,12 +2240,17 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         });
                       }
                       const totalPanelCount = allPanelParams.length;
+                      const filledOcrCount = validOcrFields.filter((f) => {
+                        const v = paramValues[f.parameterId]?.valueNumeric;
+                        return v !== undefined && Number.isFinite(Number(v));
+                      }).length;
                       const filledManualCount = missingItems.filter((item) => {
                         const v = paramValues[item.parameterId]?.valueNumeric;
                         return v !== undefined && Number.isFinite(Number(v));
                       }).length;
-                      const totalFilledCount = validOcrFields.length + filledManualCount;
+                      const totalFilledCount = filledOcrCount + filledManualCount;
                       const remainingMissingCount = missingItems.length - filledManualCount;
+                      const totalMissingCount = Math.max(0, totalPanelCount - totalFilledCount);
                       const patient = selectedTask.orderItem?.order?.encounter?.patient;
                       const scanWarnings = (ocrScanResult?.issues || []).filter((i) => i.severity !== 'error');
 
@@ -2261,24 +2264,24 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   Bước 1: Tải ảnh phiếu xét nghiệm máu &amp; Quét OCR (*)
                                 </div>
                                 <p className="text-[11px] text-slate-500 mt-0.5">
-                                  Các chỉ số OCR đọc đạt hiển thị chỉ đọc; chỉ các chỉ số bị thiếu/bị loại mới mở ô cho KTV đối chiếu ảnh nhập bù. JPEG, PNG, WebP ≤ 10MB.
+                                  Hệ thống tự trích xuất chỉ số từ ảnh phiếu; KTV đối chiếu ảnh và có thể chỉnh sửa trực tiếp hoặc nhập bù nếu cần. JPEG, PNG, WebP ≤ 10MB.
                                 </p>
                               </div>
                               {ocrScanResult && (
                                 <span
                                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
-                                    remainingMissingCount > 0
+                                    totalMissingCount > 0
                                       ? 'bg-amber-50 border-amber-200 text-amber-800'
                                       : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                                   }`}
                                 >
-                                  {remainingMissingCount > 0 ? (
+                                  {totalMissingCount > 0 ? (
                                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                                   ) : (
                                     <CheckCircle2 className="w-3.5 h-3.5" />
                                   )}
-                                  {remainingMissingCount > 0
-                                    ? `Đã có ${totalFilledCount}${totalPanelCount > 0 ? `/${totalPanelCount}` : ''} chỉ số (thiếu ${remainingMissingCount})`
+                                  {totalMissingCount > 0
+                                    ? `Đã có ${totalFilledCount}${totalPanelCount > 0 ? `/${totalPanelCount}` : ''} chỉ số (thiếu ${totalMissingCount})`
                                     : `Đã đủ ${totalFilledCount}${totalPanelCount > 0 ? `/${totalPanelCount}` : ''} chỉ số`}
                                 </span>
                               )}
@@ -2347,7 +2350,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               <div className="space-y-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <label className="block font-extrabold text-slate-800 text-xs">
-                                    Bước 2: Kết quả chỉ số trích xuất từ OCR (chỉ đọc):
+                                    Bước 2: Kết quả chỉ số trích xuất từ OCR (có thể chỉnh sửa trực tiếp):
                                   </label>
                                   <div className="flex flex-wrap items-center gap-2 text-[11px]">
                                     <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
@@ -2393,17 +2396,24 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       {validOcrFields.map((field) => {
                                         const param = paramById.get(field.parameterId);
                                         const bands = resolveApplicableThresholdBands(param?.labParameterThresholds, patient);
-                                        const numVal = Number(field.valueNumeric);
-                                        const evalRes = evaluateNumericAgainstBands(numVal, bands);
-                                        const alert = field.alert;
-                                        const isOutOfRange = alert ? alert.isAbnormal : evalRes.isAbnormal;
+                                        const ocrOriginalVal = Number(field.valueNumeric);
+                                        const editedVal = paramValues[field.parameterId]?.valueNumeric;
+                                        const isEdited = editedVal !== undefined && editedVal !== ocrOriginalVal;
+                                        const isCleared = editedVal === undefined;
+                                        const evalRes = evaluateNumericAgainstBands(editedVal, bands);
+                                        const alert = !isEdited && !isCleared ? field.alert : null;
+                                        const isOutOfRange = isCleared
+                                          ? false
+                                          : alert
+                                            ? alert.isAbnormal
+                                            : evalRes.isAbnormal;
                                         const currentRisk: RiskLevelKey =
                                           (alert?.riskLevel as RiskLevelKey) || evalRes.riskLevel || 'normal';
 
                                         const rangeLabel = evalRes.normalBand
                                           ? formatBandRange(evalRes.normalBand)
-                                          : alert && (alert.expectedMin !== null || alert.expectedMax !== null)
-                                            ? `${alert.expectedMin ?? '—'} – ${alert.expectedMax ?? '—'}`
+                                          : field.alert && (field.alert.expectedMin !== null || field.alert.expectedMax !== null)
+                                            ? `${field.alert.expectedMin ?? '—'} – ${field.alert.expectedMax ?? '—'}`
                                             : null;
 
                                         return (
@@ -2416,20 +2426,47 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     Cần đối chiếu
                                                   </span>
                                                 )}
+                                                {isEdited && (
+                                                  <span
+                                                    title={`Giá trị OCR ban đầu: ${ocrOriginalVal}`}
+                                                    className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold"
+                                                  >
+                                                    Đã sửa (OCR: {ocrOriginalVal})
+                                                  </span>
+                                                )}
                                               </div>
                                               <div className="text-[10px] text-slate-400 font-mono">{field.parameterCode}</div>
                                             </td>
                                             <td className="p-2.5">
-                                              <div
-                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono font-bold text-xs ${
-                                                  isOutOfRange
-                                                    ? 'border-rose-300 bg-rose-50 text-rose-700'
-                                                    : 'border-slate-200 bg-slate-50 text-slate-900'
-                                                }`}
-                                              >
-                                                <span>{numVal}</span>
-                                                {field.sheetFlag && (
-                                                  <span className="px-1 py-0.2 rounded bg-rose-600 text-white text-[9px] font-extrabold">
+                                              <div className="flex items-center gap-1.5">
+                                                <input
+                                                  type="number"
+                                                  step="any"
+                                                  value={editedVal !== undefined ? editedVal : ''}
+                                                  onChange={(e) => {
+                                                    setModalError(null);
+                                                    const v = e.target.value === '' ? undefined : Number(e.target.value);
+                                                    setParamValues((prev) => ({
+                                                      ...prev,
+                                                      [field.parameterId]: { ...prev[field.parameterId], valueNumeric: v },
+                                                    }));
+                                                  }}
+                                                  placeholder="Nhập số..."
+                                                  className={`w-full px-2.5 py-1 text-xs font-mono font-bold rounded-lg border outline-none focus:border-blue-600 ${
+                                                    isCleared
+                                                      ? 'border-amber-400 bg-amber-50/40 text-slate-900'
+                                                      : isOutOfRange
+                                                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                                        : isEdited
+                                                          ? 'border-blue-400 bg-blue-50/30 text-slate-900'
+                                                          : 'border-slate-300 bg-white text-slate-900'
+                                                  }`}
+                                                />
+                                                {field.sheetFlag && !isEdited && !isCleared && (
+                                                  <span
+                                                    title="Cờ H/L in trên phiếu giấy gốc"
+                                                    className="px-1 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-extrabold shrink-0"
+                                                  >
                                                     {field.sheetFlag}
                                                   </span>
                                                 )}
@@ -2450,7 +2487,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                               )}
                                             </td>
                                             <td className="p-2.5">
-                                              {!alert && bands.length === 0 ? (
+                                              {isCleared ? (
+                                                <span className="text-[11px] text-amber-700 italic font-semibold">Cần nhập số</span>
+                                              ) : !alert && bands.length === 0 ? (
                                                 <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                               ) : (
                                                 <span
