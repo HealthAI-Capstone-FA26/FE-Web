@@ -9,6 +9,7 @@ export interface LabResultValuePayload {
 
 export interface SubmitLabResultDto {
   values: LabResultValuePayload[];
+  findings?: string;
   overallConclusion?: string;
   resultStatus?: 'preliminary' | 'final' | 'corrected' | 'cancelled';
   resultedAt?: string;
@@ -17,6 +18,7 @@ export interface SubmitLabResultDto {
 
 export interface UpdateLabResultDto {
   values?: LabResultValuePayload[];
+  findings?: string;
   overallConclusion?: string;
   resultStatus?: 'preliminary' | 'final' | 'corrected' | 'cancelled';
   ocrScanId?: string;
@@ -64,6 +66,54 @@ export interface LabOcrScanResult {
   fields: LabOcrFieldResult[];
   missingParameters: Array<{ parameterId: string; parameterCode: string; parameterName: string; unit?: string | null }>;
   issues: LabOcrScanIssue[];
+}
+
+export interface LabXrayFormField {
+  parameterId: string;
+  parameterCode: string;
+  parameterName: string;
+  dataType: 'numeric' | 'boolean' | 'enum' | 'positive_negative' | 'text' | string;
+  unit?: string | null;
+  displayOrder: number;
+}
+
+export interface LabXrayScanResult {
+  scanId: string;
+  status: 'accepted';
+  image: {
+    url: string;
+    expiresInSeconds: number;
+    width: number;
+    height: number;
+    sha256: string;
+  };
+  validation: {
+    score: number;
+    confidence: 'high' | 'medium' | 'low';
+    view: 'PA' | 'AP' | 'unknown';
+    evidence: {
+      structure: boolean;
+      ocrChestKeywords: string[];
+      ocrViewMarkers: string[];
+      textLines: number;
+    };
+    studyDate: string | null;
+    modelChecked: boolean;
+    note: string;
+  };
+  patientCheck: {
+    status: 'match' | 'mismatch' | 'unverified';
+    sheetName: string | null;
+    sheetDobYear: number | null;
+    sheetGender: string | null;
+  };
+  issues: LabOcrScanIssue[];
+  form: {
+    serviceCode: string;
+    serviceName: string;
+    fields: LabXrayFormField[];
+    narrative: string[];
+  };
 }
 
 export interface LabParameterThresholdItem {
@@ -189,6 +239,20 @@ export const labResultService = {
     const formData = new FormData();
     formData.append('file', file);
     return apiFetch<LabOcrScanResult>(`/lab-tasks/${labTaskId}/ocr-scan`, {
+      method: 'POST',
+      body: formData,
+      signal,
+    });
+  },
+
+  /**
+   * POST /api/v1/lab-tasks/:id/xray-scan
+   * Upload + xác thực ảnh X-quang ngực thẳng -> lưu S3/MinIO + trả khung nhập tham số
+   */
+  async scanXrayImage(labTaskId: string, file: File, signal?: AbortSignal): Promise<LabXrayScanResult> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiFetch<LabXrayScanResult>(`/lab-tasks/${labTaskId}/xray-scan`, {
       method: 'POST',
       body: formData,
       signal,
