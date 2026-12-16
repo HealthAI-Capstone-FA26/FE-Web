@@ -382,6 +382,16 @@ export function extractLatestVitals(items: IndexedTimelineEvent[]): LatestVitalS
   return snap.hr || snap.bp || snap.spo2 || snap.temp ? snap : null;
 }
 
+export function sortVitalObservations(observations: VitalObservationItem[]): VitalObservationItem[] {
+  return [...observations].sort((a, b) => {
+    const codeA = (a.item?.itemCode ?? '').toUpperCase();
+    const codeB = (b.item?.itemCode ?? '').toUpperCase();
+    const codeDiff = codeA.localeCompare(codeB);
+    if (codeDiff !== 0) return codeDiff;
+    return (a.item?.itemName ?? '').localeCompare(b.item?.itemName ?? '', 'vi');
+  });
+}
+
 export interface ParaclinicalSummaryItem {
   name: string;
   done: boolean;
@@ -450,6 +460,8 @@ export function formatEncounterStatus(status?: string): { label: string; cls: st
       return { label: 'Đang làm CLS', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
     case 'in_progress':
       return { label: 'Đang khám', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'waiting_for_doctor':
+      return { label: 'Chờ khám', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
     default:
       return { label: status || 'Đang xử lý', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
   }

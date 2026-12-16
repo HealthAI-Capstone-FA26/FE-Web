@@ -169,7 +169,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         return modality === 'ecg' || name.includes('ecg') || name.includes('điện tâm đồ') || code.includes('ecg');
       };
       const ecgOnly = scopedList.filter(isEcg);
-      const displayList = ecgOnly.length > 0 ? ecgOnly : scopedList;
+      const displayList = ecgOnly;
       const getTaskTimestamp = (t: LabTaskItem) => {
         const raw = t.orderItem?.order?.orderedAt || t.createdAt;
         return raw ? new Date(raw).getTime() : 0;
