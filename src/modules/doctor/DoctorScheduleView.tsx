@@ -811,20 +811,7 @@ export const DoctorScheduleView: React.FC = () => {
                             </div>
 
                             {/* Tên Khoa (Quan trọng khi bác sĩ nhiều khoa) */}
-                            <div className="text-xs font-bold text-slate-800 line-clamp-1 group-hover:text-teal-700 transition-colors flex items-center gap-1">
-                              <Building2 className="w-3 h-3 text-teal-600 shrink-0" />
-                              <span title={sch.department?.departmentName || 'Khoa khám'}>
-                                {sch.department?.departmentName || 'Khoa khám'}
-                              </span>
-                            </div>
-
-                            {/* Vị trí phòng khám */}
-                            <div className="text-[11px] text-slate-500 flex items-center gap-1 mt-1 font-medium">
-                              <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                              <span className="truncate">
-                                {sch.department?.roomLocation || 'Phòng khám đa khoa'}
-                              </span>
-                            </div>
+                            {/* Đã ẩn tên khoa/phòng khám vì hệ thống chuyên biệt phòng khám tim mạch */}
 
                             {/* Số lượng bệnh nhân */}
                             <div className="mt-2 pt-1.5 border-t border-slate-200/60 flex items-center justify-between text-[10px]">
@@ -1165,21 +1152,6 @@ export const DoctorScheduleView: React.FC = () => {
             <div className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
               {/* Box thông tin ca */}
               <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 rounded-xl border border-slate-200/80">
-                <div>
-                  <span className="text-[10px] text-slate-400 font-semibold block">Khoa công tác:</span>
-                  <span className="font-bold text-slate-800 text-xs flex items-center gap-1 mt-0.5">
-                    <Building2 className="w-3.5 h-3.5 text-teal-600" />
-                    <span>{selectedScheduleForDetail.department?.departmentName || '---'}</span>
-                  </span>
-                </div>
-
-                <div>
-                  <span className="text-[10px] text-slate-400 font-semibold block">Vị trí phòng khám:</span>
-                  <span className="font-bold text-slate-800 text-xs flex items-center gap-1 mt-0.5">
-                    <MapPin className="w-3.5 h-3.5 text-teal-600" />
-                    <span>{selectedScheduleForDetail.department?.roomLocation || 'Phòng khám'}</span>
-                  </span>
-                </div>
 
                 <div>
                   <span className="text-[10px] text-slate-400 font-semibold block">Khung giờ ca trực:</span>
@@ -1195,7 +1167,7 @@ export const DoctorScheduleView: React.FC = () => {
                 <div>
                   <span className="text-[10px] text-slate-400 font-semibold block">Thời lượng mỗi slot:</span>
                   <span className="font-semibold text-slate-800 text-xs flex items-center gap-1 mt-0.5">
-                    <span>{selectedScheduleForDetail.slotDurationMins || 15} phút / bệnh nhân</span>
+                    <span>{selectedScheduleForDetail.slotDurationMins || 120} phút</span>
                   </span>
                 </div>
               </div>

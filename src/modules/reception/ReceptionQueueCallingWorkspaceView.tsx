@@ -195,6 +195,11 @@ const ReceptionQueueCallingBoard: React.FC = () => {
   const [skipModalTicket, setSkipModalTicket] = useState<QueueTicketItem | null>(null);
   const [isSkippingTicket, setIsSkippingTicket] = useState<boolean>(false);
 
+  // State Modal Hủy lịch hẹn chưa thanh toán ngay tại bảng Gọi số (PATCH /appointments/:id/cancel)
+  const [cancelApptTicket, setCancelApptTicket] = useState<QueueTicketItem | null>(null);
+  const [cancelApptReason, setCancelApptReason] = useState<string>('');
+  const [isCancellingAppt, setIsCancellingAppt] = useState<boolean>(false);
+
 
   const [notification, setNotification] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
 
@@ -480,6 +485,36 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       fetchTickets(true);
     } finally {
       setIsCancellingTicket(false);
+    }
+  };
+
+  const handleOpenCancelApptModal = (ticket: QueueTicketItem) => {
+    setCancelApptTicket(ticket);
+    setCancelApptReason('Bệnh nhân từ chối khám do không phù hợp chi phí');
+  };
+
+  const handleConfirmCancelAppt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const apptId = cancelApptTicket?.appointmentId || cancelApptTicket?.appointment?.appointmentId;
+    if (!cancelApptTicket || !apptId) return;
+    const reason = cancelApptReason.trim();
+    if (!reason) {
+      showToast('Vui lòng nhập lý do hủy lịch hẹn.', 'error');
+      return;
+    }
+
+    const code = formatTicketCode(cancelApptTicket);
+    setIsCancellingAppt(true);
+    try {
+      await appointmentService.cancelAppointment(apptId, reason);
+      showToast(`Đã hủy lịch hẹn của số ${code} và trả lại chỗ trống cho slot.`, 'info');
+      setCancelApptTicket(null);
+      setCancelApptReason('');
+      fetchTickets(true);
+    } catch (err: any) {
+      showToast(err?.message || `Không thể hủy lịch hẹn của số ${code}.`, 'error');
+    } finally {
+      setIsCancellingAppt(false);
     }
   };
 
@@ -1377,12 +1412,15 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                   const isCancelled = ticket.status === 'cancelled';
                   const ticketApptId = ticket.appointmentId || ticket.appointment?.appointmentId;
                   const ticketPatientId = ticket.appointment?.patientId || ticket.appointment?.patient?.patientId;
-                  const hasUnpaidInvoice = pendingPaymentInvoices.some(
-                    (inv) =>
-                      inv.status === 'pending' &&
-                      ((ticketApptId && inv.appointmentId === ticketApptId) ||
-                        (ticketPatientId && inv.patientId === ticketPatientId && inv.invoiceType === 'consultation'))
-                  );
+                  const isAppointmentCancelled = ticket.appointment?.status === 'cancelled';
+                  const hasUnpaidInvoice =
+                    !isAppointmentCancelled &&
+                    pendingPaymentInvoices.some(
+                      (inv) =>
+                        inv.status === 'pending' &&
+                        ((ticketApptId && inv.appointmentId === ticketApptId) ||
+                          (ticketPatientId && inv.patientId === ticketPatientId && inv.invoiceType === 'consultation'))
+                    );
 
                   const isAlreadyPaid = Boolean(
                     ticket.appointment?.encounter?.encounterId ||
@@ -1519,10 +1557,18 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                           </span>
                         )}
                         {isDone && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Đã xong</span>
-                          </span>
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Đã xong</span>
+                            </span>
+                            {isAppointmentCancelled && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                                <XCircle className="w-2.5 h-2.5" />
+                                <span>Lịch đã hủy</span>
+                              </span>
+                            )}
+                          </div>
                         )}
                         {isSkipped && (
                           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
@@ -1769,10 +1815,71 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               ? () => handleCallSpecificTicket(detailModalTicket)
               : undefined
           }
+          onCancelAppointment={
+            detailModalTicket &&
+            detailModalTicket.status === 'done' &&
+            detailModalAppointment.status === 'pending' &&
+            !paidTicketIds.has(detailModalTicket.ticketId)
+              ? () => handleOpenCancelApptModal(detailModalTicket)
+              : undefined
+          }
           queueTicketCode={detailModalTicket ? formatTicketCode(detailModalTicket) : undefined}
           queueTicketId={detailModalTicket?.ticketId}
         />
       )}
+      {/* Modal Hủy lịch hẹn chưa thanh toán ngay tại bảng Gọi số */}
+      <Modal
+        isOpen={!!cancelApptTicket}
+        onClose={() => {
+          if (!isCancellingAppt) {
+            setCancelApptTicket(null);
+            setCancelApptReason('');
+          }
+        }}
+        title={`Hủy lịch hẹn của số ${cancelApptTicket ? formatTicketCode(cancelApptTicket) : ''}`}
+      >
+        <form onSubmit={handleConfirmCancelAppt} className="space-y-4">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Bệnh nhân chưa thanh toán phí khám. Khi xác nhận hủy, lịch hẹn sẽ chuyển sang trạng thái đã hủy và{' '}
+            <strong>trả lại 1 chỗ trống</strong> cho khung giờ của bác sĩ.
+          </p>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-700">
+              Lý do hủy lịch hẹn <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              value={cancelApptReason}
+              onChange={(e) => setCancelApptReason(e.target.value)}
+              maxLength={255}
+              rows={3}
+              required
+              placeholder="Ví dụ: Bệnh nhân từ chối khám do không phù hợp chi phí..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-100"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={isCancellingAppt}
+              onClick={() => {
+                setCancelApptTicket(null);
+                setCancelApptReason('');
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              disabled={isCancellingAppt || !cancelApptReason.trim()}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {isCancellingAppt ? 'Đang hủy...' : 'Xác nhận hủy lịch hẹn'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
       {/* Modal xác nhận Bỏ số thứ tự (skip) */}
       <Modal
         isOpen={!!skipModalTicket}
