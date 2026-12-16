@@ -2050,12 +2050,44 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 <>
                   {isBloodTestTask(selectedTask) ? (
                     (() => {
+                      const allPanelParams = selectedTask.orderItem?.testType?.labResultParameters || [];
                       const validOcrFields = (ocrScanResult?.fields || []).filter(
                         (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
                       );
-                      const paramById = new Map(
-                        (selectedTask.orderItem?.testType?.labResultParameters || []).map((p) => [p.parameterId, p])
+                      const rejectedOcrFields = (ocrScanResult?.fields || []).filter(
+                        (f) => f.status === 'rejected' || f.valueNumeric === null || f.valueNumeric === undefined
                       );
+                      const validCodeSet = new Set(validOcrFields.map((f) => f.parameterCode));
+                      const rejectedByCode = new Map(rejectedOcrFields.map((f) => [f.parameterCode, f]));
+                      const missingItems: Array<{ code: string; name: string; reason?: string }> = [];
+                      const seenMissing = new Set<string>();
+                      for (const f of rejectedOcrFields) {
+                        if (seenMissing.has(f.parameterCode)) continue;
+                        seenMissing.add(f.parameterCode);
+                        missingItems.push({
+                          code: f.parameterCode,
+                          name: f.parameterName || f.parameterCode,
+                          reason: f.issues?.find((i) => i.severity === 'error')?.message || f.issues?.[0]?.message,
+                        });
+                      }
+                      for (const m of ocrScanResult?.missingParameters || []) {
+                        if (validCodeSet.has(m.parameterCode) || seenMissing.has(m.parameterCode)) continue;
+                        seenMissing.add(m.parameterCode);
+                        missingItems.push({
+                          code: m.parameterCode,
+                          name: m.parameterName || m.parameterCode,
+                        });
+                      }
+                      for (const p of allPanelParams) {
+                        if (validCodeSet.has(p.parameterCode) || seenMissing.has(p.parameterCode) || rejectedByCode.has(p.parameterCode)) continue;
+                        seenMissing.add(p.parameterCode);
+                        missingItems.push({
+                          code: p.parameterCode,
+                          name: p.parameterName || p.parameterCode,
+                        });
+                      }
+                      const totalPanelCount = allPanelParams.length;
+                      const paramById = new Map(allPanelParams.map((p) => [p.parameterId, p]));
                       const patient = selectedTask.orderItem?.order?.encounter?.patient;
                       const scanWarnings = (ocrScanResult?.issues || []).filter((i) => i.severity !== 'error');
 
@@ -2073,9 +2105,20 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 </p>
                               </div>
                               {ocrScanResult && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  Đã quét OCR ({validOcrFields.length} chỉ số)
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                                    missingItems.length > 0
+                                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                  }`}
+                                >
+                                  {missingItems.length > 0 ? (
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                                  ) : (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  )}
+                                  Đã quét OCR ({validOcrFields.length}
+                                  {totalPanelCount > 0 ? `/${totalPanelCount}` : ''} chỉ số)
                                 </span>
                               )}
                             </div>
@@ -2271,6 +2314,46 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                     </tbody>
                                   </table>
                                 </div>
+
+                                {missingItems.length > 0 && (
+                                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+                                    <div className="flex items-start gap-2">
+                                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                      <div className="flex-1 text-[11px]">
+                                        <span className="font-extrabold">
+                                          Chưa đọc được {missingItems.length}
+                                          {totalPanelCount > 0 ? `/${totalPanelCount}` : ''} chỉ số:
+                                        </span>{' '}
+                                        <span className="text-amber-800">
+                                          Chụp rõ lại vùng chứa các chỉ số dưới đây rồi bấm <strong>Quét lại OCR</strong> để đủ bộ chỉ số trước khi hoàn tất.
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5 pl-6">
+                                      {missingItems.map((item) => (
+                                        <span
+                                          key={item.code}
+                                          title={item.reason || 'OCR chưa trích xuất được chỉ số này từ ảnh phiếu'}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-amber-300 text-amber-900 text-[11px] font-semibold"
+                                        >
+                                          <span>{item.name}</span>
+                                          <span className="text-[10px] font-mono text-amber-600">({item.code})</span>
+                                        </span>
+                                      ))}
+                                    </div>
+                                    {missingItems.some((i) => i.reason) && (
+                                      <ul className="list-disc pl-10 space-y-0.5 text-[11px] text-amber-800">
+                                        {missingItems
+                                          .filter((i) => i.reason)
+                                          .map((i) => (
+                                            <li key={`reason-${i.code}`}>
+                                              <strong>{i.code}:</strong> {i.reason}
+                                            </li>
+                                          ))}
+                                      </ul>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               {/* Bước 3: Kết luận tổng quát & Lưu */}
