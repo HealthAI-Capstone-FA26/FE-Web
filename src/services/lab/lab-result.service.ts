@@ -12,12 +12,58 @@ export interface SubmitLabResultDto {
   overallConclusion?: string;
   resultStatus?: 'preliminary' | 'final' | 'corrected' | 'cancelled';
   resultedAt?: string;
+  ocrScanId?: string;
 }
 
 export interface UpdateLabResultDto {
   values?: LabResultValuePayload[];
   overallConclusion?: string;
   resultStatus?: 'preliminary' | 'final' | 'corrected' | 'cancelled';
+  ocrScanId?: string;
+}
+
+export interface LabOcrScanIssue {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+  parameterCode?: string;
+}
+
+export interface LabOcrFieldResult {
+  parameterId: string;
+  parameterCode: string;
+  parameterName: string;
+  status: 'ok' | 'needs_review' | 'rejected' | string;
+  valueNumeric: number | null;
+  unit: string;
+  suggestedValue?: number | null;
+  confidence: number;
+  sheetFlag?: 'H' | 'L' | null;
+  alert?: {
+    isAbnormal: boolean;
+    riskLevel: 'low' | 'medium' | 'high' | 'critical' | null;
+    expectedMin: number | null;
+    expectedMax: number | null;
+    reason: string;
+  } | null;
+  issues: LabOcrScanIssue[];
+}
+
+export interface LabOcrScanResult {
+  scanId: string;
+  status: 'accepted';
+  image: { width: number; height: number; sha256: string; sharpness: number };
+  document: { isLabSheet: boolean; keywordsFound: string[]; recognizedCount: number; avgConfidence: number };
+  patientCheck: {
+    status: 'match' | 'mismatch' | 'unverified';
+    sheetName: string | null;
+    sheetDobYear: number | null;
+    sheetGender: string | null;
+  };
+  sheetDate: string | null;
+  fields: LabOcrFieldResult[];
+  missingParameters: Array<{ parameterId: string; parameterCode: string; parameterName: string; unit?: string | null }>;
+  issues: LabOcrScanIssue[];
 }
 
 export interface LabParameterThresholdItem {
@@ -82,6 +128,9 @@ export interface LabResultDetail {
   overallConclusion?: string;
   resultStatus: 'preliminary' | 'final' | 'corrected' | 'cancelled';
   resultedAt: string;
+  completedAt?: string | null;
+  signedAt?: string | null;
+  signatureHash?: string | null;
   createdAt: string;
   values: LabResultValueItem[];
   attachments?: LabResultAttachmentItem[];
@@ -133,6 +182,19 @@ export function normalizeLabResult(r: any): LabResultDetail {
 
 export const labResultService = {
   /**
+   * POST /api/v1/lab-tasks/:id/ocr-scan
+   * Quét ảnh phiếu xét nghiệm máu -> trả về các chỉ số đã qua backend validate
+   */
+  async scanBloodSheetOcr(labTaskId: string, file: File): Promise<LabOcrScanResult> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiFetch<LabOcrScanResult>(`/lab-tasks/${labTaskId}/ocr-scan`, {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
+  /**
    * POST /api/v1/lab-tasks/:id/results
    * Nhập kết quả xét nghiệm cho nhiệm vụ
    */
@@ -180,12 +242,24 @@ export const labResultService = {
 
   /**
    * POST /api/v1/lab-results/:id/complete
-   * Hoàn tất kết quả dạng báo cáo hình ảnh (siêu âm tim, X-quang ngực)
+   * Hoàn tất kết quả (đóng dấu completedAt — chờ ký số)
    */
   async completeLabResult(labResultId: string, data?: { noImageReason?: string }): Promise<LabResultDetail> {
     const raw = await apiFetch<any>(`/lab-results/${labResultId}/complete`, {
       method: 'POST',
       body: JSON.stringify(data || {}),
+    });
+    return normalizeLabResult(raw);
+  },
+
+  /**
+   * POST /api/v1/lab-results/:id/sign
+   * Ký số kết quả bằng mật khẩu KTV (chốt resultStatus = 'final', task = 'completed')
+   */
+  async signLabResult(labResultId: string, password: string): Promise<LabResultDetail> {
+    const raw = await apiFetch<any>(`/lab-results/${labResultId}/sign`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
     });
     return normalizeLabResult(raw);
   },

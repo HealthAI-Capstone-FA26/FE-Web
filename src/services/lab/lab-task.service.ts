@@ -84,6 +84,7 @@ export interface LabTaskItem {
       testCode: string;
       testName: string;
       category: string;
+      modality?: string;
       specimenType?: string;
       price: string | number;
       labResultParameters?: LabParameterItem[];
@@ -148,6 +149,7 @@ export function normalizeLabTask(raw: any): LabTaskItem {
           testCode: service.serviceCode || service.testCode,
           testName: formatServiceName(service.serviceName || service.testName),
           category: service.category || service.modality || 'blood_test',
+          modality: service.modality,
           resultKind: service.resultKind,
           specimenType: service.specimenType || 'Máu tĩnh mạch',
           price: service.price ?? orderItem.unitPrice,
