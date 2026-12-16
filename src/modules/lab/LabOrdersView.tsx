@@ -27,6 +27,16 @@ import {
   ReportExceptionModal,
   ExceptionTimelineDrawer,
 } from '../../components/lab-exception';
+import {
+  RISK_LEVEL_META,
+  calculatePatientAge,
+  evaluateNumericAgainstBands,
+  formatBandRange,
+  normalizePatientGender,
+  resolveApplicableThresholdBands,
+  type RiskLevelKey,
+} from './labThreshold.utils';
+import { LabThresholdReferenceTable } from './LabThresholdReferenceTable';
 
 export type LabDateFilterMode = 'today' | 'yesterday' | '7days' | 'all' | 'custom';
 
@@ -52,214 +62,19 @@ export interface ThresholdAlertSummary {
   items: ThresholdAlertSummaryItem[];
 }
 
-export type RiskLevelKey = 'normal' | 'low' | 'medium' | 'high' | 'critical';
+const THRESHOLD_GAP_TOOLTIP =
+  'Giá trị nằm trong khe hở giữa 2 dải ngưỡng — hệ thống BE không tự cảnh báo, bác sĩ cần tự đánh giá.';
 
-export interface ApplicableThresholdBand {
-  labThresholdId?: string;
-  riskLevel: RiskLevelKey;
-  rangeMin?: number;
-  rangeMax?: number;
-  gender?: string | null;
-  ageMin?: number | null;
-  ageMax?: number | null;
-}
-
-const RISK_LEVEL_META: Record<
-  RiskLevelKey,
-  { label: string; shortLabel: string; badgeCls: string; pillCls: string }
-> = {
-  normal: {
-    label: 'Bình thường (Normal)',
-    shortLabel: 'Bình thường',
-    badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    pillCls: 'bg-emerald-50/90 text-emerald-800 border-emerald-200',
-  },
-  low: {
-    label: 'Thấp / Dưới ngưỡng (Low)',
-    shortLabel: 'Thấp',
-    badgeCls: 'bg-amber-50 text-amber-800 border-amber-300',
-    pillCls: 'bg-amber-50/80 text-amber-800 border-amber-200',
-  },
-  medium: {
-    label: 'Trung bình / Cận cao (Medium)',
-    shortLabel: 'Trung bình',
-    badgeCls: 'bg-orange-50 text-orange-800 border-orange-300',
-    pillCls: 'bg-orange-50/80 text-orange-800 border-orange-200',
-  },
-  high: {
-    label: 'Vượt ngưỡng cao (High)',
-    shortLabel: 'Cao',
-    badgeCls: 'bg-rose-50 text-rose-700 border-rose-300',
-    pillCls: 'bg-rose-50/80 text-rose-700 border-rose-200',
-  },
-  critical: {
-    label: 'Báo động đỏ / Nguy kịch (Critical)',
-    shortLabel: 'Nguy kịch',
-    badgeCls: 'bg-rose-100 text-rose-900 border-rose-400 font-extrabold',
-    pillCls: 'bg-rose-100/90 text-rose-900 border-rose-300',
-  },
-};
-
-function calculatePatientAge(dateOfBirth?: string | null, atDate?: Date): number | null {
-  if (!dateOfBirth) return null;
-  const dob = new Date(dateOfBirth);
-  if (Number.isNaN(dob.getTime())) return null;
-  const at = atDate ?? new Date();
-  let age = at.getFullYear() - dob.getFullYear();
-  const m = at.getMonth() - dob.getMonth();
-  if (m < 0 || (m === 0 && at.getDate() < dob.getDate())) {
-    age--;
-  }
-  return Math.max(0, age);
-}
-
-function normalizePatientGender(gender?: string | null): 'male' | 'female' | null {
-  if (!gender) return null;
-  const g = gender.toLowerCase().trim();
-  if (g === 'male' || g === 'nam' || g === 'm') return 'male';
-  if (g === 'female' || g === 'nữ' || g === 'nu' || g === 'f') return 'female';
-  return null;
-}
-
-/**
- * Lọc các ngưỡng tham chiếu áp dụng đúng theo Tuổi + Giới tính của bệnh nhân
- * (đồng bộ 100% với ResultThresholdResolver ở Backend — tuyệt đối không fallback sang độ tuổi khác).
- */
-function resolveApplicableThresholdBands(
-  rawThresholds: any[] | undefined | null,
-  patient?: { dateOfBirth?: string | null; gender?: string | null } | null,
-): ApplicableThresholdBand[] {
-  if (!Array.isArray(rawThresholds) || rawThresholds.length === 0) return [];
-  const age = calculatePatientAge(patient?.dateOfBirth);
-  const gender = normalizePatientGender(patient?.gender);
-
-  const active = rawThresholds.filter((t) => t && t.isActive !== false);
-  const poolByAge = active.filter((t) => {
-    if (age === null) return true;
-    const minOk = t.ageMin === null || t.ageMin === undefined || Number(t.ageMin) <= age;
-    const maxOk = t.ageMax === null || t.ageMax === undefined || Number(t.ageMax) >= age;
-    return minOk && maxOk;
-  });
-
-  // Nếu không có ngưỡng nào khớp độ tuổi của bệnh nhân -> trả về rỗng (giống Backend ResultThresholdResolver)
-  if (poolByAge.length === 0) return [];
-
-  // Ưu tiên dòng khớp đúng giới tính > dòng không phân biệt giới tính (gender == null)
-  const exactGenderRows = gender
-    ? poolByAge.filter((t) => normalizePatientGender(t.gender) === gender)
-    : [];
-  const neutralGenderRows = poolByAge.filter((t) => !t.gender);
-  const genderPool =
-    exactGenderRows.length > 0
-      ? exactGenderRows
-      : neutralGenderRows;
-
-  if (genderPool.length === 0) return [];
-
-  // Nếu có nhiều nhóm tuổi lồng nhau cùng chứa tuổi bệnh nhân, ưu tiên nhóm tuổi hẹp nhất (cụ thể nhất)
-  let specificPool = genderPool;
-  if (age !== null && genderPool.length > 1) {
-    const spans = genderPool.map((t) => {
-      const min = t.ageMin !== null && t.ageMin !== undefined ? Number(t.ageMin) : 0;
-      const max = t.ageMax !== null && t.ageMax !== undefined ? Number(t.ageMax) : 200;
-      return max - min;
-    });
-    const minSpan = Math.min(...spans);
-    specificPool = genderPool.filter((t) => {
-      const min = t.ageMin !== null && t.ageMin !== undefined ? Number(t.ageMin) : 0;
-      const max = t.ageMax !== null && t.ageMax !== undefined ? Number(t.ageMax) : 200;
-      return max - min === minSpan;
-    });
-  }
-
-  const seen = new Set<string>();
-  const bands: ApplicableThresholdBand[] = [];
-  for (const t of specificPool) {
-    const riskLevel = (t.riskLevel || 'normal') as RiskLevelKey;
-    const rangeMin =
-      t.rangeMin !== null && t.rangeMin !== undefined && t.rangeMin !== '' ? Number(t.rangeMin) : undefined;
-    const rangeMax =
-      t.rangeMax !== null && t.rangeMax !== undefined && t.rangeMax !== '' ? Number(t.rangeMax) : undefined;
-    const key = `${riskLevel}:${rangeMin ?? 'null'}:${rangeMax ?? 'null'}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    bands.push({
-      labThresholdId: t.labThresholdId || t.thresholdId,
-      riskLevel,
-      rangeMin,
-      rangeMax,
-      gender: t.gender,
-      ageMin: t.ageMin,
-      ageMax: t.ageMax,
-    });
-  }
-
-  // Sắp xếp các dải tăng dần theo cận dưới (rangeMin)
-  bands.sort((a, b) => {
-    const aMin = a.rangeMin ?? -Infinity;
-    const bMin = b.rangeMin ?? -Infinity;
-    if (aMin !== bMin) return aMin - bMin;
-    const aMax = a.rangeMax ?? Infinity;
-    const bMax = b.rangeMax ?? Infinity;
-    return aMax - bMax;
-  });
-
-  return bands;
-}
-
-function formatBandRange(band?: { rangeMin?: number; rangeMax?: number } | null): string {
-  if (!band) return 'Chưa có thông tin';
-  const { rangeMin: min, rangeMax: max } = band;
-  if (min !== undefined && max !== undefined) return `${min} – ${max}`;
-  if (min !== undefined) return `≥ ${min}`;
-  if (max !== undefined) return `≤ ${max}`;
-  return 'Chưa có thông tin';
-}
-
-function evaluateNumericAgainstBands(
-  value: number | undefined,
-  bands: ApplicableThresholdBand[],
-): {
-  matchedBand: ApplicableThresholdBand | null;
-  normalBand: ApplicableThresholdBand | null;
-  isAbnormal: boolean;
-  riskLevel: RiskLevelKey;
-} {
-  const normalBand = bands.find((b) => b.riskLevel === 'normal') ?? bands[0] ?? null;
-  if (value === undefined || Number.isNaN(value)) {
-    return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal' };
-  }
-
-  const matchedBand =
-    bands.find((b) => {
-      const min = b.rangeMin ?? -Infinity;
-      const max = b.rangeMax ?? Infinity;
-      return value >= min && value <= max;
-    }) ?? null;
-
-  if (matchedBand) {
-    const isAbnormal = matchedBand.riskLevel !== 'normal';
-    return {
-      matchedBand,
-      normalBand,
-      isAbnormal,
-      riskLevel: matchedBand.riskLevel,
-    };
-  }
-
-  // Fallback nếu giá trị nằm ngoài khoảng normalBand nhưng không khớp dải nào khác
-  if (normalBand) {
-    const min = normalBand.rangeMin;
-    const max = normalBand.rangeMax;
-    if (min !== undefined && value < min) {
-      return { matchedBand: null, normalBand, isAbnormal: true, riskLevel: 'low' };
-    }
-    if (max !== undefined && value > max) {
-      return { matchedBand: null, normalBand, isAbnormal: true, riskLevel: 'high' };
-    }
-  }
-
-  return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal' };
+function renderThresholdGapBadge() {
+  return (
+    <span
+      title={THRESHOLD_GAP_TOOLTIP}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-700 border-slate-300"
+    >
+      <Info className="w-3 h-3 shrink-0 text-amber-600" />
+      <span>Khe hở ngưỡng (BS tự đánh giá)</span>
+    </span>
+  );
 }
 
 export interface LabOrdersViewProps {
@@ -1356,6 +1171,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         let deviationText = RISK_LEVEL_META[finalRisk]?.label || 'Bình thường';
         if (isPositiveNegative) {
           deviationText = isPositive ? 'Dương tính (Bất thường)' : 'Âm tính (Bình thường)';
+        } else if (isNumeric && !isServerAbnormal && evalRes.noMatchingBand) {
+          deviationText = 'Khe hở ngưỡng (BS tự đánh giá)';
         }
 
         return {
@@ -2055,8 +1872,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     const g = normalizePatientGender(p?.gender);
                     const gLabel = g === 'male' ? 'Nam' : g === 'female' ? 'Nữ' : 'Chung';
                     return (
-                      <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-blue-800 font-bold">
-                        Hệ quy chiếu ngưỡng: {gLabel}{age !== null ? ` • ${age} tuổi` : ''}
+                      <span
+                        className={`px-2 py-0.5 rounded-md border font-bold ${
+                          age === null
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-white border-blue-200 text-blue-800'
+                        }`}
+                      >
+                        Hệ quy chiếu ngưỡng: {gLabel}
+                        {age !== null ? ` • ${age} tuổi` : ' • ⚠ Thiếu ngày sinh'}
                       </span>
                     );
                   })()}
@@ -2098,92 +1922,18 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               {inputModalTab === 'thresholds' &&
                 selectedTask.orderItem?.testType?.labResultParameters &&
                 selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
-                <div className="space-y-3">
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex items-center justify-between">
-                    <span>
-                      Bảng tra cứu toàn bộ các dải ngưỡng theo từng mức độ nguy cơ (Thấp / Bình thường / Trung bình / Cao / Nguy kịch) áp dụng riêng cho độ tuổi và giới tính của bệnh nhân này.
-                    </span>
-                  </div>
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                        <tr>
-                          <th className="p-2.5 w-64">Chỉ số xét nghiệm</th>
-                          <th className="p-2.5 w-20">Đơn vị</th>
-                          <th className="p-2.5 w-32">Khoảng chuẩn</th>
-                          <th className="p-2.5">Phân độ các ngưỡng theo mức độ nguy cơ</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 font-medium">
-                        {selectedTask.orderItem.testType.labResultParameters.map((param) => {
-                          const patient = selectedTask.orderItem?.order?.encounter?.patient;
-                          const bands = resolveApplicableThresholdBands(param.labParameterThresholds, patient);
-                          const numVal = paramValues[param.parameterId]?.valueNumeric;
-                          const evalRes = evaluateNumericAgainstBands(numVal, bands);
-                          const riskBands = bands.filter((b) => b.riskLevel !== 'normal');
-                          const dataType = param.dataType || 'numeric';
-                          const isPositiveNegative = dataType === 'positive_negative';
-                          const isBoolean = dataType === 'boolean';
-                          const isQualitative = dataType === 'enum' || dataType === 'text';
-
-                          return (
-                            <tr key={param.parameterId}>
-                              <td className="p-2.5">
-                                <div className="font-bold text-slate-900">{param.parameterName || param.parameterCode}</div>
-                                <div className="text-[10px] text-slate-400 font-mono">{param.parameterCode}</div>
-                              </td>
-                              <td className="p-2.5 text-slate-500 font-mono text-[11px]">{param.unit || '-'}</td>
-                              <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
-                                {isPositiveNegative ? (
-                                  'Âm tính (-)'
-                                ) : isBoolean ? (
-                                  'Không'
-                                ) : isQualitative ? (
-                                  <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
-                                ) : (
-                                  formatBandRange(evalRes.normalBand)
-                                )}
-                              </td>
-                              <td className="p-2.5">
-                                {isPositiveNegative ? (
-                                  <span className="text-[11px] text-rose-700 font-semibold">Dương tính (+): Bất thường</span>
-                                ) : isBoolean ? (
-                                  <span className="text-[11px] text-rose-700 font-semibold">Có: Bất thường</span>
-                                ) : isQualitative ? (
-                                  <span className="text-slate-400 italic text-[11px]">Không áp dụng ngưỡng số</span>
-                                ) : riskBands.length > 0 ? (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {riskBands.map((b, idx) => {
-                                      const meta = RISK_LEVEL_META[b.riskLevel] || RISK_LEVEL_META.normal;
-                                      const isMatched =
-                                        numVal !== undefined &&
-                                        evalRes.matchedBand &&
-                                        evalRes.matchedBand.riskLevel === b.riskLevel &&
-                                        evalRes.matchedBand.rangeMin === b.rangeMin &&
-                                        evalRes.matchedBand.rangeMax === b.rangeMax;
-                                      return (
-                                        <span
-                                          key={`${b.riskLevel}-${idx}`}
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${meta.pillCls
-                                            } ${isMatched ? 'ring-2 ring-slate-900/70 font-extrabold' : ''}`}
-                                        >
-                                          <span className="font-sans font-bold">{meta.shortLabel}:</span>
-                                          <span>{formatBandRange(b)}</span>
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                ) : (
-                                  <span className="text-slate-400 italic text-[11px]">Chưa có thông tin</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                <LabThresholdReferenceTable
+                  patient={selectedTask.orderItem?.order?.encounter?.patient}
+                  rows={selectedTask.orderItem.testType.labResultParameters.map((param) => ({
+                    parameterId: param.parameterId,
+                    parameterCode: param.parameterCode,
+                    parameterName: param.parameterName || param.parameterCode,
+                    unit: param.unit,
+                    dataType: param.dataType,
+                    thresholds: param.labParameterThresholds,
+                    numericValue: paramValues[param.parameterId]?.valueNumeric,
+                  }))}
+                />
               ) : (
                 <>
                   {isBloodTestTask(selectedTask) ? (
@@ -2491,6 +2241,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                 <span className="text-[11px] text-amber-700 italic font-semibold">Cần nhập số</span>
                                               ) : !alert && bands.length === 0 ? (
                                                 <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                              ) : !alert && evalRes.noMatchingBand ? (
+                                                renderThresholdGapBadge()
                                               ) : (
                                                 <span
                                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -2620,6 +2372,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                                   ) : numVal === undefined ? (
                                                     <span className="text-[11px] text-amber-700 italic font-semibold">Cần nhập bù</span>
+                                                  ) : evalRes.noMatchingBand ? (
+                                                    renderThresholdGapBadge()
                                                   ) : (
                                                     <span
                                                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -2932,6 +2686,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                                   ) : numVal === undefined ? (
                                                     <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
+                                                  ) : evalRes.noMatchingBand ? (
+                                                    renderThresholdGapBadge()
                                                   ) : (
                                                     <span
                                                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -3189,6 +2945,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                         <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
                                       ) : numVal === undefined ? (
                                         <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
+                                      ) : evalRes.noMatchingBand ? (
+                                        renderThresholdGapBadge()
                                       ) : (
                                         <span
                                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
@@ -3472,126 +3230,61 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               )}
 
             {viewModalTab === 'thresholds' ? (
-              <div className="space-y-3">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
-                  Bảng tra cứu các dải ngưỡng theo từng mức độ nguy cơ (Thấp / Bình thường / Trung bình / Cao / Nguy kịch) áp dụng riêng cho độ tuổi và giới tính của bệnh nhân này. Dải ngưỡng có viền đậm là mức độ tương ứng với giá trị đo hiện tại.
-                </div>
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                      <tr>
-                        <th className="p-2.5 w-60">Chỉ số xét nghiệm</th>
-                        <th className="p-2.5 w-24">Giá trị hiện tại</th>
-                        <th className="p-2.5 w-20">Đơn vị</th>
-                        <th className="p-2.5 w-28">Khoảng chuẩn</th>
-                        <th className="p-2.5">Phân độ các ngưỡng theo mức độ nguy cơ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
-                      {(selectedTask?.orderItem?.testType?.labResultParameters &&
-                        selectedTask.orderItem.testType.labResultParameters.length > 0
-                        ? selectedTask.orderItem.testType.labResultParameters
-                        : (viewingResult.values || []).map((v): LabParameterItem => ({
-                          parameterId: v.parameterId,
-                          testTypeId: selectedTask?.orderItem?.testType?.testTypeId || '',
-                          parameterCode: v.parameter?.parameterCode || '',
-                          parameterName: v.parameter?.parameterName || v.parameter?.parameterCode || 'Chỉ số',
-                          unit: v.parameter?.unit,
-                          dataType: (v.parameter?.dataType as any) || 'numeric',
-                          displayOrder: 0,
-                          isActive: true,
-                          labParameterThresholds: (v.parameter?.labParameterThresholds || []) as LabParameterItem['labParameterThresholds'],
-                        }))
-                      ).map((param) => {
-                        const patient = selectedTask?.orderItem?.order?.encounter?.patient;
-                        const savedVal = viewingResult.values?.find((v) => v.parameterId === param.parameterId);
-                        const rawThresholds =
-                          param.labParameterThresholds && param.labParameterThresholds.length > 0
-                            ? param.labParameterThresholds
-                            : savedVal?.parameter?.labParameterThresholds || [];
-                        const bands = resolveApplicableThresholdBands(rawThresholds, patient);
+              <LabThresholdReferenceTable
+                patient={selectedTask?.orderItem?.order?.encounter?.patient}
+                atDate={viewingResult.resultedAt}
+                showCurrentValueColumn
+                description="Bảng tra cứu các dải ngưỡng theo từng mức độ nguy cơ (Thấp / Bình thường / Trung bình / Cao / Nguy kịch) áp dụng riêng cho độ tuổi và giới tính của bệnh nhân này. Dải ngưỡng có viền đậm là mức độ tương ứng với giá trị đo hiện tại."
+                rows={(selectedTask?.orderItem?.testType?.labResultParameters &&
+                  selectedTask.orderItem.testType.labResultParameters.length > 0
+                  ? selectedTask.orderItem.testType.labResultParameters
+                  : (viewingResult.values || []).map((v): LabParameterItem => ({
+                    parameterId: v.parameterId,
+                    testTypeId: selectedTask?.orderItem?.testType?.testTypeId || '',
+                    parameterCode: v.parameter?.parameterCode || '',
+                    parameterName: v.parameter?.parameterName || v.parameter?.parameterCode || 'Chỉ số',
+                    unit: v.parameter?.unit,
+                    dataType: (v.parameter?.dataType as any) || 'numeric',
+                    displayOrder: 0,
+                    isActive: true,
+                    labParameterThresholds: (v.parameter?.labParameterThresholds || []) as LabParameterItem['labParameterThresholds'],
+                  }))
+                ).map((param) => {
+                  const savedVal = viewingResult.values?.find((v) => v.parameterId === param.parameterId);
+                  const rawThresholds =
+                    param.labParameterThresholds && param.labParameterThresholds.length > 0
+                      ? param.labParameterThresholds
+                      : savedVal?.parameter?.labParameterThresholds || [];
+                  const numVal = isEditingInViewModal
+                    ? editParamValues[param.parameterId]?.valueNumeric
+                    : savedVal?.valueNumeric !== null && savedVal?.valueNumeric !== undefined
+                      ? Number(savedVal.valueNumeric)
+                      : undefined;
+                  const currentDisplayValue = isEditingInViewModal
+                    ? numVal !== undefined
+                      ? numVal
+                      : editParamValues[param.parameterId]?.valueBoolean !== undefined
+                        ? editParamValues[param.parameterId]?.valueBoolean
+                          ? 'Có'
+                          : 'Không'
+                        : editParamValues[param.parameterId]?.valueText || '-'
+                    : savedVal
+                      ? formatResultValueDisplay(savedVal, param)
+                      : '-';
 
-                        const numVal = isEditingInViewModal
-                          ? editParamValues[param.parameterId]?.valueNumeric
-                          : savedVal?.valueNumeric !== null && savedVal?.valueNumeric !== undefined
-                            ? Number(savedVal.valueNumeric)
-                            : undefined;
-                        const evalRes = evaluateNumericAgainstBands(numVal, bands);
-                        const riskBands = bands.filter((b) => b.riskLevel !== 'normal');
-                        const dataType = param.dataType || 'numeric';
-                        const isPositiveNegative = dataType === 'positive_negative';
-                        const isBoolean = dataType === 'boolean';
-                        const isQualitative = dataType === 'enum' || dataType === 'text';
-
-                        return (
-                          <tr key={param.parameterId}>
-                            <td className="p-2.5">
-                              <div className="font-bold text-slate-900">{param.parameterName || param.parameterCode}</div>
-                              <div className="text-[10px] text-slate-400 font-mono">{param.parameterCode}</div>
-                            </td>
-                            <td className="p-2.5 font-mono font-bold">
-                              <span className={evalRes.isAbnormal || (isBoolean && savedVal?.valueBoolean === true) ? 'text-rose-700 font-extrabold' : 'text-blue-900'}>
-                                {isEditingInViewModal
-                                  ? (numVal !== undefined ? numVal : editParamValues[param.parameterId]?.valueBoolean !== undefined ? (editParamValues[param.parameterId]?.valueBoolean ? 'Có' : 'Không') : editParamValues[param.parameterId]?.valueText || '-')
-                                  : savedVal ? formatResultValueDisplay(savedVal, param) : '-'}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-slate-500 font-mono text-[11px]">{param.unit || '-'}</td>
-                            <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
-                              {isPositiveNegative ? (
-                                'Âm tính (-)'
-                              ) : isBoolean ? (
-                                'Không'
-                              ) : isQualitative ? (
-                                <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
-                              ) : (
-                                formatBandRange(evalRes.normalBand)
-                              )}
-                            </td>
-                            <td className="p-2.5">
-                              {isPositiveNegative ? (
-                                <span className="text-[11px] text-rose-700 font-semibold">
-                                  Dương tính (+): Bất thường
-                                </span>
-                              ) : isBoolean ? (
-                                <span className="text-[11px] text-rose-700 font-semibold">
-                                  Có: Bất thường
-                                </span>
-                              ) : isQualitative ? (
-                                <span className="text-slate-400 italic text-[11px]">Không áp dụng ngưỡng số</span>
-                              ) : riskBands.length > 0 ? (
-                                <div className="flex flex-wrap gap-1.5">
-                                  {riskBands.map((b, idx) => {
-                                    const meta = RISK_LEVEL_META[b.riskLevel] || RISK_LEVEL_META.normal;
-                                    const isMatched =
-                                      numVal !== undefined &&
-                                      evalRes.matchedBand &&
-                                      evalRes.matchedBand.riskLevel === b.riskLevel &&
-                                      evalRes.matchedBand.rangeMin === b.rangeMin &&
-                                      evalRes.matchedBand.rangeMax === b.rangeMax;
-                                    return (
-                                      <span
-                                        key={`${b.riskLevel}-${idx}`}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-mono ${meta.pillCls
-                                          } ${isMatched ? 'ring-2 ring-slate-900/70 font-extrabold' : ''}`}
-                                      >
-                                        <span className="font-sans font-bold">{meta.shortLabel}:</span>
-                                        <span>{formatBandRange(b)}</span>
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              ) : (
-                                <span className="text-slate-400 italic text-[11px]">Chưa có thông tin</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+                  return {
+                    parameterId: param.parameterId,
+                    parameterCode: param.parameterCode,
+                    parameterName: param.parameterName || param.parameterCode,
+                    unit: param.unit,
+                    dataType: param.dataType,
+                    thresholds: rawThresholds,
+                    numericValue: numVal,
+                    currentDisplayValue,
+                    isCurrentValueAbnormal: (param.dataType === 'boolean' && savedVal?.valueBoolean === true),
+                  };
+                })}
+              />
             ) : isEditingInViewModal ? (
               <div className="space-y-4">
                 {/* Cảnh báo lỗi cập nhật trực tiếp trên Modal */}

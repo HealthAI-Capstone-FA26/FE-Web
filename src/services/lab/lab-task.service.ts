@@ -12,6 +12,7 @@ export interface LabParameterThreshold {
   riskLevel: 'normal' | 'low' | 'medium' | 'high' | 'critical';
   rangeMin?: string | number | null;
   rangeMax?: string | number | null;
+  effectiveFrom?: string | null;
   isActive: boolean;
 }
 
@@ -173,6 +174,7 @@ export function normalizeLabTask(raw: any): LabTaskItem {
               riskLevel: th.riskLevel || 'normal',
               rangeMin: th.rangeMin,
               rangeMax: th.rangeMax,
+              effectiveFrom: th.effectiveFrom ?? null,
               isActive: th.isActive ?? true,
             })),
           })),

@@ -125,6 +125,7 @@ export interface LabParameterThresholdItem {
   riskLevel: 'normal' | 'low' | 'medium' | 'high' | 'critical';
   rangeMin?: number | string | null;
   rangeMax?: number | string | null;
+  effectiveFrom?: string | null;
   isActive?: boolean;
 }
 
