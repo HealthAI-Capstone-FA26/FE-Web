@@ -62,6 +62,7 @@ export interface ApplicableThresholdBand {
   gender?: string | null;
   ageMin?: number | null;
   ageMax?: number | null;
+  effectiveFrom?: string | null;
 }
 
 const RISK_LEVEL_META: Record<
@@ -121,19 +122,38 @@ function normalizePatientGender(gender?: string | null): 'male' | 'female' | nul
   return null;
 }
 
+function parseEffectiveFromMs(raw?: string | Date | null): number | null {
+  if (!raw) return null;
+  const ms = raw instanceof Date ? raw.getTime() : Date.parse(String(raw));
+  return Number.isNaN(ms) ? null : ms;
+}
+
 /**
- * Lọc các ngưỡng tham chiếu áp dụng đúng theo Tuổi + Giới tính của bệnh nhân
- * (đồng bộ 100% với ResultThresholdResolver ở Backend — tuyệt đối không fallback sang độ tuổi khác).
+ * Lọc các ngưỡng tham chiếu áp dụng đúng theo Tuổi + Giới tính + phiên bản effectiveFrom mới nhất
+ * (đồng bộ với ResultThresholdResolver ở Backend — loại ngưỡng chưa tới ngày hiệu lực và chỉ giữ effectiveFrom mới nhất).
  */
 function resolveApplicableThresholdBands(
   rawThresholds: any[] | undefined | null,
   patient?: { dateOfBirth?: string | null; gender?: string | null } | null,
+  atDate?: Date | string | null,
 ): ApplicableThresholdBand[] {
   if (!Array.isArray(rawThresholds) || rawThresholds.length === 0) return [];
-  const age = calculatePatientAge(patient?.dateOfBirth);
+  const at =
+    atDate instanceof Date
+      ? atDate
+      : atDate && !Number.isNaN(Date.parse(atDate))
+        ? new Date(atDate)
+        : new Date();
+  const atMs = at.getTime();
+  const age = calculatePatientAge(patient?.dateOfBirth, at);
   const gender = normalizePatientGender(patient?.gender);
 
-  const active = rawThresholds.filter((t) => t && t.isActive !== false);
+  // Chỉ giữ ngưỡng đang active và đã có hiệu lực tại thời điểm đánh giá (effectiveFrom <= at)
+  const active = rawThresholds.filter((t) => {
+    if (!t || t.isActive === false) return false;
+    const effMs = parseEffectiveFromMs(t.effectiveFrom);
+    return effMs === null || effMs <= atMs;
+  });
   const poolByAge = active.filter((t) => {
     if (age === null) return true;
     const minOk = t.ageMin === null || t.ageMin === undefined || Number(t.ageMin) <= age;
@@ -172,6 +192,17 @@ function resolveApplicableThresholdBands(
     });
   }
 
+  // Đồng bộ BE ResultThresholdResolver: chỉ giữ phiên bản có effectiveFrom mới nhất
+  const datedEntries = specificPool
+    .map((t) => ({ row: t, effMs: parseEffectiveFromMs(t.effectiveFrom) }))
+    .filter((x): x is { row: any; effMs: number } => x.effMs !== null);
+  if (datedEntries.length > 0) {
+    const latestEffectiveMs = Math.max(...datedEntries.map((x) => x.effMs));
+    specificPool = datedEntries
+      .filter((x) => x.effMs === latestEffectiveMs)
+      .map((x) => x.row);
+  }
+
   const seen = new Set<string>();
   const bands: ApplicableThresholdBand[] = [];
   for (const t of specificPool) {
@@ -191,6 +222,7 @@ function resolveApplicableThresholdBands(
       gender: t.gender,
       ageMin: t.ageMin,
       ageMax: t.ageMax,
+      effectiveFrom: t.effectiveFrom ?? null,
     });
   }
 
