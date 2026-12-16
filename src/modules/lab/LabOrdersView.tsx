@@ -6,14 +6,20 @@ import {
   Building2, RefreshCw, Search, AlertCircle, Eye,
   ChevronDown, MapPin, Pencil, AlertTriangle, ShieldAlert,
   ArrowUpRight, ArrowDownRight, Info, Check, ShieldCheck, X,
-  Calendar, Clock, CalendarDays, Image as ImageIcon, ExternalLink, Download, PauseCircle, Trash2
+  Calendar, Clock, CalendarDays, Image as ImageIcon, ExternalLink, Download, PauseCircle, Trash2, ScanLine
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { Modal } from '../../components/common/Modal';
 import { labRoomService, type LabRoomItem, type LabStaffRoomAssignment } from '../../services/lab/lab-room.service';
 import { labTaskService, type LabTaskItem, type LabParameterItem } from '../../services/lab/lab-task.service';
-import { labResultService, resolveAttachmentUrl, type LabResultDetail } from '../../services/lab/lab-result.service';
+import {
+  labResultService,
+  resolveAttachmentUrl,
+  type LabResultDetail,
+  type LabOcrScanResult,
+  type LabOcrScanIssue,
+} from '../../services/lab/lab-result.service';
 import { useCan } from '../../hooks/useCan';
 import {
   LabTaskStatusBadge,
@@ -312,6 +318,24 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSubmittingResult, setIsSubmittingResult] = useState<boolean>(false);
 
+  // Blood test OCR state (Upload ảnh -> Quét OCR -> Kết quả read-only -> Kết luận & Lưu)
+  const [ocrFile, setOcrFile] = useState<File | null>(null);
+  const [ocrPreviewUrl, setOcrPreviewUrl] = useState<string | null>(null);
+  const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
+  const [ocrScanResult, setOcrScanResult] = useState<LabOcrScanResult | null>(null);
+
+  const isBloodTestTask = (task: LabTaskItem | null): boolean => {
+    if (!task) return false;
+    const tt = task.orderItem?.testType;
+    return (tt?.modality || tt?.category || '').toLowerCase() === 'blood_test';
+  };
+
+  useEffect(() => {
+    return () => {
+      if (ocrPreviewUrl) URL.revokeObjectURL(ocrPreviewUrl);
+    };
+  }, [ocrPreviewUrl]);
+
   // Modal 2: Xem & Bổ sung / Chỉnh sửa kết quả EMR (completed)
   const [viewingResult, setViewingResult] = useState<LabResultDetail | null>(null);
   const [isViewResultModalOpen, setIsViewResultModalOpen] = useState<boolean>(false);
@@ -547,16 +571,28 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     return myAssignments.some((a) => a.labRoomId === task.labRoomId);
   };
 
-  // Thao tác: KTV tiếp nhận mẫu xét nghiệm
-  const handleReceiveTask = async (task: LabTaskItem) => {
+  // Thao tác: KTV mở form nhập kết quả (nếu ca đang 'ready' thì tự động gọi /receive trước)
+  const handleStartOrOpenInput = async (task: LabTaskItem) => {
+    if (task.status !== 'ready') {
+      handleOpenInputModal(task);
+      return;
+    }
     setReceivingTaskId(task.labTaskId);
     try {
-      await labTaskService.receiveLabTask(task.labTaskId);
-      showToast(`Đã tiếp nhận mẫu xét nghiệm thành công cho bệnh nhân ${task.orderItem?.order?.encounter?.patient?.fullName || ''}!`, 'success');
+      const received = await labTaskService.receiveLabTask(task.labTaskId);
+      const activeTask: LabTaskItem = {
+        ...task,
+        ...received,
+        status: 'in_progress',
+        orderItem: task.orderItem,
+        labResult: task.labResult,
+      };
       fetchTasks(true);
       window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
+      handleOpenInputModal(activeTask);
     } catch (err: any) {
       showToast(err?.message || 'Tiếp nhận mẫu thất bại. Vui lòng kiểm tra phân công phòng.', 'error');
+      fetchTasks(true);
     } finally {
       setReceivingTaskId(null);
     }
@@ -592,28 +628,38 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const handleOpenInputModal = (task: LabTaskItem) => {
     setSelectedTask(task);
     setModalError(null);
+    setOcrFile(null);
+    setOcrPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setOcrScanResult(null);
+    setIsScanningOcr(false);
+
     const existingResult = task.labResult;
     const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
-    const parameters = task.orderItem?.testType?.labResultParameters || [];
-    parameters.forEach((p) => {
-      const isPositiveNegative = p.dataType === 'positive_negative';
-      initialParams[p.parameterId] = {
-        valueNumeric: undefined,
-        valueText: isPositiveNegative ? 'Âm tính (-)' : '',
-        valueBoolean: undefined,
-      };
-    });
-
-    if (existingResult?.values && Array.isArray(existingResult.values)) {
-      existingResult.values.forEach((v: any) => {
-        if (v.parameterId) {
-          initialParams[v.parameterId] = {
-            valueNumeric: v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined,
-            valueText: v.valueText || (v.parameter?.dataType === 'positive_negative' ? 'Âm tính (-)' : ''),
-            valueBoolean: typeof v.valueBoolean === 'boolean' ? v.valueBoolean : undefined,
-          };
-        }
+    if (!isBloodTestTask(task)) {
+      const parameters = task.orderItem?.testType?.labResultParameters || [];
+      parameters.forEach((p) => {
+        const isPositiveNegative = p.dataType === 'positive_negative';
+        initialParams[p.parameterId] = {
+          valueNumeric: undefined,
+          valueText: isPositiveNegative ? 'Âm tính (-)' : '',
+          valueBoolean: undefined,
+        };
       });
+
+      if (existingResult?.values && Array.isArray(existingResult.values)) {
+        existingResult.values.forEach((v: any) => {
+          if (v.parameterId) {
+            initialParams[v.parameterId] = {
+              valueNumeric: v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined,
+              valueText: v.valueText || (v.parameter?.dataType === 'positive_negative' ? 'Âm tính (-)' : ''),
+              valueBoolean: typeof v.valueBoolean === 'boolean' ? v.valueBoolean : undefined,
+            };
+          }
+        });
+      }
     }
 
     setParamValues(initialParams);
@@ -621,6 +667,128 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setSelectedFiles([]);
     setInputModalTab('entry');
     setIsInputModalOpen(true);
+  };
+
+  const handleSelectOcrFile = (file: File | null) => {
+    setModalError(null);
+    setOcrScanResult(null);
+    setParamValues({});
+
+    if (!file) {
+      setOcrFile(null);
+      setOcrPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+
+    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowed.includes(file.type)) {
+      const msg = 'Chỉ chấp nhận ảnh định dạng JPEG, PNG hoặc WebP.';
+      showToast(msg, 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      const msg = 'Dung lượng ảnh vượt quá 10MB. Vui lòng chọn ảnh nhẹ hơn.';
+      showToast(msg, 'error');
+      return;
+    }
+
+    setOcrFile(file);
+    setOcrPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+  };
+
+  const formatOcrError = (err: any): { message: string; issues?: LabOcrScanIssue[] } => {
+    const status: number | undefined = err?.status;
+    const rawMsg = String(err?.message || '').trim();
+    const data = err?.data || {};
+    const code = typeof data.code === 'string' ? data.code : undefined;
+    const issues: LabOcrScanIssue[] | undefined = Array.isArray(data.issues) ? data.issues : undefined;
+
+    if (status === 404 || /^Cannot\s+(GET|POST|PUT|PATCH|DELETE)\s+\//i.test(rawMsg)) {
+      return {
+        message: 'Máy chủ hiện tại chưa bật tính năng quét OCR phiếu xét nghiệm. Vui lòng kiểm tra cấu hình hoặc phiên bản Backend.',
+      };
+    }
+    if (status === 403) {
+      return {
+        message: 'Bạn không có quyền quét OCR cho ca này hoặc bệnh nhân chưa hoàn tất thanh toán.',
+      };
+    }
+    if (status === 413) {
+      return {
+        message: 'Dung lượng ảnh quá lớn (tối đa 10MB). Vui lòng chọn ảnh nhẹ hơn.',
+      };
+    }
+    if (status === 503) {
+      return {
+        message: 'Hệ thống OCR đang bận hoặc xử lý quá lâu. Vui lòng thử lại sau ít giây.',
+      };
+    }
+    if (status && status >= 500) {
+      return {
+        message: 'Hệ thống gặp sự cố tạm thời khi quét ảnh phiếu. Vui lòng thử lại sau.',
+      };
+    }
+    if (/failed to fetch|networkerror|load failed/i.test(rawMsg)) {
+      return {
+        message: 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      };
+    }
+
+    const codeFallback: Record<string, string> = {
+      NOT_LAB_SHEET: 'Ảnh tải lên không phải phiếu kết quả xét nghiệm máu hợp lệ. Vui lòng chụp rõ toàn bộ bảng kết quả.',
+      LOW_OCR_QUALITY: 'Ảnh bị mờ hoặc thiếu sáng nên không đọc được chữ. Vui lòng chụp lại rõ nét, thẳng góc.',
+      PATIENT_MISMATCH: 'Thông tin bệnh nhân trên phiếu không khớp với hồ sơ chỉ định hiện tại.',
+      DUPLICATE_IMAGE: 'Ảnh phiếu này đã được sử dụng cho một chỉ định xét nghiệm khác.',
+      FUTURE_SHEET: 'Ngày xét nghiệm trên phiếu không hợp lệ (ở tương lai). Vui lòng kiểm tra lại phiếu.',
+      NO_USABLE_FIELDS: 'Không trích xuất được chỉ số hợp lệ nào từ ảnh phiếu. Vui lòng chụp lại rõ hơn.',
+    };
+
+    const isRawTechnical = !rawMsg || /^Lỗi yêu cầu \(\d+\)$/.test(rawMsg) || /^[A-Za-z0-9_/:.\s-]+$/.test(rawMsg);
+    const message =
+      (code && codeFallback[code]) ||
+      (!isRawTechnical ? rawMsg : 'Quét OCR thất bại. Vui lòng kiểm tra lại ảnh phiếu và thử lại.');
+
+    return { message, issues };
+  };
+
+  const handleScanBloodOcr = async () => {
+    if (!selectedTask || !ocrFile) return;
+    setIsScanningOcr(true);
+    setModalError(null);
+    try {
+      const res = await labResultService.scanBloodSheetOcr(selectedTask.labTaskId, ocrFile);
+      const validFields = (res.fields || []).filter(
+        (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
+      );
+      if (validFields.length === 0) {
+        setOcrScanResult(null);
+        setParamValues({});
+        const msg = 'Không trích xuất được chỉ số hợp lệ nào từ ảnh phiếu. Vui lòng chụp lại rõ nét hơn.';
+        showToast(msg, 'error');
+        return;
+      }
+
+      const nextParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
+      for (const f of validFields) {
+        nextParams[f.parameterId] = { valueNumeric: Number(f.valueNumeric) };
+      }
+      setOcrScanResult(res);
+      setParamValues(nextParams);
+      showToast(`Quét OCR thành công: trích xuất được ${validFields.length} chỉ số.`, 'success');
+    } catch (err: any) {
+      setOcrScanResult(null);
+      setParamValues({});
+      const formatted = formatOcrError(err);
+      showToast(formatted.message, 'error');
+    } finally {
+      setIsScanningOcr(false);
+    }
   };
 
   const appendFilesWithLimit = (
@@ -852,23 +1020,46 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     if (!selectedTask) return;
     setModalError(null);
 
+    const isBloodTest = isBloodTestTask(selectedTask);
     const parameters = selectedTask.orderItem?.testType?.labResultParameters || [];
-    const valuesPayload = parameters.map((p) => {
-      const val = paramValues[p.parameterId];
-      const dataType = p.dataType ?? 'numeric';
-      const isNumeric = dataType === 'numeric';
-      const isBoolean = dataType === 'boolean';
-      let valueText = val?.valueText?.trim();
-      if (!isNumeric && !isBoolean && !valueText && dataType === 'positive_negative') {
-        valueText = 'Âm tính (-)';
+
+    if (isBloodTest) {
+      const scannedFields = (ocrScanResult?.fields || []).filter(
+        (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
+      );
+      if (!ocrScanResult?.scanId || scannedFields.length === 0) {
+        const err = 'Vui lòng tải ảnh phiếu xét nghiệm máu và quét OCR thành công trước khi lưu kết quả.';
+        setModalError(err);
+        showToast(err, 'error');
+        return;
       }
-      return {
-        parameterId: p.parameterId,
-        valueNumeric: isNumeric ? (val?.valueNumeric !== undefined ? Number(val.valueNumeric) : undefined) : undefined,
-        valueBoolean: isBoolean ? (typeof val?.valueBoolean === 'boolean' ? val.valueBoolean : undefined) : undefined,
-        valueText: !isNumeric && !isBoolean ? (valueText || undefined) : undefined,
-      };
-    });
+    }
+
+    const valuesPayload = isBloodTest
+      ? (ocrScanResult?.fields || [])
+          .filter((f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected')
+          .map((f) => ({
+            parameterId: f.parameterId,
+            valueNumeric: Number(f.valueNumeric),
+            valueBoolean: undefined,
+            valueText: undefined,
+          }))
+      : parameters.map((p) => {
+          const val = paramValues[p.parameterId];
+          const dataType = p.dataType ?? 'numeric';
+          const isNumeric = dataType === 'numeric';
+          const isBoolean = dataType === 'boolean';
+          let valueText = val?.valueText?.trim();
+          if (!isNumeric && !isBoolean && !valueText && dataType === 'positive_negative') {
+            valueText = 'Âm tính (-)';
+          }
+          return {
+            parameterId: p.parameterId,
+            valueNumeric: isNumeric ? (val?.valueNumeric !== undefined ? Number(val.valueNumeric) : undefined) : undefined,
+            valueBoolean: isBoolean ? (typeof val?.valueBoolean === 'boolean' ? val.valueBoolean : undefined) : undefined,
+            valueText: !isNumeric && !isBoolean ? (valueText || undefined) : undefined,
+          };
+        });
 
     if (
       parameters.length > 0 &&
@@ -887,12 +1078,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       const filteredValues = valuesPayload.filter(
         (v) => v.valueNumeric !== undefined || v.valueBoolean !== undefined || (v.valueText && v.valueText.trim() !== '')
       );
+      const ocrScanIdPayload = isBloodTest && ocrScanResult?.scanId ? { ocrScanId: ocrScanResult.scanId } : {};
 
       if (existingResultId) {
         result = await labResultService.updateLabResult(existingResultId, {
           values: filteredValues,
           overallConclusion: overallConclusion.trim() || undefined,
           resultStatus: 'final',
+          ...ocrScanIdPayload,
         });
       } else {
         try {
@@ -900,6 +1093,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             values: filteredValues,
             overallConclusion: overallConclusion.trim() || undefined,
             resultStatus: 'final',
+            ...ocrScanIdPayload,
           });
         } catch (submitErr: any) {
           // Trường hợp kết quả đã tồn tại trên server nhưng worklist trong RAM chưa đồng bộ
@@ -909,6 +1103,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               values: filteredValues,
               overallConclusion: overallConclusion.trim() || undefined,
               resultStatus: 'final',
+              ...ocrScanIdPayload,
             });
           } else {
             throw submitErr;
@@ -955,7 +1150,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       // Tổng hợp dữ liệu đối soát ngưỡng cho từng chỉ số (lọc đúng theo Tuổi + Giới tính bệnh nhân)
       const currentPatient = selectedTask.orderItem?.order?.encounter?.patient;
-      const summaryItems: ThresholdAlertSummaryItem[] = parameters.map((param) => {
+      const summaryParams = isBloodTest
+        ? parameters.filter((param) => paramValues[param.parameterId]?.valueNumeric !== undefined)
+        : parameters;
+      const summaryItems: ThresholdAlertSummaryItem[] = summaryParams.map((param) => {
         const val = paramValues[param.parameterId];
         const bands = resolveApplicableThresholdBands(param.labParameterThresholds, currentPatient);
         const dataType = param.dataType || 'numeric';
@@ -1163,46 +1361,28 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           );
         }
 
-        // 2. Chờ lấy mẫu (ready) -> Nút Tiếp nhận mẫu
-        if (row.status === 'ready') {
+        // 2. Chờ lấy mẫu (ready) & Đang thực hiện (in_progress) -> Gộp 1 nút Thực hiện / Nhập kết quả
+        if (row.status === 'ready' || row.status === 'in_progress') {
           const isTaskExecutable = isTaskInAssignedRoom(row);
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
-                onClick={() => handleReceiveTask(row)}
+                onClick={() => handleStartOrOpenInput(row)}
                 disabled={isReceiving || !isTaskExecutable}
-                title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Tiếp nhận mẫu bệnh phẩm'}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-amber-600 hover:bg-amber-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Thực hiện xét nghiệm và nhập kết quả'}
+                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
               >
                 {isReceiving ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                    <span>Đang nhận...</span>
+                    <span>Đang mở...</span>
                   </>
                 ) : (
                   <>
-                    <FlaskConical className="w-3.5 h-3.5 shrink-0" />
-                    <span>Tiếp nhận mẫu</span>
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span>Thực hiện / Nhập kết quả</span>
                   </>
                 )}
-              </button>
-            </div>
-          );
-        }
-
-        // 3. Đang thực hiện (in_progress) -> Nút Nhập kết quả
-        if (row.status === 'in_progress') {
-          const isTaskExecutable = isTaskInAssignedRoom(row);
-          return (
-            <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              <button
-                onClick={() => handleOpenInputModal(row)}
-                disabled={!isTaskExecutable}
-                title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Nhập kết quả xét nghiệm'}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
-              >
-                <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span>Nhập kết quả</span>
               </button>
             </div>
           );
@@ -1594,8 +1774,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               <button
                 type="button"
                 onClick={handleSubmitResult}
-                disabled={isSubmittingResult}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50"
+                disabled={
+                  isSubmittingResult ||
+                  isScanningOcr ||
+                  (isBloodTestTask(selectedTask) &&
+                    (!ocrScanResult?.scanId ||
+                      ocrScanResult.fields.every(
+                        (f) => f.valueNumeric === null || f.valueNumeric === undefined || f.status === 'rejected'
+                      )))
+                }
+                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSubmittingResult ? (
                   <>
@@ -1663,7 +1851,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         : 'bg-transparent text-slate-600 hover:text-slate-900'
                         }`}
                     >
-                      1. Nhập chỉ số & Đánh giá tức thời
+                      {isBloodTestTask(selectedTask)
+                        ? '1. Quét OCR & Kết quả chỉ số'
+                        : '1. Nhập chỉ số & Đánh giá tức thời'}
                     </button>
                     <button
                       type="button"
@@ -1769,8 +1959,253 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 </div>
               ) : (
                 <>
-                  {/* Form các tham số đo đạc kỹ thuật (Gọn: Chỉ số, Giá trị đo, Đơn vị, Khoảng chuẩn, Đánh giá tức thời) */}
-                  <div className="space-y-3">
+                  {isBloodTestTask(selectedTask) ? (
+                    (() => {
+                      const validOcrFields = (ocrScanResult?.fields || []).filter(
+                        (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
+                      );
+                      const paramById = new Map(
+                        (selectedTask.orderItem?.testType?.labResultParameters || []).map((p) => [p.parameterId, p])
+                      );
+                      const patient = selectedTask.orderItem?.order?.encounter?.patient;
+                      const scanWarnings = (ocrScanResult?.issues || []).filter((i) => i.severity !== 'error');
+
+                      return (
+                        <div className="space-y-4">
+                          {/* Bước 1: Upload ảnh phiếu xét nghiệm máu + Quét OCR */}
+                          <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="font-extrabold text-slate-900 text-xs">
+                                  Bước 1: Tải ảnh phiếu xét nghiệm máu &amp; Quét OCR (*)
+                                </div>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                  Chỉ nhận dữ liệu trích xuất từ ảnh phiếu (không nhập số thủ công). Định dạng JPEG, PNG, WebP ≤ 10MB.
+                                </p>
+                              </div>
+                              {ocrScanResult && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Đã quét OCR ({validOcrFields.length} chỉ số)
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                              <label className="flex-1 border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-xl p-3.5 transition-all flex items-center gap-3 cursor-pointer">
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  disabled={isScanningOcr}
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0] || null;
+                                    e.target.value = '';
+                                    handleSelectOcrFile(file);
+                                  }}
+                                />
+                                {ocrPreviewUrl ? (
+                                  <img
+                                    src={ocrPreviewUrl}
+                                    alt="Ảnh phiếu xét nghiệm máu"
+                                    className="w-14 h-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                                    <Upload className="w-5 h-5" />
+                                  </div>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold text-slate-800 text-xs truncate">
+                                    {ocrFile ? ocrFile.name : 'Nhấp để chọn ảnh phiếu xét nghiệm máu'}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 mt-0.5">
+                                    {ocrFile
+                                      ? `${(ocrFile.size / 1024 / 1024).toFixed(2)} MB • Nhấp để đổi ảnh khác`
+                                      : 'Chụp rõ nét, thẳng góc, đủ ánh sáng để OCR đọc chính xác'}
+                                  </div>
+                                </div>
+                              </label>
+
+                              <button
+                                type="button"
+                                onClick={handleScanBloodOcr}
+                                disabled={!ocrFile || isScanningOcr}
+                                className="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                              >
+                                {isScanningOcr ? (
+                                  <>
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                    <span>Đang quét OCR...</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ScanLine className="w-4 h-4" />
+                                    <span>{ocrScanResult ? 'Quét lại OCR' : 'Quét OCR'}</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Bước 2 & 3: Chỉ hiện kết quả chỉ số + kết luận sau khi quét OCR thành công */}
+                          {ocrScanResult && validOcrFields.length > 0 && (
+                            <>
+                              <div className="space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <label className="block font-extrabold text-slate-800 text-xs">
+                                    Bước 2: Kết quả chỉ số trích xuất từ OCR (chỉ đọc):
+                                  </label>
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                                      Độ tin cậy OCR: {ocrScanResult.document.avgConfidence}%
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded-md font-semibold ${
+                                        ocrScanResult.patientCheck.status === 'match'
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                      }`}
+                                    >
+                                      {ocrScanResult.patientCheck.status === 'match'
+                                        ? '✓ Khớp thông tin bệnh nhân'
+                                        : '⚠ KTV tự đối chiếu tên bệnh nhân trên ảnh'}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {scanWarnings.length > 0 && (
+                                  <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-800 space-y-0.5">
+                                    {scanWarnings.slice(0, 4).map((w, idx) => (
+                                      <div key={`${w.code}-${idx}`} className="flex items-start gap-1.5">
+                                        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                                        <span>{w.message}</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                                  <table className="w-full text-left text-xs">
+                                    <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                                      <tr>
+                                        <th className="p-2.5">Chỉ số</th>
+                                        <th className="p-2.5 w-36">Giá trị đo</th>
+                                        <th className="p-2.5 w-24">Đơn vị</th>
+                                        <th className="p-2.5 w-36">Khoảng chuẩn</th>
+                                        <th className="p-2.5 w-48">Đánh giá tức thời</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 font-medium">
+                                      {validOcrFields.map((field) => {
+                                        const param = paramById.get(field.parameterId);
+                                        const bands = resolveApplicableThresholdBands(param?.labParameterThresholds, patient);
+                                        const numVal = Number(field.valueNumeric);
+                                        const evalRes = evaluateNumericAgainstBands(numVal, bands);
+                                        const alert = field.alert;
+                                        const isOutOfRange = alert ? alert.isAbnormal : evalRes.isAbnormal;
+                                        const currentRisk: RiskLevelKey =
+                                          (alert?.riskLevel as RiskLevelKey) || evalRes.riskLevel || 'normal';
+
+                                        const rangeLabel = evalRes.normalBand
+                                          ? formatBandRange(evalRes.normalBand)
+                                          : alert && (alert.expectedMin !== null || alert.expectedMax !== null)
+                                            ? `${alert.expectedMin ?? '—'} – ${alert.expectedMax ?? '—'}`
+                                            : null;
+
+                                        return (
+                                          <tr key={field.parameterId} className={isOutOfRange ? 'bg-rose-50/40' : ''}>
+                                            <td className="p-2.5">
+                                              <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                                                <span>{field.parameterName || param?.parameterName || field.parameterCode}</span>
+                                                {field.status === 'needs_review' && (
+                                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                                    Cần đối chiếu
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <div className="text-[10px] text-slate-400 font-mono">{field.parameterCode}</div>
+                                            </td>
+                                            <td className="p-2.5">
+                                              <div
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono font-bold text-xs ${
+                                                  isOutOfRange
+                                                    ? 'border-rose-300 bg-rose-50 text-rose-700'
+                                                    : 'border-slate-200 bg-slate-50 text-slate-900'
+                                                }`}
+                                              >
+                                                <span>{numVal}</span>
+                                                {field.sheetFlag && (
+                                                  <span className="px-1 py-0.2 rounded bg-rose-600 text-white text-[9px] font-extrabold">
+                                                    {field.sheetFlag}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </td>
+                                            <td className="p-2.5 text-slate-500 font-mono text-[11px]">
+                                              {field.unit || param?.unit || '-'}
+                                            </td>
+                                            <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
+                                              {rangeLabel ? (
+                                                <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                                                  {rangeLabel}
+                                                </span>
+                                              ) : (
+                                                <span className="text-slate-400 italic font-sans font-normal">
+                                                  Chưa có thông tin
+                                                </span>
+                                              )}
+                                            </td>
+                                            <td className="p-2.5">
+                                              {!alert && bands.length === 0 ? (
+                                                <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                              ) : (
+                                                <span
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                                    RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                                  }`}
+                                                >
+                                                  {currentRisk === 'normal' ? (
+                                                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                                  ) : currentRisk === 'critical' ? (
+                                                    <ShieldAlert className="w-3 h-3 shrink-0" />
+                                                  ) : (
+                                                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                                                  )}
+                                                  <span>{RISK_LEVEL_META[currentRisk]?.label || 'Bình thường'}</span>
+                                                </span>
+                                              )}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+
+                              {/* Bước 3: Kết luận tổng quát & Lưu */}
+                              <div className="space-y-1.5">
+                                <label className="block font-extrabold text-slate-800 text-xs">
+                                  Bước 3: Kết luận tổng quát / Nhận xét của KTV:
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={overallConclusion}
+                                  onChange={(e) => setOverallConclusion(e.target.value)}
+                                  placeholder="Ghi chú kết luận hoặc nhận xét chuyên môn của kỹ thuật viên..."
+                                  className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 bg-white"
+                                />
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <>
+                      {/* Form các tham số đo đạc kỹ thuật (Gọn: Chỉ số, Giá trị đo, Đơn vị, Khoảng chuẩn, Đánh giá tức thời) */}
+                      <div className="space-y-3">
                     <label className="block font-extrabold text-slate-800 text-xs">
                       Danh mục chỉ số đo đạc kỹ thuật (*):
                     </label>
@@ -2086,6 +2521,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       </div>
                     )}
                   </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
