@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
   FlaskConical, CheckCircle2, Upload,
@@ -323,6 +323,17 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [ocrPreviewUrl, setOcrPreviewUrl] = useState<string | null>(null);
   const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
   const [ocrScanResult, setOcrScanResult] = useState<LabOcrScanResult | null>(null);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrRequestSeqRef = useRef<number>(0);
+
+  const cancelPendingOcr = useCallback(() => {
+    ocrRequestSeqRef.current += 1;
+    if (ocrAbortRef.current) {
+      ocrAbortRef.current.abort();
+      ocrAbortRef.current = null;
+    }
+    setIsScanningOcr(false);
+  }, []);
 
   const isBloodTestTask = (task: LabTaskItem | null): boolean => {
     if (!task) return false;
@@ -335,6 +346,18 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       if (ocrPreviewUrl) URL.revokeObjectURL(ocrPreviewUrl);
     };
   }, [ocrPreviewUrl]);
+
+  useEffect(() => {
+    if (!isInputModalOpen) {
+      cancelPendingOcr();
+    }
+  }, [isInputModalOpen, cancelPendingOcr]);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingOcr();
+    };
+  }, [cancelPendingOcr]);
 
   // Modal 2: Xem & Bổ sung / Chỉnh sửa kết quả EMR (completed)
   const [viewingResult, setViewingResult] = useState<LabResultDetail | null>(null);
@@ -636,6 +659,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
   // Mở modal nhập kết quả ban đầu (khi ca đang in_progress)
   const handleOpenInputModal = (task: LabTaskItem) => {
+    cancelPendingOcr();
     setSelectedTask(task);
     setModalError(null);
     setOcrFile(null);
@@ -644,7 +668,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       return null;
     });
     setOcrScanResult(null);
-    setIsScanningOcr(false);
 
     const existingResult = task.labResult;
     const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
@@ -680,6 +703,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   };
 
   const handleSelectOcrFile = (file: File | null) => {
+    cancelPendingOcr();
     setModalError(null);
     setOcrScanResult(null);
     setParamValues({});
@@ -769,10 +793,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
   const handleScanBloodOcr = async () => {
     if (!selectedTask || !ocrFile) return;
+    cancelPendingOcr();
+    const seq = ocrRequestSeqRef.current;
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+    const scanningTaskId = selectedTask.labTaskId;
+
     setIsScanningOcr(true);
     setModalError(null);
     try {
-      const res = await labResultService.scanBloodSheetOcr(selectedTask.labTaskId, ocrFile);
+      const res = await labResultService.scanBloodSheetOcr(scanningTaskId, ocrFile, controller.signal);
+      // Bỏ qua nếu KTV đã đóng modal, đổi ca bệnh nhân khác hoặc chọn ảnh mới trong lúc OCR đang chạy
+      if (ocrRequestSeqRef.current !== seq) return;
+
       const validFields = (res.fields || []).filter(
         (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
       );
@@ -792,12 +825,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       setParamValues(nextParams);
       showToast(`Quét OCR thành công: trích xuất được ${validFields.length} chỉ số.`, 'success');
     } catch (err: any) {
+      if (ocrRequestSeqRef.current !== seq || err?.name === 'AbortError') return;
       setOcrScanResult(null);
       setParamValues({});
       const formatted = formatOcrError(err);
       showToast(formatted.message, 'error');
     } finally {
-      setIsScanningOcr(false);
+      if (ocrRequestSeqRef.current === seq) {
+        ocrAbortRef.current = null;
+        setIsScanningOcr(false);
+      }
     }
   };
 
