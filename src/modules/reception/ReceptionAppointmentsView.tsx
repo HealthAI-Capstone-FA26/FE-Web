@@ -744,11 +744,6 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                 {app.doctor.fullName}
                               </span>
                             </div>
-                            {app.doctor.specialization && (
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                {app.doctor.specialization}
-                              </div>
-                            )}
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
@@ -836,7 +831,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                           </button>
 
                           {/* Cột 2: Nút hành động chính (Cố định 130px) */}
-                          {isPending ? (
+                          {isPending && app.bookingChannel !== 'walk_in' ? (
                             <button
                               type="button"
                               onClick={() => setSelectedAppointmentForConfirm(app)}
@@ -851,6 +846,13 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               )}
                               <span>Xác nhận</span>
                             </button>
+                          ) : isPending && app.bookingChannel === 'walk_in' ? (
+                            <span
+                              className="w-[130px] h-8 px-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center justify-center"
+                              title="Lịch tại quầy sẽ tự động xác nhận sau khi thu tiền phí khám"
+                            >
+                              Chờ thu phí
+                            </span>
                           ) : isConfirmed && !app.queueTicket ? (
                             (() => {
                               const todayStr = getLocalDateString();
@@ -896,7 +898,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               <ShieldCheck className="w-3.5 h-3.5" />
                               <span>Đồng bộ HS</span>
                             </button>
-                          ) : app.queueTicket ? (
+                          ) : app.queueTicket && app.status !== 'cancelled' && app.status !== 'no_show' ? (
                             <div
                               className="w-[130px] h-8 text-xs font-bold text-teal-800 bg-teal-50 rounded-xl border border-teal-200 flex items-center justify-center gap-1"
                               title="Bệnh nhân đã có số thứ tự, đang đợi gọi tại quầy tiếp nhận"

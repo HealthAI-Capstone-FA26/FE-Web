@@ -580,7 +580,7 @@ export const parseStepFindings = (
 
   for (const segment of segments) {
     // Backend lưu dạng "[Loại] nội dung" — bỏ nhãn trước khi khớp; ý không khớp loại nào giữ nguyên.
-    const tagged = segment.match(/^\[([^\]]+)\]\s*(.*)$/);
+    const tagged = segment.match(/^\[([^\]]+)\]\s*:?\s*(.*)$/);
     const category = tagged?.[1].trim();
     const body = tagged ? tagged[2].trim() : segment;
     const candidates = category ? [body, `${category}: ${body}`] : [body];

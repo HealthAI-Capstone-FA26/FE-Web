@@ -35,6 +35,7 @@ import {
   type EncounterVitalSession,
 } from '../../../services/encounter/encounter.service';
 import { queueTicketService } from '../../../services/queue/queue-ticket.service';
+import { doctorService } from '../../../services/doctor/doctor.service';
 
 interface ReceptionAppointmentDetailModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ interface ReceptionAppointmentDetailModalProps {
   onSync?: (appointment: AppointmentItem) => void;
   onConfirmMain?: (appointment: AppointmentItem) => void;
   onCallQueueTicket?: () => void;
+  onCancelAppointment?: () => void;
   queueTicketCode?: string;
   queueTicketId?: string;
 }
@@ -62,6 +64,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
   onSync,
   onConfirmMain,
   onCallQueueTicket,
+  onCancelAppointment,
   queueTicketCode,
   queueTicketId,
 }) => {
@@ -71,6 +74,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
   const [sourceDiagnoses, setSourceDiagnoses] = useState<DiagnosisConclusionItem[]>([]);
   const [sourceTreatment, setSourceTreatment] = useState<TreatmentConsultationItem | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState<boolean>(false);
+  const [doctorEmail, setDoctorEmail] = useState<string | null>(null);
   const [assignedNurseInfo, setAssignedNurseInfo] = useState<{
     queueOrder: number;
     status: string;
@@ -114,6 +118,19 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
           .catch(() => setAssignedNurseInfo(null));
       } else {
         setAssignedNurseInfo(null);
+      }
+
+      // Lấy email bác sĩ (ưu tiên có sẵn trong appointment, nếu thiếu thì gọi getDoctorById)
+      const inlineDoctorEmail = appointment.doctor?.user?.email || (appointment.doctor as any)?.email || null;
+      if (inlineDoctorEmail) {
+        setDoctorEmail(inlineDoctorEmail);
+      } else if (appointment.doctorId) {
+        doctorService
+          .getDoctorById(appointment.doctorId)
+          .then((doc) => setDoctorEmail((doc as any)?.user?.email || (doc as any)?.email || null))
+          .catch(() => setDoctorEmail(null));
+      } else {
+        setDoctorEmail(null);
       }
 
       // Tải chi tiết ca khám gốc đối với ca tái khám
@@ -467,9 +484,9 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                       {appointment.doctor.title ? `${appointment.doctor.title} ` : ''}
                       {appointment.doctor.fullName}
                     </span>
-                    {appointment.doctor?.specialization && (
+                    {doctorEmail && (
                       <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-                        Chuyên khoa: {appointment.doctor.specialization}
+                        {doctorEmail}
                       </span>
                     )}
                   </div>
@@ -952,6 +969,21 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               Đóng
             </button>
 
+            {/* Nút Hủy lịch hẹn (khi chưa thanh toán / pending) */}
+            {appointment.status === 'pending' && onCancelAppointment && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onCancelAppointment();
+                }}
+                className="px-4 py-2 text-xs font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+              >
+                <XCircle className="w-4 h-4" />
+                <span>Hủy Lịch Hẹn</span>
+              </button>
+            )}
+
             {/* Nút Gọi số nhanh từ modal */}
             {onCallQueueTicket && (
               <button
@@ -982,8 +1014,8 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               </button>
             )}
 
-            {/* TH2 & 3: Nút xác thực draft sang main */}
-            {appointment.patient?.status === 'draft' && onConfirmMain && (
+            {/* TH2 & 3: Nút xác thực draft sang main (chỉ hiện cho lịch online/guest; walk_in tự chuyển khi thu tiền) */}
+            {appointment.patient?.status === 'draft' && appointment.bookingChannel !== 'walk_in' && onConfirmMain && (
               <button
                 type="button"
                 onClick={() => {
@@ -997,7 +1029,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               </button>
             )}
 
-            {appointment.status === 'pending' && appointment.patientId && onConfirm && (
+            {appointment.status === 'pending' && appointment.bookingChannel !== 'walk_in' && appointment.patientId && onConfirm && (
               <button
                 type="button"
                 onClick={() => {

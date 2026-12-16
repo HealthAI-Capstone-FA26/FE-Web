@@ -21,6 +21,8 @@ import type { IntakeData } from './components/ReceptionIntakeModal';
 import { ReceptionGenerateInvoiceModal } from './components/ReceptionGenerateInvoiceModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
 import { ReceptionCancelInvoiceModal } from './components/ReceptionCancelInvoiceModal';
+import { ReceptionAppointmentDetailModal } from './components/ReceptionAppointmentDetailModal';
+import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -75,6 +77,9 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [selectedInvoiceForCancel, setSelectedInvoiceForCancel] = useState<InvoiceData | null>(null);
 
+  const [detailAppointment, setDetailAppointment] = useState<AppointmentItem | null>(null);
+  const [loadingDetailInvoiceId, setLoadingDetailInvoiceId] = useState<string | null>(null);
+
   // Toast notification
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -83,6 +88,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
   };
 
   const [isCreatingEncounterId, setIsCreatingEncounterId] = useState<string | null>(null);
+  const [apptStatusById, setApptStatusById] = useState<Record<string, string>>({});
 
   /** Xử lý hoàn tất đăng ký cho lịch hẹn đã thanh toán phí khám */
   const processPaidConsultationAppointment = async (apptId: string) => {
@@ -244,6 +250,31 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         const data = await invoiceService.findMany({ status: filterStatus });
         setInvoices(data);
         setPendingLabEncounters([]);
+
+        if (filterStatus === 'paid') {
+          const orphanApptIds = Array.from(
+            new Set(
+              data
+                .filter((inv) => inv.appointmentId && !inv.encounterId)
+                .map((inv) => inv.appointmentId!)
+            )
+          );
+          if (orphanApptIds.length > 0) {
+            Promise.allSettled(
+              orphanApptIds.map((id) => appointmentService.getAppointmentById(id))
+            ).then((results) => {
+              const map: Record<string, string> = {};
+              results.forEach((r) => {
+                if (r.status === 'fulfilled' && r.value?.appointmentId) {
+                  map[r.value.appointmentId] = r.value.status;
+                }
+              });
+              setApptStatusById(map);
+            });
+          } else {
+            setApptStatusById({});
+          }
+        }
       }
     } catch (err: any) {
       setListError(err?.message || 'Không thể tải danh sách hóa đơn.');
@@ -333,6 +364,22 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     setIsCancelModalOpen(true);
   };
 
+  const handleViewAppointmentDetail = async (invoice: InvoiceData) => {
+    if (!invoice.appointmentId) {
+      showToast('Hóa đơn này chưa liên kết với lịch hẹn khám.', 'error');
+      return;
+    }
+    setLoadingDetailInvoiceId(invoice.invoiceId);
+    try {
+      const appt = await appointmentService.getAppointmentById(invoice.appointmentId);
+      setDetailAppointment(appt);
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tải chi tiết lịch hẹn.', 'error');
+    } finally {
+      setLoadingDetailInvoiceId(null);
+    }
+  };
+
   // ─────────────────────────────────────────────────────────────────────────
   // Cấu hình cột bảng
   // ─────────────────────────────────────────────────────────────────────────
@@ -344,6 +391,24 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         <span className="font-mono font-bold text-blue-700 text-xs">
           {row.invoiceCode}
         </span>
+      ),
+    },
+    {
+      header: 'Bệnh Nhân',
+      cell: (row) => (
+        <div className="space-y-0.5">
+          <div className="font-bold text-slate-800 text-xs">
+            {row.patient?.fullName || '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            {row.patient?.patientCode && (
+              <span className="font-mono text-blue-700 font-semibold">{row.patient.patientCode}</span>
+            )}
+            {row.patient?.phoneNumber && (
+              <span>• {row.patient.phoneNumber}</span>
+            )}
+          </div>
+        </div>
       ),
     },
     {
@@ -419,6 +484,21 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         <div className="flex items-center gap-1.5">
           {row.status === 'pending' && (
             <>
+              {row.appointmentId && (
+                <button
+                  type="button"
+                  onClick={() => handleViewAppointmentDetail(row)}
+                  disabled={loadingDetailInvoiceId === row.invoiceId}
+                  title="Xem chi tiết lịch hẹn & bệnh nhân"
+                  className="p-1.5 text-slate-500 hover:text-blue-700 bg-slate-100 hover:bg-blue-50 rounded-lg cursor-pointer border-none transition-colors disabled:opacity-50"
+                >
+                  {loadingDetailInvoiceId === row.invoiceId ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => openPaymentModal(row)}
@@ -437,17 +517,35 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
               </button>
             </>
           )}
-          {row.status === 'paid' && (
+          {(row.status === 'paid' || row.status === 'cancelled') && (
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => openPaymentModal(row)}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl flex items-center gap-1 border border-emerald-200 cursor-pointer transition-colors"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>Xem chi tiết</span>
-              </button>
-              {row.appointmentId && !row.encounterId && (
+              {row.appointmentId && (
+                <button
+                  type="button"
+                  onClick={() => handleViewAppointmentDetail(row)}
+                  disabled={loadingDetailInvoiceId === row.invoiceId}
+                  title="Xem chi tiết lịch hẹn & bệnh nhân"
+                  className="p-1.5 text-slate-500 hover:text-blue-700 bg-slate-100 hover:bg-blue-50 rounded-lg cursor-pointer border-none transition-colors disabled:opacity-50"
+                >
+                  {loadingDetailInvoiceId === row.invoiceId ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              )}
+              {row.status === 'paid' && (
+                <button
+                  type="button"
+                  onClick={() => openPaymentModal(row)}
+                  title="Xem hóa đơn & phiếu thu PDF"
+                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl flex items-center gap-1 border border-emerald-200 cursor-pointer transition-colors"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>Xem hóa đơn</span>
+                </button>
+              )}
+              {row.appointmentId && !row.encounterId && apptStatusById[row.appointmentId] === 'confirmed' && (
                 <button
                   type="button"
                   onClick={() => handleCreateEncounterForPaidInvoice(row)}
@@ -845,6 +943,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
           fetchInvoices();
         }}
       />
+      {/* ── Modal 4: Chi tiết Lịch hẹn & Bệnh nhân của hóa đơn ────────────── */}
+      {detailAppointment && (
+        <ReceptionAppointmentDetailModal
+          isOpen={!!detailAppointment}
+          appointment={detailAppointment}
+          onClose={() => setDetailAppointment(null)}
+        />
+      )}
     </div>
   );
 };

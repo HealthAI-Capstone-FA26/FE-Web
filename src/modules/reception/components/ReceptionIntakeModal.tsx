@@ -21,7 +21,11 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { type QueueTicketItem, queueTicketService } from '../../../services/queue/queue-ticket.service';
+import {
+  type AvailableDoctorSlotItem,
+  type QueueTicketItem,
+  queueTicketService,
+} from '../../../services/queue/queue-ticket.service';
 import { type DoctorResponse } from '../../../services/doctor/doctor.service';
 import { chiefComplaintService } from '../../../services/reception/chief-complaint.service';
 import {
@@ -158,6 +162,27 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Danh sách bác sĩ khả dụng
+  const hasTicketSlotWindow = Boolean(isWalkIn && ticket?.slotStartTime);
+  const [slotAvailableDoctors, setSlotAvailableDoctors] = useState<AvailableDoctorSlotItem[]>([]);
+  const [isLoadingAvailableDoctors, setIsLoadingAvailableDoctors] = useState<boolean>(false);
+
+  const loadAvailableDoctorsForTicket = async (ticketId: string) => {
+    setIsLoadingAvailableDoctors(true);
+    try {
+      const list = await queueTicketService.getAvailableDoctors(ticketId);
+      const normalized = Array.isArray(list) ? list : [];
+      setSlotAvailableDoctors(normalized);
+      setSelectedDoctorId((prev) =>
+        normalized.some((item) => item.doctorId === prev) ? prev : ''
+      );
+    } catch (err) {
+      console.warn('Không thể tải danh sách bác sĩ còn chỗ theo khung giờ vé:', err);
+      setSlotAvailableDoctors([]);
+    } finally {
+      setIsLoadingAvailableDoctors(false);
+    }
+  };
+
   const availableDoctors = useMemo(() => {
     const activeDocs = doctors.filter((d) => d.isActive !== false);
     if (ticket?.departmentId) {
@@ -172,6 +197,11 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   useEffect(() => {
     if (isOpen && ticket) {
       setSelectedDoctorId(ticket.appointment?.doctorId || '');
+      if (!ticket.appointment && ticket.slotStartTime) {
+        void loadAvailableDoctorsForTicket(ticket.ticketId);
+      } else {
+        setSlotAvailableDoctors([]);
+      }
       setReasonForVisit(ticket.appointment?.reasonForVisit || '');
       setSymptoms('');
       setSymptomOnsetDate(getLocalDateString());
@@ -854,7 +884,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
       if (isWalkIn) {
         if (walkinMode === 'online_appointment' && selectedOnlineAppointment) {
-          payload.appointmentId = selectedOnlineAppointment.appointmentId;
           if (selectedOnlineAppointment.patientId) {
             payload.patientId = selectedOnlineAppointment.patientId;
           } else if (selectedOnlineAppointment.suggestedPatientId) {
@@ -913,7 +942,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         },
       };
 
-      const targetApptId = res.appointment?.appointmentId || payload.appointmentId || ticket.appointmentId;
+      const targetApptId = res.appointment?.appointmentId || ticket.appointmentId;
       if (targetApptId) {
         try {
           localStorage.setItem(`pending_intake_${targetApptId}`, JSON.stringify(intakeData));
@@ -940,6 +969,17 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         } catch (callErr) {
           console.warn('Không thể hoàn tác ticket về trạng thái called:', callErr);
         }
+      }
+
+      const status = err?.status ?? err?.statusCode ?? err?.data?.statusCode ?? err?.response?.status;
+      if (status === 409 && isWalkIn && ticket?.slotStartTime) {
+        void loadAvailableDoctorsForTicket(ticket.ticketId);
+        showToast(
+          err?.message ||
+            'Bác sĩ vừa hết chỗ trong khung giờ này. Vui lòng chọn bác sĩ khác hoặc hủy số để bốc lại khung khác.',
+          'error'
+        );
+        return;
       }
 
       const missingArr = err?.data?.missing || err?.response?.data?.missing;
@@ -1419,23 +1459,64 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
           {/* Chọn Bác Sĩ */}
           <div className="space-y-1.5">
-            <label className="font-bold text-slate-700 flex items-center gap-1.5">
-              <Stethoscope className="w-3.5 h-3.5 text-teal-600" />
-              <span>Bác sĩ phụ trách ca khám:</span>
-              <span className="text-rose-500">*</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-bold text-slate-700 flex items-center gap-1.5">
+                <Stethoscope className="w-3.5 h-3.5 text-teal-600" />
+                <span>Bác sĩ phụ trách ca khám:</span>
+                <span className="text-rose-500">*</span>
+              </label>
+              {hasTicketSlotWindow && ticket?.slotStartTime && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                  Khung giờ vé:{' '}
+                  {`${String(new Date(ticket.slotStartTime).getUTCHours()).padStart(2, '0')}:${String(
+                    new Date(ticket.slotStartTime).getUTCMinutes()
+                  ).padStart(2, '0')}`}
+                  {ticket.slotEndTime
+                    ? ` – ${String(new Date(ticket.slotEndTime).getUTCHours()).padStart(2, '0')}:${String(
+                        new Date(ticket.slotEndTime).getUTCMinutes()
+                      ).padStart(2, '0')}`
+                    : ''}
+                </span>
+              )}
+            </div>
             <select
               value={selectedDoctorId}
               onChange={(e) => setSelectedDoctorId(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
+              disabled={hasTicketSlotWindow && isLoadingAvailableDoctors}
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 disabled:opacity-60"
             >
-              <option value="" disabled>-- Chọn bác sĩ --</option>
-              {availableDoctors.map((doc) => (
-                <option key={doc.doctorId} value={doc.doctorId}>
-                  {doc.title ? `${doc.title} ` : 'BS. '}{doc.fullName} ({doc.specialization || 'Khoa Tim Mạch'})
-                </option>
-              ))}
+              {hasTicketSlotWindow ? (
+                <>
+                  <option value="" disabled>
+                    {isLoadingAvailableDoctors
+                      ? '-- Đang tải bác sĩ còn chỗ theo khung giờ... --'
+                      : slotAvailableDoctors.length === 0
+                        ? '-- Không còn bác sĩ trống chỗ trong khung giờ này --'
+                        : '-- Chọn bác sĩ còn chỗ --'}
+                  </option>
+                  {slotAvailableDoctors.map((item) => (
+                    <option key={item.slotId} value={item.doctorId}>
+                      {item.doctor.title ? `${item.doctor.title} ` : 'BS. '}
+                      {item.doctor.fullName} — Còn {item.remainingSeats} chỗ
+                    </option>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <option value="" disabled>-- Chọn bác sĩ --</option>
+                  {availableDoctors.map((doc) => (
+                    <option key={doc.doctorId} value={doc.doctorId}>
+                      {doc.title ? `${doc.title} ` : 'BS. '}{doc.fullName} ({doc.specialization || 'Khoa Tim Mạch'})
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
+            {hasTicketSlotWindow && !isLoadingAvailableDoctors && slotAvailableDoctors.length === 0 && (
+              <p className="text-[11px] font-medium text-rose-600">
+                Khung giờ của số thứ tự này đã hết chỗ bác sĩ. Vui lòng đóng modal và bấm Hủy số để bốc lại khung khác.
+              </p>
+            )}
           </div>
 
           {/* KHỐI XÁC MINH DANH TÍNH TẠI QUẦY (CCCD / BHYT / BỆNH NHI) */}

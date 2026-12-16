@@ -10,6 +10,8 @@ export interface QueueTicketItem {
   ticketPrefix: 'A' | 'B';
   ticketNumber: number;
   ticketDate: string;
+  slotStartTime?: string | null;
+  slotEndTime?: string | null;
   status: QueueTicketStatus;
   counterNumber?: string;
   calledAt?: string;
@@ -35,12 +37,22 @@ export interface CallTicketPayload {
 
 export interface ServeTicketPayload {
   doctorId?: string;
-  appointmentId?: string;
   patientId?: string;
   patient?: any;
   reasonForVisit?: string;
   symptoms?: string;
   priority?: 'normal' | 'urgent' | 'emergency';
+}
+
+export interface AvailableDoctorSlotItem {
+  doctorId: string;
+  slotId: string;
+  remainingSeats: number;
+  doctor: {
+    doctorCode: string;
+    fullName: string;
+    title?: string | null;
+  };
 }
 
 export const queueTicketService = {
@@ -63,7 +75,7 @@ export const queueTicketService = {
     });
   },
 
-  // Tiếp tân bấm "Gọi số tiếp theo": server tự chọn vé đầu hàng (online ưu tiên 15 phút, FIFO)
+  // Tiếp tân bấm "Gọi số tiếp theo": server tự chọn vé đầu hàng (FIFO thuần theo giờ cấp số)
   async callNext(counterNumber: string): Promise<QueueTicketItem> {
     return apiFetch<QueueTicketItem>('/queue-tickets/call-next', {
       method: 'PATCH',
@@ -91,6 +103,28 @@ export const queueTicketService = {
         body: JSON.stringify(payload),
       }
     );
+  },
+
+  // GET /queue-tickets/:id/available-doctors — danh sách bác sĩ còn chỗ đúng khung giờ trên vé
+  async getAvailableDoctors(ticketId: string): Promise<AvailableDoctorSlotItem[]> {
+    return apiFetch<AvailableDoctorSlotItem[]>(`/queue-tickets/${ticketId}/available-doctors`, {
+      method: 'GET',
+    });
+  },
+
+  // PATCH /queue-tickets/:id/cancel — huỷ vé đang chờ/đã gọi (bắt buộc lý do, tự trả chỗ)
+  async cancelTicket(ticketId: string, reason: string): Promise<QueueTicketItem> {
+    return apiFetch<QueueTicketItem>(`/queue-tickets/${ticketId}/cancel`, {
+      method: 'PATCH',
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  // PATCH /queue-tickets/:id/skip — bỏ số khi người được gọi không đến (tự trả chỗ)
+  async skipTicket(ticketId: string): Promise<QueueTicketItem> {
+    return apiFetch<QueueTicketItem>(`/queue-tickets/${ticketId}/skip`, {
+      method: 'PATCH',
+    });
   },
 
   // GET /queue-tickets/:id/assigned-nurse — tra cứu y tá triage được phân công

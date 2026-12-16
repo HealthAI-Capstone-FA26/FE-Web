@@ -7,6 +7,7 @@ import {
   Building2,
   HelpCircle,
   AlertCircle,
+  Clock,
 } from 'lucide-react';
 import { queueTicketService, type QueueTicketItem } from '../services/queue/queue-ticket.service';
 import { speakVietnameseText } from '../utils/vietnameseTts';
@@ -110,7 +111,20 @@ export const KioskQueueTicketPage: React.FC = () => {
       playChimeAndSpeak(codeStr);
     } catch (err: any) {
       console.error('Lỗi khi lấy số thứ tự:', err);
-      setErrorMsg(err.message || 'Không thể kết nối đến máy chủ cấp số. Vui lòng liên hệ nhân viên tiếp đón!');
+      const status = err?.status ?? err?.statusCode ?? err?.data?.statusCode;
+      if (status === 409) {
+        setErrorMsg(
+          err?.message ||
+            'Khung giờ khám hiện tại đã hết chỗ. Quý khách vui lòng liên hệ nhân viên tiếp đón!'
+        );
+      } else if (status === 400) {
+        setErrorMsg(
+          err?.message ||
+            'Hiện tại đang ngoài giờ khám bệnh (07:30 – 19:30). Quý khách vui lòng quay lại trong giờ làm việc!'
+        );
+      } else {
+        setErrorMsg(err?.message || 'Không thể kết nối đến máy chủ cấp số. Vui lòng liên hệ nhân viên tiếp đón!');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -128,6 +142,14 @@ export const KioskQueueTicketPage: React.FC = () => {
 
   const formatTicketCode = (t: QueueTicketItem) => {
     return `${t.ticketPrefix}-${String(t.ticketNumber).padStart(3, '0')}`;
+  };
+
+  // BE trả slotStartTime / slotEndTime dạng UTC giả (giờ bệnh viện), nên đọc theo UTC
+  const formatSlotTimeUtc = (iso?: string | null): string => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
   };
 
   return (
@@ -272,6 +294,17 @@ export const KioskQueueTicketPage: React.FC = () => {
                 <p className="text-xs text-slate-500 font-medium">
                   Trạng thái: <span className="font-bold text-amber-600">Đang chờ gọi</span>
                 </p>
+                {issuedTicket.slotStartTime && (
+                  <div className="pt-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700">
+                      <Clock className="w-3.5 h-3.5 text-teal-600" />
+                      <span>
+                        Khung giờ khám: {formatSlotTimeUtc(issuedTicket.slotStartTime)}
+                        {issuedTicket.slotEndTime ? ` – ${formatSlotTimeUtc(issuedTicket.slotEndTime)}` : ''}
+                      </span>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Lời dặn */}
@@ -328,7 +361,7 @@ export const KioskQueueTicketPage: React.FC = () => {
           <span>Cần trợ giúp? Vui lòng liên hệ nhân viên hướng dẫn tại sảnh tiếp đón.</span>
         </div>
         <div className="text-slate-500 text-[11px]">
-          Tổng đài hỗ trợ: <span className="text-teal-400 font-bold">1900 6868</span> • Giờ làm việc: 07:00 - 20:00
+          Tổng đài hỗ trợ: <span className="text-teal-400 font-bold">1900 6868</span> • Giờ làm việc: 07:30 - 19:30
         </div>
       </footer>
     </div>

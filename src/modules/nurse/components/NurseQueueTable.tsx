@@ -5,7 +5,6 @@ import {
   User,
   Phone,
   Stethoscope,
-  History,
   Loader2,
   Eye,
 } from 'lucide-react';
@@ -16,7 +15,7 @@ interface NurseQueueTableProps {
   data: NursePatientRow[];
   isLoading: boolean;
   onOpenMeasure: (row: NursePatientRow) => void;
-  onOpenHistory: (row: NursePatientRow) => void;
+  onOpenHistory?: (row: NursePatientRow) => void;
   onOpenDetail: (row: NursePatientRow) => void;
   onOpenAllergy?: (row: NursePatientRow) => void;
   onOpenMedicalHistory?: (row: NursePatientRow) => void;
@@ -27,10 +26,7 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
   data,
   isLoading,
   onOpenMeasure,
-  onOpenHistory,
   onOpenDetail,
-  onOpenAllergy,
-  onOpenMedicalHistory,
   onStartProcessing,
 }) => {
   const isSameDayAsToday = (dateStr?: string) => {
@@ -184,8 +180,9 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
     },
     {
       header: 'Thao Tác',
+      className: 'text-center',
       cell: (row) => (
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
+        <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
           {/* Nút Xem chi tiết ca khám, Tiền sử dị ứng & Tiền sử bệnh */}
           <button
             type="button"
@@ -228,17 +225,6 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
                 : 'Đo sinh hiệu'}
             </span>
           </button>
-
-          {row.status === 'Measured' && (
-            <button
-              type="button"
-              onClick={() => onOpenHistory(row)}
-              title="Xem lịch sử các lần đo"
-              className="p-1.5 rounded-xl text-slate-600 bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-colors cursor-pointer"
-            >
-              <History className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       ),
     },
