@@ -744,11 +744,6 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                 {app.doctor.fullName}
                               </span>
                             </div>
-                            {app.doctor.specialization && (
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                {app.doctor.specialization}
-                              </div>
-                            )}
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">

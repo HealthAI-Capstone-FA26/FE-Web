@@ -35,6 +35,7 @@ import {
   type EncounterVitalSession,
 } from '../../../services/encounter/encounter.service';
 import { queueTicketService } from '../../../services/queue/queue-ticket.service';
+import { doctorService } from '../../../services/doctor/doctor.service';
 
 interface ReceptionAppointmentDetailModalProps {
   isOpen: boolean;
@@ -71,6 +72,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
   const [sourceDiagnoses, setSourceDiagnoses] = useState<DiagnosisConclusionItem[]>([]);
   const [sourceTreatment, setSourceTreatment] = useState<TreatmentConsultationItem | null>(null);
   const [isLoadingSource, setIsLoadingSource] = useState<boolean>(false);
+  const [doctorEmail, setDoctorEmail] = useState<string | null>(null);
   const [assignedNurseInfo, setAssignedNurseInfo] = useState<{
     queueOrder: number;
     status: string;
@@ -114,6 +116,19 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
           .catch(() => setAssignedNurseInfo(null));
       } else {
         setAssignedNurseInfo(null);
+      }
+
+      // Lấy email bác sĩ (ưu tiên có sẵn trong appointment, nếu thiếu thì gọi getDoctorById)
+      const inlineDoctorEmail = appointment.doctor?.user?.email || (appointment.doctor as any)?.email || null;
+      if (inlineDoctorEmail) {
+        setDoctorEmail(inlineDoctorEmail);
+      } else if (appointment.doctorId) {
+        doctorService
+          .getDoctorById(appointment.doctorId)
+          .then((doc) => setDoctorEmail((doc as any)?.user?.email || (doc as any)?.email || null))
+          .catch(() => setDoctorEmail(null));
+      } else {
+        setDoctorEmail(null);
       }
 
       // Tải chi tiết ca khám gốc đối với ca tái khám
@@ -467,9 +482,9 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                       {appointment.doctor.title ? `${appointment.doctor.title} ` : ''}
                       {appointment.doctor.fullName}
                     </span>
-                    {appointment.doctor?.specialization && (
+                    {doctorEmail && (
                       <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-                        Chuyên khoa: {appointment.doctor.specialization}
+                        {doctorEmail}
                       </span>
                     )}
                   </div>

@@ -9,8 +9,8 @@ export const SESSION_CONFIG: Record<
   { label: string; defaultStart: string; defaultEnd: string }
 > = {
   morning: { label: 'Ca Sáng', defaultStart: '07:30', defaultEnd: '11:30' },
-  afternoon: { label: 'Ca Chiều', defaultStart: '13:00', defaultEnd: '17:00' },
-  evening: { label: 'Ca Tối', defaultStart: '17:30', defaultEnd: '20:30' },
+  afternoon: { label: 'Ca Chiều', defaultStart: '11:30', defaultEnd: '15:30' },
+  evening: { label: 'Ca Tối', defaultStart: '15:30', defaultEnd: '19:30' },
 };
 
 export interface SlotAppointmentInfo {

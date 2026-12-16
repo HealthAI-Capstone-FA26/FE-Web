@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowLeft,
   Heart,
@@ -27,6 +27,7 @@ import {
 import { encounterService, type NursePatientRow } from '../../../services/encounter/encounter.service';
 import { EncounterDetailAllergiesTab } from './tabs/EncounterDetailAllergiesTab';
 import { EncounterDetailMedicalHistoryTab } from './tabs/EncounterDetailMedicalHistoryTab';
+import { NurseVitalHistoryModal } from './NurseVitalHistoryModal';
 
 interface NurseVitalWorkspaceProps {
   patientRow: NursePatientRow;
@@ -43,15 +44,31 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
   onSuccess,
   onError,
 }) => {
-  const [pulse, setPulse] = useState<number | string>('');
-  const [bpSystolic, setBpSystolic] = useState<number | string>('');
-  const [bpDiastolic, setBpDiastolic] = useState<number | string>('');
-  const [temp, setTemp] = useState<number | string>('');
-  const [respiratoryRate, setRespiratoryRate] = useState<number | string>('');
-  const [spo2, setSpo2] = useState<number | string>('');
-  const [height, setHeight] = useState<number | string>('');
-  const [weight, setWeight] = useState<number | string>('');
-  const [notes, setNotes] = useState<string>('');
+  const draftKey = patientRow.encounterId
+    ? `nurse_vital_draft_${patientRow.encounterId}`
+    : null;
+
+  const readDraft = (key: string | null) => {
+    if (!key) return null;
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const [pulse, setPulse] = useState<number | string>(() => readDraft(draftKey)?.pulse ?? '');
+  const [bpSystolic, setBpSystolic] = useState<number | string>(() => readDraft(draftKey)?.bpSystolic ?? '');
+  const [bpDiastolic, setBpDiastolic] = useState<number | string>(() => readDraft(draftKey)?.bpDiastolic ?? '');
+  const [temp, setTemp] = useState<number | string>(() => readDraft(draftKey)?.temp ?? '');
+  const [respiratoryRate, setRespiratoryRate] = useState<number | string>(() => readDraft(draftKey)?.respiratoryRate ?? '');
+  const [spo2, setSpo2] = useState<number | string>(() => readDraft(draftKey)?.spo2 ?? '');
+  const [height, setHeight] = useState<number | string>(() => readDraft(draftKey)?.height ?? '');
+  const [weight, setWeight] = useState<number | string>(() => readDraft(draftKey)?.weight ?? '');
+  const [notes, setNotes] = useState<string>(() => readDraft(draftKey)?.notes ?? '');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
@@ -61,6 +78,64 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
   const [existingSessionId, setExistingSessionId] = useState<string | null>(null);
   const [allergyCount, setAllergyCount] = useState<number>(0);
   const [medicalHistoryCount, setMedicalHistoryCount] = useState<number>(0);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
+
+  const prevDraftKeyRef = useRef<string | null>(draftKey);
+
+  // Nếu component không unmount mà đổi sang bệnh nhân khác thì nạp lại nháp của bệnh nhân mới
+  useEffect(() => {
+    if (prevDraftKeyRef.current === draftKey) return;
+    prevDraftKeyRef.current = draftKey;
+    const nextDraft = readDraft(draftKey);
+    setPulse(nextDraft?.pulse ?? '');
+    setBpSystolic(nextDraft?.bpSystolic ?? '');
+    setBpDiastolic(nextDraft?.bpDiastolic ?? '');
+    setTemp(nextDraft?.temp ?? '');
+    setRespiratoryRate(nextDraft?.respiratoryRate ?? '');
+    setSpo2(nextDraft?.spo2 ?? '');
+    setHeight(nextDraft?.height ?? '');
+    setWeight(nextDraft?.weight ?? '');
+    setNotes(nextDraft?.notes ?? '');
+  }, [draftKey]);
+
+  // Tự động lưu nháp sinh hiệu vào sessionStorage khi đang nhập dở
+  useEffect(() => {
+    if (!draftKey || prevDraftKeyRef.current !== draftKey) return;
+    const hasAnyValue = [
+      pulse,
+      bpSystolic,
+      bpDiastolic,
+      temp,
+      respiratoryRate,
+      spo2,
+      height,
+      weight,
+      notes,
+    ].some((v) => String(v).trim() !== '');
+
+    try {
+      if (!hasAnyValue) {
+        sessionStorage.removeItem(draftKey);
+      } else {
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({
+            pulse,
+            bpSystolic,
+            bpDiastolic,
+            temp,
+            respiratoryRate,
+            spo2,
+            height,
+            weight,
+            notes,
+          })
+        );
+      }
+    } catch {
+      // Bỏ qua nếu sessionStorage đầy hoặc bị chặn
+    }
+  }, [draftKey, pulse, bpSystolic, bpDiastolic, temp, respiratoryRate, spo2, height, weight, notes]);
 
   useEffect(() => {
     setShowRefTable(false);
@@ -129,18 +204,20 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
       setSpo2(patientRow.vitals.spo2 ?? '');
       setHeight(patientRow.vitals.height ?? '');
       setWeight(patientRow.vitals.weight ?? '');
+      setNotes('');
     } else {
-      setPulse('');
-      setBpSystolic('');
-      setBpDiastolic('');
-      setTemp('');
-      setRespiratoryRate('');
-      setSpo2('');
-      setHeight('');
-      setWeight('');
+      const draft = readDraft(draftKey);
+      setPulse(draft?.pulse ?? '');
+      setBpSystolic(draft?.bpSystolic ?? '');
+      setBpDiastolic(draft?.bpDiastolic ?? '');
+      setTemp(draft?.temp ?? '');
+      setRespiratoryRate(draft?.respiratoryRate ?? '');
+      setSpo2(draft?.spo2 ?? '');
+      setHeight(draft?.height ?? '');
+      setWeight(draft?.weight ?? '');
+      setNotes(draft?.notes ?? '');
     }
-    setNotes('');
-  }, [patientRow]);
+  }, [patientRow, draftKey]);
 
   const ageNum =
     typeof patientRow.age === 'number'
@@ -273,6 +350,14 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
         }
       }
 
+      if (draftKey) {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          // ignore
+        }
+      }
+
       setShowConfirmModal(false);
       onSuccess(
         existingSessionId
@@ -289,6 +374,14 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
           ? 'Tài khoản hiện tại chưa được cấp quyền lưu chỉ số sinh hiệu. Vui lòng liên hệ Quản trị viên để được phân quyền.'
           : rawMsg || 'Không thể lưu phiên sinh hiệu mới. Vui lòng kiểm tra lại.';
       setSaveError(errorMsg);
+      if (draftKey) {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          // ignore
+        }
+      }
+
       setShowConfirmModal(false);
       onError(errorMsg);
     } finally {
@@ -369,6 +462,16 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsHistoryModalOpen(true)}
+            title="Xem lịch sử các lần đo sinh hiệu"
+            className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          >
+            <History className="w-4 h-4 text-blue-600" />
+            <span>Lịch sử đo</span>
+          </button>
         </div>
 
         {patientRow.chiefComplaint && (
@@ -884,6 +987,12 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
           )}
         </div>
       </Modal>
+
+      <NurseVitalHistoryModal
+        isOpen={isHistoryModalOpen}
+        onClose={() => setIsHistoryModalOpen(false)}
+        patientRow={patientRow}
+      />
     </div>
   );
 };
