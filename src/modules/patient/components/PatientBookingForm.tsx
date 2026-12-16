@@ -28,7 +28,9 @@ import {
   appointmentService,
   type AppointmentSlotResponse,
   type AppointmentItem,
+  type OnlineBookingResponse,
 } from '../../../services/appointment/appointment.service';
+import { PrepayQrPanel } from '../../../components/common/PrepayQrPanel';
 import { getLocalDateString, isSlotPassed } from '../../../utils/booking.utils';
 
 interface PatientBookingFormProps {
@@ -58,7 +60,7 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successBooking, setSuccessBooking] = useState<AppointmentItem | null>(null);
+  const [successBooking, setSuccessBooking] = useState<OnlineBookingResponse | null>(null);
 
   // Load initial patients & doctors
   useEffect(() => {
@@ -183,7 +185,6 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
       });
 
       setSuccessBooking(res);
-      if (onSuccess) onSuccess(res);
     } catch (err: any) {
       const isConflict =
         err?.status === 409 ||
@@ -223,79 +224,28 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
   const currentDoctor = doctors.find((d) => d.doctorId === selectedDoctorId);
   const currentSlot = slots.find((s) => s.slotId === selectedSlotId);
 
-  // Success view
+  // Prepay QR view (after creating pending online appointment)
   if (successBooking) {
     return (
       <div className="bg-slate-100/60 p-3 rounded-[2rem] border border-slate-200/50 shadow-md w-full max-w-2xl mx-auto relative animate-in zoom-in-95 duration-300">
-        <div className="text-white rounded-[calc(2rem-0.625rem)] flex flex-col relative z-10 overflow-hidden bg-[#0b3c8f]">
-          <div className="bg-gradient-to-b from-blue-600 to-blue-700 p-8 text-center space-y-6">
-            <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto border border-white/20">
-              <Check className="w-8 h-8 text-yellow-400 stroke-[3]" />
-            </div>
-            <div>
-              <h4 className="text-xl font-bold uppercase tracking-tight mb-1 text-white">Đăng ký khám thành công</h4>
-              <p className="text-blue-100 text-xs max-w-sm mx-auto">
-                Mã số đặt lịch của bạn là:
-                <strong className="text-yellow-400 font-mono text-lg block mt-1 tracking-wider">{successBooking.appointmentCode}</strong>
-              </p>
-            </div>
-
-            <div className="space-y-2.5 text-left bg-white/10 p-5 rounded-2xl border border-white/15 text-xs text-blue-50">
-              <div className="flex justify-between border-b border-white/10 pb-2">
-                <span className="opacity-75">Bệnh nhân:</span>
-                <span className="font-bold text-white">{currentPatient?.fullName} ({currentPatient?.patientCode})</span>
-              </div>
-              <div className="flex justify-between border-b border-white/10 pb-2">
-                <span className="opacity-75">Bác sĩ khám:</span>
-                <span className="font-bold text-white">
-                  {currentDoctor ? currentDoctor.fullName : 'Bác sĩ Tim mạch trực'}
-                </span>
-              </div>
-              <div className="flex justify-between border-b border-white/10 pb-2">
-                <span className="opacity-75">Ngày khám:</span>
-                <span className="font-bold text-white">
-                  {new Date(selectedDate).toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric' })}
-                </span>
-              </div>
-              <div className="flex justify-between pb-1">
-                <span className="opacity-75">Khung giờ hẹn:</span>
-                <span className="font-bold text-yellow-300">
-                  {currentSlot
-                    ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}`
-                    : 'Theo khung giờ đã chọn'}
-                </span>
-              </div>
-            </div>
-
-            {/* Timeline hướng dẫn tiếp theo */}
-            <div className="bg-black/15 p-4 rounded-2xl border border-white/10 space-y-2.5 text-left">
-              <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
-                📋 Các bước tiếp theo:
-              </span>
-              <div className="space-y-2 text-[11px] text-blue-100">
-                <div className="flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">1</span>
-                  <span><strong>Chờ xác nhận:</strong> Nhân viên tiếp đón sẽ kiểm tra và xác nhận lịch hẹn của bạn.</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">2</span>
-                  <span><strong>Đến quầy Tiếp đón:</strong> Có mặt trước 15 phút, xuất trình CCCD/BHYT để check-in và đo sinh hiệu ban đầu.</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">3</span>
-                  <span><strong>Nhận số thứ tự A:</strong> Nhận phiếu khám và di chuyển đến phòng khám chuyên khoa theo hướng dẫn.</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              className="bg-white hover:bg-slate-50 text-[#0b3c8f] font-bold px-6 py-2.5 rounded-xl uppercase tracking-wider text-xs shadow-md transition-all active:scale-95 cursor-pointer border-none"
-            >
-              Đặt thêm lịch khám khác
-            </button>
-          </div>
+        <div className="text-white rounded-[calc(2rem-0.625rem)] flex flex-col relative z-10 overflow-hidden bg-gradient-to-b from-blue-600 to-blue-800">
+          <PrepayQrPanel
+            booking={successBooking}
+            patientLabel={`${currentPatient?.fullName ?? ''} (${currentPatient?.patientCode ?? ''})`}
+            doctorLabel={currentDoctor ? currentDoctor.fullName : 'Bác sĩ Tim mạch trực'}
+            slotLabel={
+              currentSlot
+                ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
+                : selectedDate
+            }
+            onReset={handleReset}
+            resetLabel="Đặt thêm lịch khám khác"
+            variant="dark"
+            enablePaymentPolling
+            onPaymentSuccess={() => {
+              if (onSuccess) onSuccess(successBooking);
+            }}
+          />
         </div>
       </div>
     );

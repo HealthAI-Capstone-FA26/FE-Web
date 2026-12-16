@@ -23,7 +23,12 @@ import {
   HeartPulse,
 } from 'lucide-react';
 import { doctorService, type DepartmentResponse, type DoctorResponse } from '../../services/doctor/doctor.service';
-import { appointmentService, type AppointmentSlotResponse, type AppointmentItem } from '../../services/appointment/appointment.service';
+import {
+  appointmentService,
+  type AppointmentSlotResponse,
+  type OnlineBookingResponse,
+} from '../../services/appointment/appointment.service';
+import { PrepayQrPanel } from '../common/PrepayQrPanel';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalDateString, isSlotPassed } from '../../utils/booking.utils';
@@ -53,32 +58,20 @@ export const BookingForm = () => {
   // Guest Patient Info State (No login required)
   const [fullName, setFullName] = useState<string>('');
   const [phoneNumber, setPhoneNumber] = useState<string>('');
+  const [identityNumber, setIdentityNumber] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [dateOfBirth, setDateOfBirth] = useState<string>('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
-  const verifyMethod = 'email' as const;
 
-  // OTP Step State
-  const [step, setStep] = useState<'form' | 'otp' | 'success'>('form');
-  const [otp, setOtp] = useState<string>('');
-  const [otpNotice, setOtpNotice] = useState<string>('');
-  const [resendCooldown, setResendCooldown] = useState<number>(0);
+  // Step State: form -> payment (QR prepay)
+  const [step, setStep] = useState<'form' | 'payment'>('form');
 
   // Loading & Error States
   const [loadingInit, setLoadingInit] = useState<boolean>(true);
   const [loadingSlots, setLoadingSlots] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
-  const [successBooking, setSuccessBooking] = useState<AppointmentItem | null>(null);
-
-  // Resend cooldown timer
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = setInterval(() => {
-      setResendCooldown((prev) => prev - 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendCooldown]);
+  const [createdBooking, setCreatedBooking] = useState<OnlineBookingResponse | null>(null);
 
 
 
@@ -156,17 +149,30 @@ export const BookingForm = () => {
     const newErrors: { [key: string]: string } = {};
 
     if (!fullName.trim()) newErrors.fullName = 'Vui lòng nhập họ và tên';
-    if (!dateOfBirth) newErrors.dateOfBirth = 'Vui lòng chọn ngày sinh';
+    if (!identityNumber.trim()) {
+      newErrors.identityNumber = 'Vui lòng nhập số CCCD/CMND';
+    } else if (!/^[0-9A-Za-z]{9,20}$/.test(identityNumber.trim())) {
+      newErrors.identityNumber = 'Số CCCD/CMND không hợp lệ (9-20 ký tự)';
+    }
+    if (!dateOfBirth) {
+      newErrors.dateOfBirth = 'Vui lòng chọn ngày sinh';
+    } else if (dateOfBirth > getLocalDateString()) {
+      newErrors.dateOfBirth = 'Ngày sinh không được ở tương lai';
+    }
     if (!phoneNumber.trim()) {
       newErrors.phoneNumber = 'Vui lòng nhập số điện thoại';
-    } else if (!/^[0-9]{9,11}$/.test(phoneNumber.trim())) {
-      newErrors.phoneNumber = 'Số điện thoại không hợp lệ (9-11 chữ số)';
+    } else if (!/^(0|\+84)[0-9]{8,10}$/.test(phoneNumber.trim())) {
+      newErrors.phoneNumber = 'Số điện thoại không đúng định dạng Việt Nam';
     }
 
     if (!email.trim()) {
-      newErrors.email = 'Vui lòng nhập địa chỉ email';
+      newErrors.email = 'Vui lòng nhập địa chỉ email để nhận hóa đơn và giấy hẹn';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       newErrors.email = 'Địa chỉ email không đúng định dạng';
+    }
+
+    if (!reasonForVisit.trim()) {
+      newErrors.reasonForVisit = 'Vui lòng nhập lý do khám hoặc triệu chứng';
     }
 
     if (!selectedDoctorId) newErrors.selectedDoctorId = 'Vui lòng chọn bác sĩ khám';
@@ -183,8 +189,8 @@ export const BookingForm = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  // Step 1: Submit Form -> Call Request OTP
-  const handleRequestOtpSubmit = async (e: React.FormEvent) => {
+  // Step 1: Submit Form -> Call Guest Book (Prepay QR, no OTP)
+  const handleGuestBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
@@ -192,49 +198,21 @@ export const BookingForm = () => {
       setIsSubmitting(true);
       setErrors({});
 
-      const res = await appointmentService.guestRequestOtp({
+      const res = await appointmentService.guestBook({
         fullName: fullName.trim(),
         phoneNumber: phoneNumber.trim(),
+        identityNumber: identityNumber.trim(),
         email: email.trim(),
         dateOfBirth,
         gender,
         doctorId: selectedDoctorId,
         slotId: selectedSlotId,
-        reasonForVisit: reasonForVisit.trim() || undefined,
+        reasonForVisit: reasonForVisit.trim(),
         priority: 'normal',
-        verifyMethod,
       });
 
-      setOtpNotice(res?.message || `Mã OTP đã được gửi đến ${verifyMethod === 'email' ? email : phoneNumber}`);
-      setResendCooldown(60);
-      setStep('otp');
-    } catch (err: any) {
-      setErrors({ submit: err?.message || 'Không thể gửi yêu cầu đặt lịch. Vui lòng kiểm tra lại thông tin.' });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Step 2: Verify OTP
-  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otp || otp.trim().length !== 6) {
-      setErrors({ otp: 'Vui lòng nhập mã OTP gồm đúng 6 chữ số' });
-      return;
-    }
-
-    try {
-      setIsSubmitting(true);
-      setErrors({});
-
-      const res = await appointmentService.guestVerifyOtp({
-        phoneNumber: phoneNumber.trim(),
-        otp: otp.trim(),
-        email: email.trim(),
-      });
-
-      setSuccessBooking(res);
-      setStep('success');
+      setCreatedBooking(res);
+      setStep('payment');
     } catch (err: any) {
       const isConflict =
         err?.status === 409 ||
@@ -245,9 +223,9 @@ export const BookingForm = () => {
         appointmentService
           .getFreeSlots(selectedDoctorId, selectedDate)
           .then((s) => setSlots(Array.isArray(s) ? s : []))
-          .catch(() => { });
+          .catch(() => {});
       }
-      setErrors({ otp: err?.message || 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.' });
+      setErrors({ submit: err?.message || 'Không thể đặt lịch khám. Vui lòng kiểm tra lại thông tin.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -255,8 +233,7 @@ export const BookingForm = () => {
 
   const handleReset = () => {
     setStep('form');
-    setOtp('');
-    setSuccessBooking(null);
+    setCreatedBooking(null);
     setErrors({});
     setReasonForVisit('');
     setSelectedSlotId('');
@@ -293,7 +270,7 @@ export const BookingForm = () => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onSubmit={handleRequestOtpSubmit}
+                onSubmit={handleGuestBookingSubmit}
                 className="p-6 space-y-4 flex flex-col"
               >
                 {isLoggedIn && (
@@ -353,9 +330,9 @@ export const BookingForm = () => {
                       {errors.phoneNumber && <span className="text-[10px] text-yellow-300 block mt-0.5">{errors.phoneNumber}</span>}
                     </div>
 
-                    <div className="md:col-span-2">
+                    <div>
                       <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
-                        Email nhận thông báo *
+                        Email nhận hóa đơn & giấy hẹn *
                       </label>
                       <input
                         type="email"
@@ -366,6 +343,21 @@ export const BookingForm = () => {
                           }`}
                       />
                       {errors.email && <span className="text-[10px] text-yellow-300 block mt-0.5">{errors.email}</span>}
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
+                        Số CCCD / CMND *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="079090001234"
+                        value={identityNumber}
+                        onChange={(e) => setIdentityNumber(e.target.value)}
+                        className={`w-full bg-white text-slate-800 font-semibold py-2 px-3 rounded-lg text-xs outline-none border ${errors.identityNumber ? 'border-yellow-400' : 'border-transparent'
+                          }`}
+                      />
+                      {errors.identityNumber && <span className="text-[10px] text-yellow-300 block mt-0.5">{errors.identityNumber}</span>}
                     </div>
 
                     <div>
@@ -531,7 +523,7 @@ export const BookingForm = () => {
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4 text-yellow-400" />
-                        <span>Nhận mã OTP xác nhận đăng ký →</span>
+                        <span>Đặt lịch &amp; Tạo mã thanh toán QR →</span>
                       </>
                     )}
                   </button>
@@ -539,154 +531,27 @@ export const BookingForm = () => {
               </motion.form>
             )}
 
-            {/* STEP 2: ENTER OTP */}
-            {step === 'otp' && (
-              <motion.form
-                key="otp-step"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                onSubmit={handleVerifyOtpSubmit}
-                className="p-6 space-y-6 flex flex-col text-center"
-              >
-                <div className="w-14 h-14 bg-white/10 rounded-full flex items-center justify-center mx-auto border border-white/20">
-                  <KeyRound className="w-7 h-7 text-yellow-400" />
-                </div>
-
-                <div className="space-y-1.5">
-                  <h4 className="text-lg font-bold text-white uppercase tracking-tight">Xác thực mã OTP</h4>
-                  <p className="text-xs text-blue-100 max-w-sm mx-auto leading-relaxed">
-                    {otpNotice}
-                  </p>
-                </div>
-
-                <div className="bg-white/10 p-5 rounded-2xl border border-white/15 space-y-4 max-w-xs mx-auto w-full">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    placeholder="123456"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-full text-center tracking-[0.5em] font-mono text-2xl font-black bg-white text-slate-900 py-3 rounded-xl outline-none focus:ring-4 focus:ring-yellow-400/40"
-                  />
-
-                  {errors.otp && (
-                    <span className="text-xs text-yellow-300 font-semibold block">{errors.otp}</span>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || otp.length !== 6}
-                    className="w-full bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black py-3 rounded-xl uppercase tracking-wider text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {isSubmitting ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-blue-950" />
-                    ) : (
-                      <span>Xác nhận & Hoàn tất đặt lịch</span>
-                    )}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-blue-100 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep('form')}
-                    className="hover:underline font-semibold text-white cursor-pointer"
-                  >
-                    ← Quay lại sửa thông tin
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRequestOtpSubmit}
-                    disabled={isSubmitting || resendCooldown > 0}
-                    className="hover:underline font-semibold text-yellow-300 flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:no-underline"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${resendCooldown > 0 ? 'animate-spin' : ''}`} />
-                    {resendCooldown > 0 ? `Gửi lại mã (${resendCooldown}s)` : 'Gửi lại mã'}
-                  </button>
-                </div>
-                <p className="text-[10px] text-blue-200/80 text-center mt-2">
-                  (Mã OTP có thời hạn sử dụng trong 5 phút. Vui lòng không chia sẻ mã này cho người khác.)
-                </p>
-              </motion.form>
-            )}
-
-            {/* STEP 3: SUCCESS VIEW */}
-            {step === 'success' && successBooking && (
+            {/* STEP 2: PREPAY QR VIEW */}
+            {step === 'payment' && createdBooking && (
               <motion.div
-                key="success-step"
-                initial={{ opacity: 0, scale: 0.95 }}
+                key="payment-step"
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0 }}
-                className="p-8 text-center space-y-5"
               >
-                <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto border border-white/20">
-                  <Check className="w-8 h-8 text-yellow-400 stroke-[3]" />
-                </div>
-
-                <div>
-                  <h4 className="text-xl font-bold uppercase tracking-tight mb-1 text-white">Đăng ký khám thành công</h4>
-                  <p className="text-blue-100 text-xs max-w-sm mx-auto">
-                    Mã số lịch hẹn của bạn là:
-                    <strong className="text-yellow-400 font-mono text-xl block mt-1 tracking-wider">{successBooking.appointmentCode}</strong>
-                  </p>
-                </div>
-
-                <div className="space-y-2.5 text-left bg-white/10 p-5 rounded-2xl border border-white/15 text-xs text-blue-50">
-                  <div className="flex justify-between border-b border-white/10 pb-2">
-                    <span className="opacity-75">Khách hàng:</span>
-                    <span className="font-bold text-white">{fullName} ({phoneNumber})</span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/10 pb-2">
-                    <span className="opacity-75">Bác sĩ khám:</span>
-                    <span className="font-bold text-white">
-                      {currentDoctor ? currentDoctor.fullName : 'Bác sĩ trực khoa'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/10 pb-2">
-                    <span className="opacity-75">Thời gian hẹn:</span>
-                    <span className="font-bold text-yellow-300">
-                      {currentSlot
-                        ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
-                        : selectedDate}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-0.5">
-                    <span className="opacity-75">Kênh xác thực:</span>
-                    <span className="font-bold text-white">
-                      {`Email (${email || '---'})`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Timeline hướng dẫn tiếp theo (Issue 25) */}
-                <div className="bg-black/15 p-4 rounded-2xl border border-white/10 space-y-2.5 text-left">
-                  <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
-                    📋 Các bước tiếp theo:
-                  </span>
-                  <div className="space-y-2 text-[11px] text-blue-100">
-                    <div className="flex items-start gap-2">
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">1</span>
-                      <span><strong>Chờ tiếp đón xác nhận:</strong> Lễ tân sẽ gọi điện hoặc kiểm tra và xác nhận lịch hẹn của bạn.</span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">2</span>
-                      <span><strong>Đến quầy Lễ tân trước 15 phút:</strong> Đọc mã lịch hẹn <strong>{successBooking.appointmentCode}</strong>, đối chiếu CCCD và đo sinh hiệu.</span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">3</span>
-                      <span><strong>Nhận số thứ tự A:</strong> Nhận phiếu khám để vào phòng khám chuyên khoa tim mạch.</span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleReset}
-                  className="bg-white text-blue-900 font-bold px-8 py-3 rounded-full hover:bg-yellow-400 hover:text-blue-950 transition-all uppercase tracking-wider text-xs active:scale-95 shadow-md cursor-pointer inline-flex items-center gap-2"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Đăng ký lịch khám mới</span>
-                </button>
+                <PrepayQrPanel
+                  booking={createdBooking}
+                  patientLabel={`${fullName} (${phoneNumber})`}
+                  doctorLabel={currentDoctor ? currentDoctor.fullName : 'Bác sĩ trực khoa'}
+                  slotLabel={
+                    currentSlot
+                      ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
+                      : selectedDate
+                  }
+                  onReset={handleReset}
+                  resetLabel="Đăng ký lịch khám mới"
+                  variant="dark"
+                />
               </motion.div>
             )}
           </AnimatePresence>
