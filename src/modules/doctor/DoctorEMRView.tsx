@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { User, Stethoscope, ArrowLeft, CheckCircle2, AlertTriangle, Trash2, Loader2, Lock, FlaskConical } from 'lucide-react';
+import { User, Stethoscope, ArrowLeft, CheckCircle2, AlertTriangle, AlertCircle, Trash2, Loader2, Lock, FlaskConical } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import {

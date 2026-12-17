@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
+import { EmrTimelineCard } from './components/EmrTimelineCard';
 import { BorderBeam } from '../../components/ui/border-beam';
 import { Mascot } from 'page-mascot';
 import { encounterService, formatPdfDeliveryNote, type EncounterItem } from '../../services/encounter/encounter.service';
@@ -154,6 +155,8 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   const [apiEncounters, setApiEncounters] = useState<EncounterItem[]>([]);
   const [isLoadingEncounters, setIsLoadingEncounters] = useState(false);
   const [timelineData, setTimelineData] = useState<CaseTimelineResponse | null>(null);
+  const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
+  const [timelineLastUpdatedAt, setTimelineLastUpdatedAt] = useState<Date | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<QueueStatusKey>('all');
 
@@ -388,24 +391,26 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   }, [user?.doctorId, followUpDate]);
 
   // Tải timeline ca khám
-  useEffect(() => {
+  const fetchPrescriptionTimeline = useCallback(async () => {
     if (!activeEncounterId) {
       setTimelineData(null);
       return;
     }
-    let cancelled = false;
-    caseTimelineService
-      .getTimeline(activeEncounterId)
-      .then((res) => {
-        if (!cancelled) setTimelineData(res);
-      })
-      .catch(() => {
-        if (!cancelled) setTimelineData(null);
-      });
-    return () => {
-      cancelled = true;
-    };
+    setIsLoadingTimeline(true);
+    try {
+      const res = await caseTimelineService.getTimeline(activeEncounterId);
+      setTimelineData(res);
+      setTimelineLastUpdatedAt(new Date());
+    } catch {
+      setTimelineData(null);
+    } finally {
+      setIsLoadingTimeline(false);
+    }
   }, [activeEncounterId]);
+
+  useEffect(() => {
+    void fetchPrescriptionTimeline();
+  }, [fetchPrescriptionTimeline]);
 
   const currentPatient = useMemo<PrescriptionPatientInfo | null>(() => {
     if (!activeEncounter && !timelineData) return null;
@@ -1413,6 +1418,15 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
               </span>
             </div>
           </div>
+
+          {/* Tiến trình bệnh án điện tử (EMR) */}
+          <EmrTimelineCard
+            encounterId={activeEncounterId}
+            timeline={timelineData?.timeline}
+            isLoading={isLoadingTimeline}
+            lastUpdatedAt={timelineLastUpdatedAt}
+            onRefresh={() => void fetchPrescriptionTimeline()}
+          />
 
           {/* Tóm tắt Chẩn đoán, Dị ứng & Tiền sử hỗ trợ kê đơn */}
           {currentPatient && (
