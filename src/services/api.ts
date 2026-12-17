@@ -16,12 +16,63 @@ export const getFileUrl = getAvatarUrl;
 export class ApiError extends Error {
   status: number;
   data: any;
+  rawMessage: string;
 
-  constructor(message: string, status: number, data?: any) {
+  constructor(message: string, status: number, data?: any, rawMessage?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.rawMessage = rawMessage ?? message;
+  }
+}
+
+const HTTP_ERROR_FALLBACKS: Record<number, string> = {
+  400: 'Dữ liệu gửi lên không hợp lệ. Vui lòng kiểm tra lại thông tin.',
+  401: 'Phiên đăng nhập đã hết hạn hoặc thông tin xác thực không đúng. Vui lòng đăng nhập lại.',
+  403: 'Bạn không có quyền thực hiện thao tác này.',
+  404: 'Không tìm thấy dữ liệu hoặc chức năng này chưa được hỗ trợ trên máy chủ.',
+  408: 'Yêu cầu mất quá nhiều thời gian phản hồi. Vui lòng thử lại.',
+  409: 'Dữ liệu vừa bị thay đổi hoặc bị trùng lặp. Vui lòng tải lại trang và thử lại.',
+  413: 'Tệp tải lên vượt quá dung lượng cho phép. Vui lòng chọn tệp nhỏ hơn.',
+  422: 'Dữ liệu không đạt yêu cầu kiểm tra. Vui lòng kiểm tra lại và thử lại.',
+  429: 'Bạn thao tác quá nhiều lần trong thời gian ngắn. Vui lòng thử lại sau ít phút.',
+  503: 'Hệ thống đang bận hoặc tạm thời gián đoạn. Vui lòng thử lại sau ít giây.',
+};
+
+const TECHNICAL_ERROR_PATTERN =
+  /^Cannot\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+\/|\b(must be|should not be|must not be|property .+ should not exist|unexpected token|validation failed|internal server error|prisma|econnrefused|etimedout|enotfound|foreign key constraint|unique constraint|syntax error|socket hang up|bad gateway|gateway timeout)\b/i;
+
+export function toUserFriendlyErrorMessage(status: number, rawMessage?: string): string {
+  const trimmed = String(rawMessage || '').trim();
+  const fallback =
+    HTTP_ERROR_FALLBACKS[status] ||
+    (status >= 500
+      ? 'Hệ thống gặp sự cố tạm thời. Vui lòng thử lại sau.'
+      : 'Đã xảy ra lỗi khi xử lý yêu cầu. Vui lòng thử lại.');
+
+  if (!trimmed || /^Lỗi yêu cầu \(\d+\)$/.test(trimmed)) return fallback;
+  // Chặn chuỗi lỗi kỹ thuật (NestJS route, class-validator, DB/Prisma, HTTP chuẩn tiếng Anh)
+  const hasVietnameseDiacritics = /[^\x00-\x7F]/.test(trimmed);
+  if (!hasVietnameseDiacritics || TECHNICAL_ERROR_PATTERN.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+async function safeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      'Không thể kết nối tới máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.',
+      0,
+      undefined,
+      String(err?.message || err || 'Network error'),
+    );
   }
 }
 
@@ -79,7 +130,7 @@ export async function apiFetch<T = any>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  let response = await fetch(`${API_BASE_URL}${endpoint}`, {
+  let response = await safeFetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers,
   });
@@ -104,14 +155,14 @@ export async function apiFetch<T = any>(
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        response = await safeFetch(`${API_BASE_URL}${endpoint}`, {
           ...options,
           headers,
         });
       } else {
         isRefreshing = true;
         try {
-          const res = await fetch(`${API_BASE_URL}/auth/refresh-token`, {
+          const res = await safeFetch(`${API_BASE_URL}/auth/refresh-token`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ refreshToken }),
@@ -131,13 +182,20 @@ export async function apiFetch<T = any>(
             // Thử lại request gốc với token mới vừa nhận
             token = data.accessToken;
             headers['Authorization'] = `Bearer ${token}`;
-            response = await fetch(`${API_BASE_URL}${endpoint}`, {
+            response = await safeFetch(`${API_BASE_URL}${endpoint}`, {
               ...options,
               headers,
             });
           } else {
             // Refresh token cũng đã hết hạn/không hợp lệ -> Đăng xuất người dùng
-            processQueue(new Error('Session expired'));
+            processQueue(
+              new ApiError(
+                'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+                401,
+                undefined,
+                'Session expired',
+              ),
+            );
             clearAuthStorage();
             window.location.href = '/login';
           }
@@ -153,11 +211,14 @@ export async function apiFetch<T = any>(
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const message =
+    const rawMessage =
       Array.isArray(data.message)
         ? data.message.join(', ')
-        : data.message || `Lỗi yêu cầu (${response.status})`;
-    throw new ApiError(message, response.status, data);
+        : typeof data.message === 'string'
+          ? data.message
+          : '';
+    const friendlyMessage = toUserFriendlyErrorMessage(response.status, rawMessage);
+    throw new ApiError(friendlyMessage, response.status, data, rawMessage || `HTTP ${response.status}`);
   }
 
   return data as T;
