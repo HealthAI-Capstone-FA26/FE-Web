@@ -297,36 +297,14 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
                     <FileText className="w-4 h-4 text-amber-700" />
                     <span>Tiếp Đón Lâm Sàng (Chief Complaint):</span>
                   </span>
-                  {typeof encounter.chiefComplaint?.painLevel === 'number' && (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        encounter.chiefComplaint.painLevel >= 7
-                          ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                          : encounter.chiefComplaint.painLevel >= 4
-                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                          : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      }`}
-                    >
-                      🔥 Mức đau: {encounter.chiefComplaint.painLevel}/10
-                    </span>
-                  )}
                 </div>
 
                 {encounter.chiefComplaint ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-slate-800">
-                    <div>
+                    <div className="sm:col-span-2">
                       <span className="text-[11px] font-bold text-slate-500 block">Lý do đến khám:</span>
                       <span className="text-sm font-bold text-slate-900">
                         {encounter.chiefComplaint.reasonForVisit || 'Khám bệnh'}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 block">Ngày bắt đầu triệu chứng:</span>
-                      <span className="font-semibold text-slate-800">
-                        {encounter.chiefComplaint.symptomOnsetDate
-                          ? encounter.chiefComplaint.symptomOnsetDate.slice(0, 10)
-                          : 'Chưa ghi nhận'}
                       </span>
                     </div>
 

@@ -532,24 +532,8 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         </div>
       )}
 
-      {activeMeasureRow ? (
-        <NurseVitalWorkspace
-          patientRow={activeMeasureRow}
-          currentUserId={user?.id}
-          onBack={() => {
-            setActiveMeasureRow(null);
-            fetchData(true);
-          }}
-          onSuccess={(msg) => {
-            showToast(msg, 'success');
-            fetchData(true);
-          }}
-          onError={(err) => showToast(err, 'error')}
-        />
-      ) : (
-        <>
-          {/* Header & Thẻ thống kê - bấm thẻ để lọc nhanh */}
-          <NurseStatsHeader
+      {/* Header & Thẻ thống kê - bấm thẻ để lọc nhanh */}
+      <NurseStatsHeader
         totalCount={stats.total}
         pendingCount={stats.pending}
         measuredCount={stats.measured}
@@ -683,7 +667,23 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         }}
         patientRow={selectedRow}
       />
-        </>
+
+      {/* Popup Modal Đo Chỉ Số Sinh Hiệu, Dị Ứng & Tiền Sử Bệnh */}
+      {activeMeasureRow && (
+        <NurseVitalWorkspace
+          isOpen={true}
+          patientRow={activeMeasureRow}
+          currentUserId={user?.id}
+          onClose={() => {
+            setActiveMeasureRow(null);
+            fetchData(true);
+          }}
+          onSuccess={(msg) => {
+            showToast(msg, 'success');
+            fetchData(true);
+          }}
+          onError={(err) => showToast(err, 'error')}
+        />
       )}
     </div>
   );

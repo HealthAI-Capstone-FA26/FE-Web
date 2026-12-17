@@ -6,7 +6,7 @@ import {
   Pill, CheckCircle2, FileCheck, Printer,
   Download, Calendar, Search, Plus, Trash2, ShieldAlert,
   Award, Check, RefreshCw, User, X, Loader2, Save,
-  CheckCircle, ArrowRight, Clock, FileText, CheckCheck,
+  CheckCircle, ArrowRight, ArrowLeft, Clock, FileText, CheckCheck,
   AlertCircle, Edit3, RotateCcw
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
@@ -293,9 +293,11 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       }
     };
     window.addEventListener('storage', handleStorage);
+    window.addEventListener('doctor-patient-selected', handleStorage);
     const interval = setInterval(handleStorage, 1000);
     return () => {
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('doctor-patient-selected', handleStorage);
       clearInterval(interval);
     };
   }, [selectedPatientId]);
@@ -1333,7 +1335,7 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   }, [currentStep]);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-6 w-full">
       {/* Toast Notification Banner */}
       {toastMessage && (
         <div
@@ -1364,177 +1366,113 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
         </div>
       )}
 
-      {/* Module Title Banner */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Mascot
-            directions="/mascots/mydoctor-directions.png"
-            reactions="/mascots/mydoctor-reactions.png"
-            size={120}
-            className="shrink-0"
-          />
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-slate-900">
-                Kê Đơn Thuốc & Ký Số Điện Tử
-              </h2>
-              {currentPrescription && (
-                <Badge
-                  variant={isPrescriptionSigned ? 'success' : 'warning'}
-                  size="sm"
-                >
-                  {isPrescriptionSigned ? 'Đã Ký Số CA' : 'Bản Nháp (Draft)'}
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Lập đơn thuốc điện tử và ký số pháp lý CA.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold text-blue-900 shrink-0">
-          <User className="w-4 h-4 text-blue-700" />
-          <span>
-            {activeEncounter || currentPatient
-              ? (() => {
-                const name = timelineData?.patient?.fullName || activeEncounter?.patient?.fullName || currentPatient?.name;
-                const pCode = timelineData?.patient?.patientCode || activeEncounter?.patient?.patientCode;
-                const encCode = timelineData?.encounter?.encounterCode || activeEncounter?.encounterCode;
-                const codeDetails = [pCode, encCode].filter(Boolean).join(' • ');
-                return `Bệnh nhân: ${name}${codeDetails ? ` (${codeDetails})` : ''}`;
-              })()
-              : 'Chưa chọn bệnh nhân'}
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:items-stretch">
-
-        {/* Left Column: Patient selector and allergy record (4 cols) */}
-        <div className="lg:col-span-4 flex flex-col gap-6">
-
-          {/* Patient queue card */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">
-                Bệnh nhân đang chờ đơn thuốc
-              </h3>
-              <div className="flex items-center gap-2">
-                <Badge variant="info" size="sm">
-                  {searchTerm
-                    ? `${filteredEncounters.length}/${apiEncounters.length} Ca`
-                    : `${String(apiEncounters.length).padStart(2, '0')} Ca`}
-                </Badge>
-                <button
-                  type="button"
-                  onClick={fetchEncounters}
-                  disabled={isLoadingEncounters}
-                  className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer p-1"
-                  title="Làm mới danh sách"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingEncounters ? 'animate-spin text-blue-600' : ''}`} />
-                </button>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Column: Module Banner + Clinical Context (Diagnosis, Allergies, History) */}
+        <div className="lg:col-span-5 space-y-4">
+          {/* Module Title Banner (ngang với cột trái giống Chẩn đoán bệnh) */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+            <div className="flex items-center gap-3">
+              <Mascot
+                directions="/mascots/mydoctor-directions.png"
+                reactions="/mascots/mydoctor-reactions.png"
+                size={76}
+                className="shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                    Kê Đơn Thuốc &amp; Ký Số Điện Tử
+                  </h2>
+                  {currentPrescription && (
+                    <Badge
+                      variant={isPrescriptionSigned ? 'success' : 'warning'}
+                      size="sm"
+                    >
+                      {isPrescriptionSigned ? 'Đã Ký Số CA' : 'Bản Nháp (Draft)'}
+                    </Badge>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Lập đơn thuốc điện tử và ký số pháp lý CA.
+                </p>
               </div>
             </div>
 
-            {/* Ô tìm kiếm bệnh nhân nhanh */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Tìm tên, mã LK, mã BN, SĐT..."
-                className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-blue-600 transition-colors"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            {/* Bộ lọc nhanh trạng thái hàng chờ */}
-            <QueueStatusFilter value={statusFilter} onChange={setStatusFilter} counts={queueCounts} />
-
-            <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto pr-1">
-              {isLoadingEncounters && (
-                <div className="p-4 text-center text-xs text-slate-400">Đang tải danh sách ca khám...</div>
-              )}
-
-              {!isLoadingEncounters && filteredEncounters.length === 0 && (
-                <div className="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                  {searchTerm ? `Không tìm thấy ca khám nào khớp với "${searchTerm}"` : 'Chưa có ca khám nào trong hàng đợi'}
-                </div>
-              )}
-
-              {filteredEncounters.map((enc) => {
-                const patName = enc.patient?.fullName || 'Bệnh nhân';
-                const patCode = enc.encounterCode || enc.patient?.patientCode || enc.encounterId.slice(0, 8);
-                const isSelected = selectedPatientId === enc.encounterId || selectedPatientId === enc.encounterCode;
-
-                return (
-                  <div
-                    key={enc.encounterId}
-                    onClick={() => handleSelectPatient(enc.encounterId)}
-                    className={`p-3.5 rounded-2xl border text-left cursor-pointer transition-all flex justify-between items-center ${isSelected
-                      ? 'bg-blue-50 border-blue-500 ring-2 ring-blue-300'
-                      : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100'
-                      }`}
-                  >
-                    <div>
-                      <div className="text-xs font-extrabold text-slate-800">{patName}</div>
-                      <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{patCode}</div>
-                    </div>
-                    {enc.status === 'awaiting_review' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-                        Đã có KQ CLS
-                      </span>
-                    ) : enc.status === 'in_progress' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-100 text-blue-800 border border-blue-200">
-                        Đang khám
-                      </span>
-                    ) : enc.status === 'awaiting_diagnostics' || enc.status === 'diagnostics_in_progress' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-100 text-amber-800 border border-amber-200">
-                        Chờ CLS
-                      </span>
-                    ) : enc.status === 'finished' || enc.status === 'completed' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        Đã xong
-                      </span>
-                    ) : enc.status === 'cancelled' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
-                        Đã hủy
-                      </span>
-                    ) : enc.status === 'registered' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                        Chờ sinh hiệu
-                      </span>
-                    ) : enc.status === 'arrived' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                        Đang tiếp nhận
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                        Chờ khám
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+            <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold text-blue-900">
+              <User className="w-4 h-4 text-blue-700 shrink-0" />
+              <span className="truncate">
+                {activeEncounter || currentPatient
+                  ? (() => {
+                    const name = timelineData?.patient?.fullName || activeEncounter?.patient?.fullName || currentPatient?.name;
+                    const pCode = timelineData?.patient?.patientCode || activeEncounter?.patient?.patientCode;
+                    const encCode = timelineData?.encounter?.encounterCode || activeEncounter?.encounterCode;
+                    const codeDetails = [pCode, encCode].filter(Boolean).join(' • ');
+                    return `Bệnh nhân: ${name}${codeDetails ? ` (${codeDetails})` : ''}`;
+                  })()
+                  : 'Chưa chọn bệnh nhân'}
+              </span>
             </div>
           </div>
 
+          {/* Tóm tắt Chẩn đoán, Dị ứng & Tiền sử hỗ trợ kê đơn */}
+          {currentPatient && (
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                  Thông tin lâm sàng hỗ trợ kê đơn
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {currentPatient.age !== '--' ? `${currentPatient.age} tuổi` : '--'} • {currentPatient.gender}
+                </span>
+              </div>
+
+              {/* Chẩn đoán hiện tại */}
+              <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200/80 space-y-1">
+                <span className="text-[10px] font-extrabold text-blue-800 uppercase tracking-wider block">
+                  Chẩn đoán ICD-10
+                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono px-2 py-0.5 rounded bg-blue-600 text-white text-[11px] font-black">
+                    {currentPatient.icd10Code}
+                  </span>
+                  <span className="font-bold text-slate-900">{currentPatient.diagnosis}</span>
+                </div>
+              </div>
+
+              {/* Cảnh báo dị ứng */}
+              <div
+                className={`p-3 rounded-xl border space-y-1 ${
+                  currentPatient.allergies !== 'Chưa ghi nhận dị ứng'
+                    ? 'bg-rose-50/80 border-rose-200 text-rose-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <ShieldAlert
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      currentPatient.allergies !== 'Chưa ghi nhận dị ứng' ? 'text-rose-600' : 'text-slate-400'
+                    }`}
+                  />
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider">
+                    Dị ứng thuốc / thức ăn
+                  </span>
+                </div>
+                <p className="font-bold text-xs leading-relaxed">{currentPatient.allergies}</p>
+              </div>
+
+              {/* Tiền sử bệnh lý */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">
+                  Tiền sử bệnh lý
+                </span>
+                <p className="font-medium text-slate-700 leading-relaxed">{currentPatient.history}</p>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Right Column: Prescription editor, directory selector, follow-up, signing (8 cols) */}
-        <div className="lg:col-span-8 flex flex-col gap-6">
+        {/* Right Column: Prescription editor, directory selector, follow-up, signing (7 cols) */}
+        <div className="lg:col-span-7 flex flex-col gap-5">
           {subTabHeader}
 
           {/* Stepper Quy trình Kê đơn 3 bước */}

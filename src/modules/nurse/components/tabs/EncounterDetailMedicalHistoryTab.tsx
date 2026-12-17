@@ -55,6 +55,24 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   requireConfirmation = false,
   onCountChange,
 }) => {
+  const draftKey = encounterId
+    ? `nurse_med_history_draft_${encounterId}`
+    : patientId
+      ? `nurse_med_history_draft_patient_${patientId}`
+      : null;
+
+  const readDraft = (key: string | null) => {
+    if (!key) return null;
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
   const [histories, setHistories] = useState<PatientMedicalHistoryItem[]>([]);
   const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -62,11 +80,13 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   const [activeFilterTab, setActiveFilterTab] = useState<string>('all');
   const [localFeedback, setLocalFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
-  // Form states
-  const [historyType, setHistoryType] = useState<MedicalHistoryType>('chronic_disease');
-  const [conditionName, setConditionName] = useState<string>('');
-  const [onsetDate, setOnsetDate] = useState<string>('');
-  const [notes, setNotes] = useState<string>('');
+  // Form states (khôi phục từ nháp nếu có)
+  const [historyType, setHistoryType] = useState<MedicalHistoryType>(
+    () => readDraft(draftKey)?.historyType ?? 'chronic_disease'
+  );
+  const [conditionName, setConditionName] = useState<string>(() => readDraft(draftKey)?.conditionName ?? '');
+  const [onsetDate, setOnsetDate] = useState<string>(() => readDraft(draftKey)?.onsetDate ?? '');
+  const [notes, setNotes] = useState<string>(() => readDraft(draftKey)?.notes ?? '');
   const [formError, setFormError] = useState<string | null>(null);
 
   const fetchHistories = useCallback(async () => {
@@ -87,13 +107,36 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   useEffect(() => {
     if (patientId) {
       fetchHistories();
+      const draft = readDraft(draftKey);
       setFormError(null);
-      setConditionName('');
-      setOnsetDate('');
-      setNotes('');
+      setHistoryType(draft?.historyType ?? 'chronic_disease');
+      setConditionName(draft?.conditionName ?? '');
+      setOnsetDate(draft?.onsetDate ?? '');
+      setNotes(draft?.notes ?? '');
       setLocalFeedback(null);
     }
-  }, [patientId, fetchHistories]);
+  }, [patientId, draftKey, fetchHistories]);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    const hasDraft =
+      conditionName.trim() !== '' ||
+      onsetDate.trim() !== '' ||
+      notes.trim() !== '' ||
+      historyType !== 'chronic_disease';
+    try {
+      if (!hasDraft) {
+        sessionStorage.removeItem(draftKey);
+      } else {
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ historyType, conditionName, onsetDate, notes })
+        );
+      }
+    } catch {
+      // Bỏ qua nếu sessionStorage đầy hoặc bị chặn
+    }
+  }, [draftKey, historyType, conditionName, onsetDate, notes]);
 
   const filteredHistories = histories.filter((item) => {
     if (activeFilterTab === 'all') return true;
@@ -119,9 +162,17 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
       setLocalFeedback({ message: successMsg, type: 'success' });
       if (onSuccess) onSuccess(successMsg);
 
+      setHistoryType('chronic_disease');
       setConditionName('');
       setOnsetDate('');
       setNotes('');
+      if (draftKey) {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          // ignore
+        }
+      }
       setShowConfirmModal(false);
       await fetchHistories();
     } catch (err: any) {

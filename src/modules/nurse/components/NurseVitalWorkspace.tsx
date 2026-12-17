@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
-  ArrowLeft,
   Heart,
   Thermometer,
   ShieldAlert,
@@ -13,9 +12,6 @@ import {
   ExternalLink,
   Activity,
   History,
-  User,
-  Phone,
-  Stethoscope,
   X,
 } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
@@ -30,17 +26,19 @@ import { EncounterDetailMedicalHistoryTab } from './tabs/EncounterDetailMedicalH
 import { NurseVitalHistoryModal } from './NurseVitalHistoryModal';
 
 interface NurseVitalWorkspaceProps {
+  isOpen?: boolean;
   patientRow: NursePatientRow;
   currentUserId?: string;
-  onBack: () => void;
+  onClose: () => void;
   onSuccess: (message: string) => void;
   onError: (errorMsg: string) => void;
 }
 
 export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
+  isOpen = true,
   patientRow,
   currentUserId,
-  onBack,
+  onClose,
   onSuccess,
   onError,
 }) => {
@@ -148,10 +146,11 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
         .then((session) => {
           if (session?.vitalSessionId) {
             setExistingSessionId(session.vitalSessionId);
-            if (session.notes) {
+            const hasSavedDraft = Boolean(readDraft(draftKey));
+            if (!hasSavedDraft && session.notes) {
               setNotes((prev) => prev || session.notes || '');
             }
-            if (!patientRow.vitals && Array.isArray(session.observations)) {
+            if (!hasSavedDraft && !patientRow.vitals && Array.isArray(session.observations)) {
               const findVal = (...codes: string[]) => {
                 const obs = session.observations?.find(
                   (o) =>
@@ -195,7 +194,18 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
   }, [patientRow.encounterId, patientRow.patientId, patientRow.vitals]);
 
   useEffect(() => {
-    if (patientRow.vitals) {
+    const draft = readDraft(draftKey);
+    if (draft) {
+      setPulse(draft.pulse ?? '');
+      setBpSystolic(draft.bpSystolic ?? '');
+      setBpDiastolic(draft.bpDiastolic ?? '');
+      setTemp(draft.temp ?? '');
+      setRespiratoryRate(draft.respiratoryRate ?? '');
+      setSpo2(draft.spo2 ?? '');
+      setHeight(draft.height ?? '');
+      setWeight(draft.weight ?? '');
+      setNotes(draft.notes ?? '');
+    } else if (patientRow.vitals) {
       setPulse(patientRow.vitals.pulse ?? '');
       setBpSystolic(patientRow.vitals.bpSystolic ?? '');
       setBpDiastolic(patientRow.vitals.bpDiastolic ?? '');
@@ -206,16 +216,15 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
       setWeight(patientRow.vitals.weight ?? '');
       setNotes('');
     } else {
-      const draft = readDraft(draftKey);
-      setPulse(draft?.pulse ?? '');
-      setBpSystolic(draft?.bpSystolic ?? '');
-      setBpDiastolic(draft?.bpDiastolic ?? '');
-      setTemp(draft?.temp ?? '');
-      setRespiratoryRate(draft?.respiratoryRate ?? '');
-      setSpo2(draft?.spo2 ?? '');
-      setHeight(draft?.height ?? '');
-      setWeight(draft?.weight ?? '');
-      setNotes(draft?.notes ?? '');
+      setPulse('');
+      setBpSystolic('');
+      setBpDiastolic('');
+      setTemp('');
+      setRespiratoryRate('');
+      setSpo2('');
+      setHeight('');
+      setWeight('');
+      setNotes('');
     }
   }, [patientRow, draftKey]);
 
@@ -364,7 +373,7 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
           ? `Đã ghi nhận phiên đo sinh hiệu mới cho bệnh nhân ${patientRow.name}!`
           : `Đã lưu phiên sinh hiệu cho bệnh nhân ${patientRow.name}${routeMsg}!`,
       );
-      onBack();
+      onClose();
     } catch (err: any) {
       console.error('Lỗi khi lưu sinh hiệu mới:', err);
       const rawMsg = err?.data?.message || err?.message || '';
@@ -374,14 +383,6 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
           ? 'Tài khoản hiện tại chưa được cấp quyền lưu chỉ số sinh hiệu. Vui lòng liên hệ Quản trị viên để được phân quyền.'
           : rawMsg || 'Không thể lưu phiên sinh hiệu mới. Vui lòng kiểm tra lại.';
       setSaveError(errorMsg);
-      if (draftKey) {
-        try {
-          sessionStorage.removeItem(draftKey);
-        } catch {
-          // ignore
-        }
-      }
-
       setShowConfirmModal(false);
       onError(errorMsg);
     } finally {
@@ -415,105 +416,111 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
     return <p className="text-slate-600 text-[11px] leading-relaxed">{source}</p>;
   };
 
+  const handleSafeClose = () => {
+    if (isSubmitting || showConfirmModal || isHistoryModalOpen) return;
+    onClose();
+  };
+
   return (
-    <div className="space-y-5 pb-12">
-      {/* Header Bệnh nhân + Nút Quay lại */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3">
+    <>
+      <Modal
+        isOpen={isOpen}
+        onClose={handleSafeClose}
+        maxWidth="6xl"
+        title={
+          <div className="flex flex-wrap items-center gap-2">
+            <Activity className="w-5 h-5 text-blue-600 shrink-0" />
+            <span>Đo Chỉ Số Sinh Hiệu</span>
+            {patientRow.queueOrder !== undefined && (
+              <span className="px-2 py-0.5 rounded-lg bg-blue-600 text-white font-mono text-xs font-black">
+                #{String(patientRow.queueOrder).padStart(2, '0')}
+              </span>
+            )}
+            <span className="text-slate-900 font-extrabold">{patientRow.name}</span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-bold">
+              {patientRow.encounterCode}
+            </span>
+          </div>
+        }
+        subtitle={`${patientRow.age !== '---' ? `${patientRow.age} tuổi` : 'Chưa có năm sinh'} • ${patientRow.gender} • SĐT: ${patientRow.phone} • ${patientRow.doctorName || 'Bác sĩ trực'}`}
+        footer={
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
+            <div className="flex-1 min-w-0">
+              {saveError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span className="font-medium leading-snug">{saveError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSaveError(null)}
+                    className="text-rose-400 hover:text-rose-700 cursor-pointer border-none bg-transparent p-0.5 shrink-0"
+                    aria-label="Đóng cảnh báo"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={handleSafeClose}
+                disabled={isSubmitting}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none transition-colors"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestSaveVitals}
+                disabled={isSubmitting}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none shadow-sm flex items-center gap-1.5 transition-all disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Lưu Sinh Hiệu &amp; Đồng Bộ Bác Sĩ</span>
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          {/* Lý do tiếp đón & nút Lịch sử đo */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {patientRow.chiefComplaint ? (
+              <div className="flex-1 p-3 bg-amber-50/90 border border-amber-200/90 rounded-xl flex items-start gap-2.5 text-xs">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="flex-1 space-y-0.5">
+                  <span className="font-bold text-amber-900 block">Lý do tiếp đón &amp; Triệu chứng ban đầu:</span>
+                  <p className="text-slate-800 font-medium">
+                    <span className="font-bold text-slate-700">Lý do:</span>{' '}
+                    {patientRow.chiefComplaint.reasonForVisit || 'Khám tổng quát'}
+                    {patientRow.chiefComplaint.symptoms && (
+                      <>
+                        {' '}• <span className="font-bold text-slate-700">Triệu chứng:</span>{' '}
+                        {patientRow.chiefComplaint.symptoms}
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-500 font-medium">
+                Nhập chỉ số sinh hiệu, dị ứng và tiền sử bệnh của bệnh nhân trước khi lưu đồng bộ cho bác sĩ.
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={onBack}
-              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border-none shrink-0"
+              onClick={() => setIsHistoryModalOpen(true)}
+              title="Xem lịch sử các lần đo sinh hiệu"
+              className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Quay lại danh sách</span>
+              <History className="w-4 h-4 text-blue-600" />
+              <span>Lịch sử đo</span>
             </button>
-
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                {patientRow.queueOrder !== undefined && (
-                  <span className="px-2 py-0.5 rounded-lg bg-blue-600 text-white font-mono text-xs font-black">
-                    #{String(patientRow.queueOrder).padStart(2, '0')}
-                  </span>
-                )}
-                <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-1.5">
-                  <User className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>{patientRow.name}</span>
-                </h2>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-bold">
-                  {patientRow.encounterCode}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 mt-1">
-                <span>{patientRow.age !== '---' ? `${patientRow.age} tuổi` : 'Chưa có năm sinh'}</span>
-                <span>•</span>
-                <span>{patientRow.gender}</span>
-                <span>•</span>
-                <span className="inline-flex items-center gap-1 font-mono text-slate-700">
-                  <Phone className="w-3 h-3 text-slate-400" />
-                  {patientRow.phone}
-                </span>
-                <span>•</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-teal-700">
-                  <Stethoscope className="w-3.5 h-3.5" />
-                  {patientRow.doctorName || 'Bác sĩ trực'}
-                </span>
-              </div>
-            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setIsHistoryModalOpen(true)}
-            title="Xem lịch sử các lần đo sinh hiệu"
-            className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-          >
-            <History className="w-4 h-4 text-blue-600" />
-            <span>Lịch sử đo</span>
-          </button>
-        </div>
-
-        {patientRow.chiefComplaint && (
-          <div className="p-3 bg-amber-50/90 border border-amber-200/90 rounded-xl flex items-start gap-2.5 text-xs">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div className="flex-1 space-y-1">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold text-amber-900">Lý do tiếp đón & Triệu chứng ban đầu:</span>
-                {typeof patientRow.chiefComplaint.painLevel === 'number' && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      patientRow.chiefComplaint.painLevel >= 7
-                        ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                        : patientRow.chiefComplaint.painLevel >= 4
-                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                          : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                    }`}
-                  >
-                    Mức đau: {patientRow.chiefComplaint.painLevel}/10
-                  </span>
-                )}
-              </div>
-              <p className="text-slate-800 font-medium">
-                <span className="font-bold text-slate-700">Lý do:</span>{' '}
-                {patientRow.chiefComplaint.reasonForVisit || 'Khám tổng quát'}
-                {patientRow.chiefComplaint.symptoms && (
-                  <>
-                    {' '}• <span className="font-bold text-slate-700">Triệu chứng:</span>{' '}
-                    {patientRow.chiefComplaint.symptoms}
-                  </>
-                )}
-                {patientRow.chiefComplaint.symptomOnsetDate && (
-                  <>
-                    {' '}• <span className="font-bold text-slate-700">Khởi phát:</span>{' '}
-                    {patientRow.chiefComplaint.symptomOnsetDate.slice(0, 10)}
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* Khối 1: Đo Chỉ Số Sinh Hiệu */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-4 text-xs">
@@ -843,43 +850,6 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
             </div>
           )}
         </div>
-
-        {saveError && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span className="font-medium">{saveError}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSaveError(null)}
-              className="text-rose-400 hover:text-rose-700 cursor-pointer border-none bg-transparent p-0.5 shrink-0"
-              aria-label="Đóng cảnh báo"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-3 pt-1">
-          <button
-            type="button"
-            onClick={onBack}
-            disabled={isSubmitting}
-            className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none transition-colors"
-          >
-            Quay lại
-          </button>
-          <button
-            type="button"
-            onClick={handleRequestSaveVitals}
-            disabled={isSubmitting}
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none shadow-sm flex items-center gap-1.5 transition-all disabled:opacity-50"
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Lưu Sinh Hiệu & Đồng Bộ Bác Sĩ</span>
-          </button>
-        </div>
       </div>
 
       {/* Khối 2 & 3: Ghi nhận Dị ứng & Tiền sử bệnh */}
@@ -920,6 +890,8 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
           </div>
         </div>
       </div>
+        </div>
+      </Modal>
 
       {/* Modal xác nhận lưu sinh hiệu */}
       <Modal
@@ -993,6 +965,6 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
         onClose={() => setIsHistoryModalOpen(false)}
         patientRow={patientRow}
       />
-    </div>
+    </>
   );
 };

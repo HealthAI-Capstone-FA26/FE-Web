@@ -50,6 +50,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
     }
     return true;
   });
+  const [isSidebarLockedHidden, setIsSidebarLockedHidden] = useState(false);
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -77,7 +78,34 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
   // Close profile modal automatically when navigating to another route
   useEffect(() => {
     setIsProfileOpen(false);
+    setIsSidebarLockedHidden(false);
   }, [location.pathname]);
+
+  // Allow workspace views to collapse/open or lock-hide the left navigation sidebar
+  useEffect(() => {
+    const handleSetSidebarOpen = (e: Event) => {
+      const customEvent = e as CustomEvent<{ open?: boolean; locked?: boolean }>;
+      if (typeof customEvent.detail?.locked === 'boolean') {
+        setIsSidebarLockedHidden(customEvent.detail.locked);
+        if (customEvent.detail.locked) {
+          setIsSidebarOpen(false);
+          isHoveringSidebarRef.current = false;
+          clearInactivityTimer();
+          return;
+        }
+      }
+      if (typeof customEvent.detail?.open === 'boolean') {
+        const open = customEvent.detail.open;
+        setIsSidebarOpen(open);
+        if (!open) {
+          isHoveringSidebarRef.current = false;
+          clearInactivityTimer();
+        }
+      }
+    };
+    window.addEventListener('set-sidebar-open', handleSetSidebarOpen);
+    return () => window.removeEventListener('set-sidebar-open', handleSetSidebarOpen);
+  }, [clearInactivityTimer]);
 
   // Initial load & route change: on mobile automatically close sidebar; on desktop handle countdown
   useEffect(() => {
@@ -190,25 +218,27 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       >
         <div className="px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <div className="flex items-center space-x-2 sm:space-x-3 min-w-0 flex-1">
-            {/* Sidebar Toggle Button (Hidden on mobile for PATIENT since bottom nav covers all routes) */}
-            <button
-              onClick={() => {
-                setIsSidebarOpen((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    resetInactivityTimer();
-                  } else {
-                    clearInactivityTimer();
-                  }
-                  return next;
-                });
-              }}
-              className={`p-2 text-slate-600 hover:text-blue-900 hover:bg-slate-100 rounded-xl transition-all border border-slate-200/80 cursor-pointer bg-white ${
-                currentRole === 'PATIENT' ? 'hidden lg:inline-flex' : ''
-              }`}
-            >
-              {isSidebarOpen ? <PanelLeftClose className="w-5 h-5 text-slate-700" /> : <PanelLeft className="w-5 h-5 text-blue-700" />}
-            </button>
+            {/* Sidebar Toggle Button (Hidden on mobile for PATIENT or when locked hidden in doctor exam workspace) */}
+            {!isSidebarLockedHidden && (
+              <button
+                onClick={() => {
+                  setIsSidebarOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      resetInactivityTimer();
+                    } else {
+                      clearInactivityTimer();
+                    }
+                    return next;
+                  });
+                }}
+                className={`p-2 text-slate-600 hover:text-blue-900 hover:bg-slate-100 rounded-xl transition-all border border-slate-200/80 cursor-pointer bg-white ${
+                  currentRole === 'PATIENT' ? 'hidden lg:inline-flex' : ''
+                }`}
+              >
+                {isSidebarOpen ? <PanelLeftClose className="w-5 h-5 text-slate-700" /> : <PanelLeft className="w-5 h-5 text-blue-700" />}
+              </button>
+            )}
 
             <Link
               to={currentRole === 'PATIENT' ? '/' : (ROLE_DEFAULT_PATHS[currentRole] || '/bac-si/danh-sach-kham')}
@@ -317,18 +347,13 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
       {/* Main Screen Container with Flush Left Sidebar */}
       <div className="flex-1 flex w-full relative">
         {/* Floating Arrow Tab on Left Edge when sidebar is collapsed (Desktop Only) */}
-        {!isSidebarOpen && (
+        {!isSidebarLockedHidden && !isSidebarOpen && (
           <button
             onClick={() => {
               setIsSidebarOpen(true);
               resetInactivityTimer();
             }}
-            onMouseEnter={() => {
-              isHoveringSidebarRef.current = true;
-              setIsSidebarOpen(true);
-              resetInactivityTimer();
-            }}
-            title="Mở menu điều hướng (Hover hoặc Click)"
+            title="Mở menu điều hướng"
             className="hidden lg:flex fixed left-0 top-1/2 -translate-y-1/2 z-30 items-center justify-center w-6 sm:w-7 h-14 bg-white hover:bg-blue-600 text-slate-400 hover:text-white border border-l-0 border-slate-200/90 hover:border-blue-600 shadow-md hover:shadow-lg rounded-r-xl transition-all cursor-pointer group"
           >
             <ChevronRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
@@ -336,18 +361,19 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         )}
 
         {/* Sidebar Sticky & Flush Left - Liquid Glass Rail */}
+        {!isSidebarLockedHidden && (
         <aside
           onMouseEnter={() => {
-            isHoveringSidebarRef.current = true;
-            setIsSidebarOpen(true);
-            resetInactivityTimer();
+            if (isSidebarOpen) {
+              isHoveringSidebarRef.current = true;
+              resetInactivityTimer();
+            }
           }}
           onMouseMove={() => {
-            isHoveringSidebarRef.current = true;
-            if (!isSidebarOpen) {
-              setIsSidebarOpen(true);
+            if (isSidebarOpen) {
+              isHoveringSidebarRef.current = true;
+              resetInactivityTimer();
             }
-            resetInactivityTimer();
           }}
           onMouseLeave={() => {
             isHoveringSidebarRef.current = false;
@@ -468,9 +494,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             </div>
           </div>
         </aside>
+        )}
 
         {/* Content Outlet */}
-        <main className={`flex-1 p-3 sm:p-5 lg:p-6 overflow-x-hidden min-w-0 transition-all duration-300 ${!isSidebarOpen ? 'pl-3 sm:pl-8 lg:pl-12' : ''} ${currentRole === 'PATIENT' ? 'pb-24 lg:pb-6' : ''}`}>
+        <main className={`flex-1 p-3 sm:p-5 lg:p-6 overflow-x-hidden min-w-0 transition-all duration-300 ${!isSidebarLockedHidden && !isSidebarOpen ? 'pl-3 sm:pl-8 lg:pl-12' : ''} ${currentRole === 'PATIENT' ? 'pb-24 lg:pb-6' : ''}`}>
           {children || <Outlet />}
         </main>
       </div>

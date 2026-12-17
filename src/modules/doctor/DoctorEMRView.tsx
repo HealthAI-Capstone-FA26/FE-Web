@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { User, Stethoscope, FileText, Calendar, CheckCircle2, AlertTriangle, Trash2, Loader2, Lock, FlaskConical } from 'lucide-react';
+import { User, Stethoscope, ArrowLeft, CheckCircle2, AlertTriangle, Trash2, Loader2, Lock, FlaskConical } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import {
@@ -33,7 +33,6 @@ import { invoiceService, resolveEncounterLabPaymentState } from '../../services/
 
 // Modular Sub-Components
 import type { PatientEMR, PatientWorkflowState } from './types';
-import { PatientQueueSidebar } from './components/PatientQueueSidebar';
 import { PatientAdministrativeCard } from './components/PatientAdministrativeCard';
 
 interface PatientEncounterCache {
@@ -105,8 +104,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
 
   const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
 
-  // Tab con nội bộ: 'emr_summary' (Hồ sơ EMR & AI01) | 'clinical_exam' (Khám lâm sàng & Chẩn đoán) | 'test_orders' (Chỉ định CLS & Phiếu xét nghiệm)
-  const [activeSubTab, setActiveSubTab] = useState<'emr_summary' | 'clinical_exam' | 'test_orders'>('emr_summary');
+  // Tab con nội bộ: 'clinical_exam' (Khám lâm sàng & Chẩn đoán sơ bộ) | 'test_orders' (Chỉ định CLS & Phiếu xét nghiệm)
+  const [activeSubTab, setActiveSubTab] = useState<'clinical_exam' | 'test_orders'>('clinical_exam');
 
   const effectiveCustomDate = useMemo(() => {
     if (customDate) return customDate;
@@ -382,9 +381,11 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
       }
     };
     window.addEventListener('storage', handleStorage);
+    window.addEventListener('doctor-patient-selected', handleStorage);
     const interval = setInterval(handleStorage, 1000);
     return () => {
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('doctor-patient-selected', handleStorage);
       clearInterval(interval);
     };
   }, [selectedPatientId]);
@@ -768,6 +769,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
       if (encId) {
         await fetchCaseOverview(encId);
       }
+
+      // Chuyển trực tiếp sang phần Khám lâm sàng sau khi bấm Bắt đầu khám
+      setActiveSubTab('clinical_exam');
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || 'Không thể bắt đầu ca khám.';
       alert(`Lỗi khi bắt đầu phiên khám: ${msg}`);
@@ -1299,66 +1303,75 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto text-slate-800 animate-in fade-in duration-200">
-      {/* Module Title Banner */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Mascot
-            directions="/mascots/mydoctor-directions.png"
-            reactions="/mascots/mydoctor-reactions.png"
-            size={120}
-            className="shrink-0"
-          />
-          <div>
-            <h2 className="text-xl font-bold text-slate-900">
-              Hồ Sơ Bệnh Án Điện Tử
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Xem hồ sơ bệnh án EMR, ghi nhận khám lâm sàng và chỉ định cận lâm sàng.
-            </p>
-          </div>
+    <div className="space-y-5 w-full text-slate-800 animate-in fade-in duration-200">
+      {!currentPatient ? (
+        <div className="bg-white rounded-3xl p-12 border border-slate-200/90 shadow-xs text-center space-y-4">
+          <User className="w-12 h-12 text-slate-300 mx-auto" />
+          <h3 className="text-base font-bold text-slate-700">Chưa chọn bệnh nhân để khám</h3>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Vui lòng chọn một bệnh nhân từ tab Danh sách bệnh nhân để bắt đầu xem hồ sơ, khám lâm sàng và chỉ định xét nghiệm.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigateTab('patient-queue')}
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer border-none"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Về Danh sách bệnh nhân</span>
+          </button>
         </div>
-
-        <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold text-blue-900">
-          <User className="w-4 h-4 text-blue-700" />
-          <span>
-            {currentPatient
-              ? (() => {
-                const name = verifiedEncounterDetail?.patient?.fullName || currentPatient.name;
-                const pCode = verifiedEncounterDetail?.patient?.patientCode || currentPatient.patientCode;
-                const encCode = verifiedEncounterDetail?.encounterCode || currentPatient.encounterCode;
-                const codeDetails = [pCode, encCode].filter(Boolean).join(' • ');
-                return `Bệnh nhân: ${name}${codeDetails ? ` (${codeDetails})` : ''}`;
-              })()
-              : 'Chưa chọn bệnh nhân'}
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column (4 cols): Patient Queue Sidebar */}
-        <div className="lg:col-span-4 space-y-4">
-          <PatientQueueSidebar
-            patients={combinedPatientsMap}
-            selectedPatientId={selectedPatientId}
-            onSelectPatient={handleSelectPatientId}
-            isLoading={isLoadingApi}
-            patientWorkflowStates={patientWorkflowStates}
-            onHoldEncounterIds={onHoldEncounterIds}
-          />
-        </div>
-
-        {/* Right Column (8 cols): Patient EMR, AI & Actions */}
-        <div className="lg:col-span-8 space-y-6">
-          {!currentPatient ? (
-            <div className="bg-white rounded-3xl p-12 border border-slate-200/90 shadow-xs text-center space-y-3">
-              <User className="w-12 h-12 text-slate-300 mx-auto" />
-              <h3 className="text-base font-bold text-slate-700">Chưa có bệnh nhân trong hàng chờ khám</h3>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                Khi lễ tân tiếp nhận bệnh nhân hoặc gọi số, hồ sơ bệnh nhân sẽ tự động xuất hiện tại đây.
-              </p>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left Column (5 cols on lg, 4 cols on 2xl): Module Banner + Always-Visible Patient Profile */}
+          <div className="lg:col-span-5 2xl:col-span-4 space-y-4">
+            {/* Module Title Banner (ngang với thông tin bệnh nhân) */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
+              <div className="flex items-center gap-3">
+                <Mascot
+                  directions="/mascots/mydoctor-directions.png"
+                  reactions="/mascots/mydoctor-reactions.png"
+                  size={76}
+                  className="shrink-0"
+                />
+                <div className="min-w-0">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                    Hồ Sơ Bệnh Án Điện Tử
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Xem hồ sơ bệnh án EMR, ghi nhận khám lâm sàng và chỉ định cận lâm sàng.
+                  </p>
+                </div>
+              </div>
             </div>
-          ) : (
+
+            <PatientAdministrativeCard
+              currentPatient={currentPatient}
+              caseOverview={verifiedCaseOverview}
+              selectedEncounterDetail={verifiedEncounterDetail}
+              currentAppointment={currentAppointment}
+              isStartingAppointment={isStartingAppointment}
+              onStartConsultation={handleStartConsultation}
+              onRefreshEncounter={() => handleSelectPatientId(selectedPatientId, true)}
+              onNavigateToDiagnosis={() => navigateTab('icd10-diagnosis')}
+              onNavigateToPrescription={() => navigateTab('prescription')}
+              hasInitialDiagnosis={Boolean(
+                (verifiedCaseOverview?.initialDiagnoses && verifiedCaseOverview.initialDiagnoses.length > 0) ||
+                (verifiedEncounterDetail as any)?.diagnoses?.some((d: any) => d.diagnosisType === 'initial')
+              )}
+              activeAllergies={activeAllergies}
+              isLoadingAllergies={isLoadingAllergies}
+              isLoadingOverview={isLoadingOverview}
+              onOpenMedicalHistory={() => setIsMedicalHistoryModalOpen(true)}
+              displayBp={displayBp}
+              displayHr={displayHr}
+              displaySpo2={displaySpo2}
+              displayTemp={displayTemp}
+              hasMeasuredVitals={hasMeasuredVitals}
+            />
+          </div>
+
+          {/* Right Column (7 cols on lg, 8 cols on 2xl): Clinical Exam & Test Orders */}
+          <div className="lg:col-span-7 2xl:col-span-8 space-y-5">
             <>
               {/* On-hold Exception Banner for Doctor */}
               {displayedOnHoldTasks.length > 0 && (
@@ -1396,20 +1409,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
 
               {/* Sub-tab Navigation Bar */}
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/80">
-                {/* Tab 1: Hồ sơ Bệnh án Điện tử (EMR) & Tóm tắt AI01 */}
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('emr_summary')}
-                  className={`flex-1 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${activeSubTab === 'emr_summary'
-                    ? 'bg-white text-blue-700 shadow-xs border border-slate-200/60'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                    }`}
-                >
-                  <FileText className="w-4 h-4 text-blue-600" />
-                  <span>Hồ sơ bệnh nhân</span>
-                </button>
-
-                {/* Tab 2: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ (Bác sĩ Tim Mạch) */}
+                {/* Tab 1: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ (Bác sĩ Tim Mạch) */}
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('clinical_exam')}
@@ -1422,7 +1422,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                   <span>Khám lâm sàng</span>
                 </button>
 
-                {/* Tab 3: Chỉ định Cận lâm sàng & Tạo phiếu xét nghiệm */}
+                {/* Tab 2: Chỉ định Cận lâm sàng & Tạo phiếu xét nghiệm */}
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('test_orders')}
@@ -1440,39 +1440,6 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                   )}
                 </button>
               </div>
-
-              {/* Tab 1: Hồ sơ Bệnh án Điện tử (EMR) - Thông tin Hành chính & Sinh hiệu + AI01 Tóm tắt bệnh án */}
-              {activeSubTab === 'emr_summary' && (
-                <div className="space-y-6 animate-in fade-in duration-150">
-                  {/* Component 1: Administrative EMR Profile & Vitals */}
-                  <PatientAdministrativeCard
-                    currentPatient={currentPatient}
-                    caseOverview={verifiedCaseOverview}
-                    selectedEncounterDetail={verifiedEncounterDetail}
-                    currentAppointment={currentAppointment}
-                    isStartingAppointment={isStartingAppointment}
-                    onStartConsultation={handleStartConsultation}
-                    onRefreshEncounter={() => handleSelectPatientId(selectedPatientId, true)}
-                    onNavigateToDiagnosis={() => navigateTab('icd10-diagnosis')}
-                    onNavigateToPrescription={() => navigateTab('prescription')}
-                    hasInitialDiagnosis={Boolean(
-                      (verifiedCaseOverview?.initialDiagnoses && verifiedCaseOverview.initialDiagnoses.length > 0) ||
-                      (verifiedEncounterDetail as any)?.diagnoses?.some((d: any) => d.diagnosisType === 'initial')
-                    )}
-                    activeAllergies={activeAllergies}
-                    isLoadingAllergies={isLoadingAllergies}
-                    isLoadingOverview={isLoadingOverview}
-                    onOpenMedicalHistory={() => setIsMedicalHistoryModalOpen(true)}
-                    displayBp={displayBp}
-                    displayHr={displayHr}
-                    displaySpo2={displaySpo2}
-                    displayTemp={displayTemp}
-                    hasMeasuredVitals={hasMeasuredVitals}
-                  />
-
-
-                </div>
-              )}
 
               {/* Tab 2: Ghi nhận Khám lâm sàng & Chẩn đoán sơ bộ (Bác sĩ Tim Mạch) */}
               {activeSubTab === 'clinical_exam' && (
@@ -1560,7 +1527,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         activeEncounterStatus === 'arrived'
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
                           : isWaitingForDoctorStart
-                            ? 'Vui lòng bấm "Bắt đầu khám" ở tab Hồ sơ bệnh nhân trước khi ghi nhận khám lâm sàng.'
+                            ? 'Vui lòng bấm "Bắt đầu khám" ở phần Hồ sơ bệnh nhân bên trái trước khi ghi nhận khám lâm sàng.'
                             : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám.'
                       }
                     />
@@ -1644,7 +1611,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         activeEncounterStatus === 'arrived'
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
                           : isWaitingForDoctorStart
-                            ? 'Vui lòng bấm "Bắt đầu khám" ở tab Hồ sơ bệnh nhân trước khi chỉ định cận lâm sàng.'
+                            ? 'Vui lòng bấm "Bắt đầu khám" ở phần Hồ sơ bệnh nhân bên trái trước khi chỉ định cận lâm sàng.'
                             : isWaitingForVitals
                               ? 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'
                               : 'Hãy lưu nháp nếu cần, sau đó bấm "Hoàn tất khám" ở tab Khám lâm sàng để mở bước chỉ định.'
@@ -1743,9 +1710,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                 </div>
               )}
             </>
-          )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Modal Tiền sử bệnh nhân (Chronic Diseases, Cardiac History, Surgeries) */}
       <NurseMedicalHistoryModal

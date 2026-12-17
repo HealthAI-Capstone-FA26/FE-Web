@@ -41,23 +41,43 @@ interface EncounterDetailAllergiesTabProps {
 export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabProps> = ({
   patientId,
   patientName,
-  encounterId: _encounterId,
+  encounterId,
   onSuccess,
   onError,
   requireConfirmation = false,
   onCountChange,
 }) => {
+  const draftKey = encounterId
+    ? `nurse_allergy_draft_${encounterId}`
+    : patientId
+      ? `nurse_allergy_draft_patient_${patientId}`
+      : null;
+
+  const readDraft = (key: string | null) => {
+    if (!key) return null;
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
   const [allergies, setAllergies] = useState<PatientAllergyItem[]>([]);
   const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [localFeedback, setLocalFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
-  // Form states: 4 bước tuần tự
-  const [allergyType, setAllergyType] = useState<AllergyType>('food');
-  const [allergenName, setAllergenName] = useState<string>('');
+  // Form states: 4 bước tuần tự (khôi phục từ nháp nếu có)
+  const [allergyType, setAllergyType] = useState<AllergyType>(() => readDraft(draftKey)?.allergyType ?? 'food');
+  const [allergenName, setAllergenName] = useState<string>(() => readDraft(draftKey)?.allergenName ?? '');
   const [severity] = useState<AllergySeverity>('mild');
-  const [reactionDescription, setReactionDescription] = useState<string>('');
+  const [reactionDescription, setReactionDescription] = useState<string>(
+    () => readDraft(draftKey)?.reactionDescription ?? ''
+  );
 
   const fetchAllergies = useCallback(async () => {
     if (!patientId) return;
@@ -77,12 +97,33 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   useEffect(() => {
     if (patientId) {
       fetchAllergies();
-      setAllergyType('food');
-      setAllergenName('');
-      setReactionDescription('');
+      const draft = readDraft(draftKey);
+      setAllergyType(draft?.allergyType ?? 'food');
+      setAllergenName(draft?.allergenName ?? '');
+      setReactionDescription(draft?.reactionDescription ?? '');
       setLocalFeedback(null);
     }
-  }, [patientId, fetchAllergies]);
+  }, [patientId, draftKey, fetchAllergies]);
+
+  useEffect(() => {
+    if (!draftKey) return;
+    const hasDraft =
+      allergenName.trim() !== '' ||
+      reactionDescription.trim() !== '' ||
+      allergyType !== 'food';
+    try {
+      if (!hasDraft) {
+        sessionStorage.removeItem(draftKey);
+      } else {
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ allergyType, allergenName, reactionDescription })
+        );
+      }
+    } catch {
+      // Bỏ qua nếu sessionStorage đầy hoặc bị chặn
+    }
+  }, [draftKey, allergyType, allergenName, reactionDescription]);
 
   const executeSaveAllergy = async () => {
     if (!patientId || !allergenName.trim()) return;
@@ -100,9 +141,17 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       setLocalFeedback({ message: successMsg, type: 'success' });
       if (onSuccess) onSuccess(successMsg);
 
-      // Reset form
+      // Reset form & xóa nháp sau khi lưu thành công
+      setAllergyType('food');
       setAllergenName('');
       setReactionDescription('');
+      if (draftKey) {
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          // ignore
+        }
+      }
       setShowConfirmModal(false);
       await fetchAllergies();
     } catch (err: any) {
