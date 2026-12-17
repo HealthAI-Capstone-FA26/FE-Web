@@ -82,6 +82,21 @@ export interface GuestBookingPayload {
   priority?: 'normal' | 'urgent' | 'emergency';
 }
 
+export interface GuestPaymentStatusResponse {
+  appointmentId: string;
+  appointmentCode: string;
+  appointmentStatus: string;
+  seatCounted: boolean;
+  invoiceId: string | null;
+  invoiceCode: string | null;
+  invoiceStatus: string | null;
+  paymentId: string | null;
+  paymentStatus: string | null;
+  paidAt: string | null;
+  paid: boolean;
+  confirmed: boolean;
+}
+
 export interface CheckInAppointmentPayload {
   identityNumber: string;
   phoneNumber: string;
@@ -341,6 +356,18 @@ export const appointmentService = {
       method: 'POST',
       body: JSON.stringify({ token }),
     });
+  },
+
+  // Kiểm tra & đồng bộ chủ động trạng thái thanh toán từ PayOS cho Guest bằng accessToken
+  async guestGetPaymentStatus(token: string): Promise<GuestPaymentStatusResponse> {
+    const res = await apiFetch<GuestPaymentStatusResponse>('/appointments/guest/payment-status', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    if (res.paid) {
+      this.invalidateCache();
+    }
+    return res;
   },
 
   // Upload ảnh chứng từ chuyển khoản khi thanh toán bị kẹt

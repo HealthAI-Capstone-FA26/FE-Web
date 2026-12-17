@@ -245,6 +245,9 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
             onPaymentSuccess={() => {
               if (onSuccess) onSuccess(successBooking);
             }}
+            onCancelSuccess={() => {
+              if (onSuccess) onSuccess(successBooking);
+            }}
           />
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Upload,
   AlertCircle,
+  XCircle,
 } from 'lucide-react';
 import {
   appointmentService,
@@ -16,6 +17,7 @@ import {
   type PrepayQr,
 } from '../../services/appointment/appointment.service';
 import { paymentTransactionService } from '../../services/payment/payment-transaction.service';
+import { Modal } from './Modal';
 
 interface PrepayQrPanelProps {
   booking: OnlineBookingResponse;
@@ -27,6 +29,7 @@ interface PrepayQrPanelProps {
   variant?: 'dark' | 'light';
   enablePaymentPolling?: boolean;
   onPaymentSuccess?: () => void;
+  onCancelSuccess?: () => void;
 }
 
 export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
@@ -39,11 +42,15 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
   variant = 'dark',
   enablePaymentPolling = false,
   onPaymentSuccess,
+  onCancelSuccess,
 }) => {
   const [payment, setPayment] = useState<PrepayQr | null>(booking.payment ?? null);
   const [isPaid, setIsPaid] = useState(false);
   const [isCheckingPayment, setIsCheckingPayment] = useState(false);
   const [checkNotice, setCheckNotice] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
 
@@ -64,16 +71,30 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
         : '';
 
   const paymentId = payment?.type === 'payos' ? payment.paymentId : undefined;
+  const canCheckPayment = (enablePaymentPolling && Boolean(paymentId)) || Boolean(booking.accessToken);
 
-  // Polling trạng thái thanh toán mỗi 5 giây cho bệnh nhân đã đăng nhập
+  // Kiểm tra thanh toán dùng chung cho cả Patient (GET /payments/:id) và Guest (POST /appointments/guest/payment-status)
+  const checkIsPaidOnce = async (): Promise<boolean> => {
+    if (enablePaymentPolling && paymentId) {
+      const res = await paymentTransactionService.getById(paymentId);
+      return res.status === 'success';
+    }
+    if (booking.accessToken) {
+      const res = await appointmentService.guestGetPaymentStatus(booking.accessToken);
+      return Boolean(res.paid);
+    }
+    return false;
+  };
+
+  // Polling trạng thái thanh toán mỗi 5 giây (cho cả Patient đã đăng nhập và Guest)
   useEffect(() => {
-    if (!enablePaymentPolling || isPaid || !paymentId) return;
+    if (!canCheckPayment || isPaid) return;
 
     let cancelled = false;
     const intervalId = setInterval(async () => {
       try {
-        const res = await paymentTransactionService.getById(paymentId);
-        if (!cancelled && res.status === 'success') {
+        const paid = await checkIsPaidOnce();
+        if (!cancelled && paid) {
           clearInterval(intervalId);
           appointmentService.invalidateCache();
           setIsPaid(true);
@@ -88,15 +109,15 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [enablePaymentPolling, isPaid, paymentId, onPaymentSuccess]);
+  }, [canCheckPayment, enablePaymentPolling, isPaid, paymentId, booking.accessToken, onPaymentSuccess]);
 
   const handleCheckPaymentNow = async () => {
-    if (!paymentId) return;
+    if (!canCheckPayment) return;
     setIsCheckingPayment(true);
     setCheckNotice(null);
     try {
-      const res = await paymentTransactionService.getById(paymentId);
-      if (res.status === 'success') {
+      const paid = await checkIsPaidOnce();
+      if (paid) {
         appointmentService.invalidateCache();
         setIsPaid(true);
         onPaymentSuccess?.();
@@ -107,6 +128,24 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
       setCheckNotice(err?.message || 'Không thể kiểm tra trạng thái thanh toán.');
     } finally {
       setIsCheckingPayment(false);
+    }
+  };
+
+  const handleCancelAndReset = async () => {
+    setIsCancelling(true);
+    setCancelError(null);
+    try {
+      await appointmentService.cancelAppointment(
+        booking.appointmentId,
+        'Bệnh nhân hủy trước khi thanh toán để đặt lịch khác',
+      );
+      setShowCancelModal(false);
+      onCancelSuccess?.();
+      onReset?.();
+    } catch (err: any) {
+      setCancelError(err?.message || 'Không thể hủy lịch hẹn. Vui lòng thử lại.');
+    } finally {
+      setIsCancelling(false);
     }
   };
 
@@ -329,7 +368,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
         )}
 
         <div className="flex flex-wrap items-center justify-center gap-2">
-          {enablePaymentPolling && paymentId && (
+          {canCheckPayment && (
             <button
               type="button"
               onClick={handleCheckPaymentNow}
@@ -447,12 +486,38 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
         Sau khi thanh toán thành công, lịch hẹn sẽ tự động chuyển sang <strong>Đã xác nhận</strong> và gửi hóa đơn PDF + giấy hẹn qua email. Khi đến phòng khám, vui lòng mang theo <strong>CCCD</strong> để lễ tân check-in vào thẳng phòng đo sinh hiệu.
       </div>
 
+      {cancelError && (
+        <div className="flex items-start gap-1.5 text-xs text-rose-200 bg-rose-500/25 px-3 py-2 rounded-xl">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{cancelError}</span>
+        </div>
+      )}
+
       {onReset && (
-        <div className="text-center">
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          {enablePaymentPolling && (
+            <button
+              type="button"
+              onClick={() => {
+                setCancelError(null);
+                setShowCancelModal(true);
+              }}
+              disabled={isCancelling}
+              className="px-5 py-2.5 rounded-full font-bold text-xs uppercase tracking-wider cursor-pointer transition-all bg-rose-500/90 hover:bg-rose-500 text-white disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              {isCancelling ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5" />
+              )}
+              <span>{isCancelling ? 'Đang hủy...' : 'Hủy lịch & Đặt lại'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onReset}
-            className={`px-6 py-2.5 rounded-full font-bold text-xs uppercase tracking-wider cursor-pointer transition-all ${
+            disabled={isCancelling}
+            className={`px-6 py-2.5 rounded-full font-bold text-xs uppercase tracking-wider cursor-pointer transition-all disabled:opacity-50 ${
               isDark
                 ? 'bg-white text-blue-900 hover:bg-yellow-400 hover:text-blue-950'
                 : 'bg-slate-900 text-white hover:bg-slate-800'
@@ -462,6 +527,50 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
           </button>
         </div>
       )}
+
+      <Modal
+        isOpen={showCancelModal}
+        onClose={() => !isCancelling && setShowCancelModal(false)}
+        title="Xác nhận hủy lịch hẹn"
+      >
+        <div className="space-y-4 text-slate-700">
+          <p className="text-xs leading-relaxed">
+            Bạn có chắc chắn muốn hủy lịch hẹn{' '}
+            <strong className="font-mono text-slate-900">{booking.appointmentCode}</strong> để quay lại đặt lịch khám mới không?
+          </p>
+
+          {cancelError && (
+            <div className="flex items-start gap-1.5 text-xs text-rose-700 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xl">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{cancelError}</span>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={() => setShowCancelModal(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            >
+              Giữ lại lịch
+            </button>
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={handleCancelAndReset}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            >
+              {isCancelling ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5" />
+              )}
+              <span>{isCancelling ? 'Đang hủy...' : 'Xác nhận hủy & Đặt lại'}</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };
