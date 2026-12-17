@@ -292,7 +292,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
       await fetchInvoices();
       openPaymentModal(newInvoice);
     } catch (err: any) {
-      alert(err?.message || 'Không thể lập hóa đơn cho ca khám này.');
+      showToast(err?.message || 'Không thể lập hóa đơn cho ca khám này.', 'error');
     } finally {
       setIsQuickGeneratingId(null);
     }

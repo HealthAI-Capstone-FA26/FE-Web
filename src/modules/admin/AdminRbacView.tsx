@@ -102,7 +102,7 @@ export const AdminRbacView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedResourceFilter, setSelectedResourceFilter] = useState<string>('all');
@@ -322,11 +322,15 @@ export const AdminRbacView: React.FC = () => {
       );
 
       setInitialPermissionIds(new Set(selectedPermissionIds));
-      setSuccessToast(`Đã lưu cấu hình phân quyền thành công!`);
-      setTimeout(() => setSuccessToast(null), 4000);
+      setToast({ message: 'Đã lưu cấu hình phân quyền thành công!', type: 'success' });
+      setTimeout(() => setToast(null), 4000);
     } catch (err: any) {
       console.error('Lỗi khi lưu phân quyền:', err);
-      alert(err?.message || 'Lưu cấu hình phân quyền thất bại. Vui lòng thử lại.');
+      setToast({
+        message: err?.message || 'Lưu cấu hình phân quyền thất bại. Vui lòng thử lại.',
+        type: 'error',
+      });
+      setTimeout(() => setToast(null), 4000);
     } finally {
       setIsSaving(false);
     }
@@ -337,10 +341,18 @@ export const AdminRbacView: React.FC = () => {
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Toast Notification */}
-      {successToast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in slide-in-from-bottom-5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-100" />
-          <span>{successToast}</span>
+      {toast && (
+        <div
+          className={`fixed bottom-6 right-6 z-50 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in slide-in-from-bottom-5 ${
+            toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-100 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-100 shrink-0" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
 
