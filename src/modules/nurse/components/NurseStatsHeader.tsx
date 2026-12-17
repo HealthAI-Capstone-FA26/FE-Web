@@ -83,7 +83,7 @@ export const NurseStatsHeader: React.FC<NurseStatsHeaderProps> = ({
           title="Bấm để xem các ca đang chờ đo"
         >
           <div>
-            <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">Chờ đo sinh hiệu</span>
+            <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wider block">Chờ xác nhận</span>
             <div className="text-2xl font-black text-amber-900 mt-1">{pendingCount}</div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">

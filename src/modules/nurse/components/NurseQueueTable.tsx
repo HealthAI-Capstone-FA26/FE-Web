@@ -64,8 +64,25 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
     }
   };
 
-  const getTriageStatusBadge = (triageStatus?: string, rowStatus?: string) => {
-    switch (triageStatus) {
+  const getTriageStatusBadge = (row: NursePatientRow) => {
+    if (row.isVitalLocked || row.status === 'Measured') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          ✓ Đã xác nhận
+        </span>
+      );
+    }
+
+    if (row.vitalSessionId) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
+          <Clock className="w-2.5 h-2.5" />
+          Chờ xác nhận
+        </span>
+      );
+    }
+
+    switch (row.triageStatus) {
       case 'waiting':
         return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
@@ -87,18 +104,8 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
             Đang đo
           </span>
         );
-      case 'done':
-        return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            ✓ Đã đo xong
-          </span>
-        );
       default:
-        return rowStatus === 'Measured' ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            ✓ Đã đo xong
-          </span>
-        ) : (
+        return (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
             Chờ xử lý
           </span>
@@ -141,7 +148,7 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
             Tiếp nhận: {formatTimeWithDate(row.arrivedAt)}
           </span>
           <div className="mt-1">
-            {getTriageStatusBadge(row.triageStatus, row.status)}
+            {getTriageStatusBadge(row)}
           </div>
         </div>
       ),
@@ -218,11 +225,23 @@ export const NurseQueueTable: React.FC<NurseQueueTableProps> = ({
           >
             <Activity className={`w-3.5 h-3.5 ${row.triageStatus === 'in_progress' ? 'animate-pulse' : ''}`} />
             <span>
-              {row.status === 'Measured' || row.triageStatus === 'done'
-                ? 'Đo lại'
-                : row.triageStatus === 'in_progress'
-                ? 'Tiếp tục đo'
-                : 'Đo sinh hiệu'}
+              {row.isVitalLocked ||
+              (row.encounterStatus &&
+                [
+                  'waiting_for_doctor',
+                  'in_progress',
+                  'awaiting_diagnostics',
+                  'diagnostics_in_progress',
+                  'awaiting_review',
+                  'finished',
+                  'cancelled',
+                ].includes(row.encounterStatus))
+                ? 'Xem sinh hiệu'
+                : row.status === 'Measured' || row.vitalSessionId
+                  ? 'Chỉnh sửa'
+                  : row.triageStatus === 'in_progress'
+                    ? 'Tiếp tục đo'
+                    : 'Đo sinh hiệu'}
             </span>
           </button>
         </div>

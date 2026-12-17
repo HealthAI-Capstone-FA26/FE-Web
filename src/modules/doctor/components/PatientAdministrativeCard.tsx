@@ -30,6 +30,7 @@ interface PatientAdministrativeCardProps {
   isStartingAppointment?: boolean;
   onStartConsultation?: () => void;
   onRefreshEncounter?: () => void;
+  onOpenAllergy?: () => void;
   onOpenMedicalHistory?: () => void;
   onNavigateToDiagnosis?: () => void;
   onNavigateToPrescription?: () => void;
@@ -60,6 +61,7 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
   isStartingAppointment,
   onStartConsultation,
   onRefreshEncounter,
+  onOpenAllergy,
   onOpenMedicalHistory,
   onNavigateToDiagnosis,
   onNavigateToPrescription,
@@ -363,7 +365,9 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
                 </button>
               )}
             </>
-          ) : currentAppointment?.status === 'in_progress' || safeEncounterDetail?.status === 'in_progress' ? (
+          ) : (safeEncounterDetail?.status
+              ? safeEncounterDetail.status === 'in_progress'
+              : currentAppointment?.status === 'in_progress') ? (
             <>
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -381,7 +385,9 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
                 </button>
               )}
             </>
-          ) : currentAppointment?.status === 'completed' || safeEncounterDetail?.status === 'finished' ? (
+          ) : (safeEncounterDetail?.status
+              ? safeEncounterDetail.status === 'finished'
+              : currentAppointment?.status === 'completed') ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold">
               <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />
               <span>Đã hoàn tất khám</span>
@@ -442,9 +448,21 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
 
           <div className="space-y-2 text-xs">
             <div className="space-y-1">
-              <div className="flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                <strong className="text-slate-800 text-[11px]">Dị ứng ghi nhận:</strong>
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  <strong className="text-slate-800 text-[11px]">Dị ứng ghi nhận:</strong>
+                </div>
+                {onOpenAllergy && (
+                  <button
+                    type="button"
+                    onClick={onOpenAllergy}
+                    className="text-[10px] text-rose-600 hover:text-rose-800 font-extrabold flex items-center gap-1 cursor-pointer bg-rose-50 hover:bg-rose-100 px-2 py-0.5 rounded border border-rose-200 transition-colors"
+                  >
+                    <ShieldAlert className="w-3 h-3" />
+                    <span>Quản lý dị ứng</span>
+                  </button>
+                )}
               </div>
 
               {isLoadingAllergies && !safeOverview && activeFilteredAllergies.length === 0 ? (

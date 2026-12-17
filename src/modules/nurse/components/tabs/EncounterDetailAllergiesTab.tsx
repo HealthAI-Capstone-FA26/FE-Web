@@ -36,6 +36,7 @@ interface EncounterDetailAllergiesTabProps {
   onError?: (message: string) => void;
   requireConfirmation?: boolean;
   onCountChange?: (count: number) => void;
+  readOnly?: boolean;
 }
 
 export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabProps> = ({
@@ -46,6 +47,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   onError,
   requireConfirmation = false,
   onCountChange,
+  readOnly = false,
 }) => {
   const draftKey = encounterId
     ? `nurse_allergy_draft_${encounterId}`
@@ -71,8 +73,8 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [localFeedback, setLocalFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
-  // Form states: 4 bước tuần tự (khôi phục từ nháp nếu có)
-  const [allergyType, setAllergyType] = useState<AllergyType>(() => readDraft(draftKey)?.allergyType ?? 'food');
+  // Form states: 3 bước tuần tự (khôi phục từ nháp nếu có)
+  const [allergyType, setAllergyType] = useState<AllergyType | ''>(() => readDraft(draftKey)?.allergyType ?? '');
   const [allergenName, setAllergenName] = useState<string>(() => readDraft(draftKey)?.allergenName ?? '');
   const [severity] = useState<AllergySeverity>('mild');
   const [reactionDescription, setReactionDescription] = useState<string>(
@@ -98,7 +100,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
     if (patientId) {
       fetchAllergies();
       const draft = readDraft(draftKey);
-      setAllergyType(draft?.allergyType ?? 'food');
+      setAllergyType(draft?.allergyType ?? '');
       setAllergenName(draft?.allergenName ?? '');
       setReactionDescription(draft?.reactionDescription ?? '');
       setLocalFeedback(null);
@@ -110,7 +112,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
     const hasDraft =
       allergenName.trim() !== '' ||
       reactionDescription.trim() !== '' ||
-      allergyType !== 'food';
+      allergyType !== '';
     try {
       if (!hasDraft) {
         sessionStorage.removeItem(draftKey);
@@ -126,7 +128,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   }, [draftKey, allergyType, allergenName, reactionDescription]);
 
   const executeSaveAllergy = async () => {
-    if (!patientId || !allergenName.trim()) return;
+    if (!patientId || !allergyType || !allergenName.trim()) return;
     try {
       setIsSubmitting(true);
       setLocalFeedback(null);
@@ -135,6 +137,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
         allergenName: allergenName.trim(),
         severity,
         reactionDescription: reactionDescription.trim() || undefined,
+        encounterId,
       });
 
       const successMsg = `Đã ghi nhận dị ứng "${allergenName.trim()}" cho bệnh nhân ${patientName || ''}!`;
@@ -142,7 +145,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       if (onSuccess) onSuccess(successMsg);
 
       // Reset form & xóa nháp sau khi lưu thành công
-      setAllergyType('food');
+      setAllergyType('');
       setAllergenName('');
       setReactionDescription('');
       if (draftKey) {
@@ -169,6 +172,13 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
     e.preventDefault();
     if (!patientId) return;
 
+    if (!allergyType) {
+      const msg = 'Vui lòng chọn loại dị ứng trước khi lưu!';
+      setLocalFeedback({ message: msg, type: 'error' });
+      if (onError) onError(msg);
+      return;
+    }
+
     if (!allergenName.trim()) {
       const msg = 'Vui lòng điền nội dung / tác nhân dị ứng!';
       setLocalFeedback({ message: msg, type: 'error' });
@@ -185,8 +195,9 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   };
 
   const handleUpdateStatus = async (allergyId: string, newStatus: AllergyStatus) => {
+    if (readOnly) return;
     try {
-      await patientAllergyService.updateStatus(allergyId, newStatus);
+      await patientAllergyService.updateStatus(allergyId, newStatus, encounterId);
       const msg = 'Đã cập nhật trạng thái dị ứng!';
       setLocalFeedback({ message: msg, type: 'success' });
       if (onSuccess) onSuccess(msg);
@@ -260,73 +271,71 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
         </div>
       )}
 
-      {/* Form Ghi nhận dị ứng: 4 bước tuần tự */}
-      <form onSubmit={handleSubmitAllergy} className="p-4 bg-rose-50/50 border border-rose-200/80 rounded-2xl space-y-3.5 shadow-2xs">
-        <div className="flex items-center gap-2 text-rose-900 font-extrabold text-xs">
-          <ShieldAlert className="w-4 h-4 text-rose-600" />
-          <span>Khai Báo Dị Ứng Bệnh Nhân</span>
+      {/* Form Ghi nhận dị ứng: ẩn/khóa khi đã xác nhận hoàn tất sinh hiệu */}
+      {readOnly ? (
+        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>Sinh hiệu đã được xác nhận hoàn tất và khóa — điều dưỡng không thể chỉnh sửa dị ứng của ca khám này.</span>
+        </div>
+      ) : (
+      <form onSubmit={handleSubmitAllergy} className="p-4 bg-rose-50/50 border border-rose-200/80 rounded-2xl space-y-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-extrabold text-rose-900 flex items-center gap-2 text-xs">
+            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Khai Báo Dị Ứng Bệnh Nhân</span>
+          </h4>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          {/* 1. Chọn nhanh loại dị ứng */}
-          <div className="space-y-1.5 sm:col-span-2">
-            <label className="font-bold text-slate-800 text-[11px] block">
-              1. Loại dị ứng (*):
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { value: 'food' as AllergyType, label: 'Thực phẩm' },
-                { value: 'drug' as AllergyType, label: 'Thuốc / Kháng sinh' },
-                { value: 'environmental' as AllergyType, label: 'Môi trường / Dị nguyên khác' },
-                { value: 'other' as AllergyType, label: 'Tác nhân khác' },
-              ].map((opt) => {
-                const isSelected = allergyType === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setAllergyType(opt.value)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300 hover:bg-rose-50/70'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        <div className="space-y-1 pt-1">
+          <label className="font-bold text-slate-800 text-[11px] block">
+            1. Loại dị ứng (*):
+          </label>
+          <select
+            required
+            value={allergyType}
+            onChange={(e) => {
+              setAllergyType(e.target.value as AllergyType | '');
+              if (localFeedback?.type === 'error') setLocalFeedback(null);
+            }}
+            className={`w-full p-2.5 rounded-xl border border-slate-200 text-xs font-bold bg-white outline-none focus:border-rose-500 ${
+              allergyType === '' ? 'text-slate-500' : 'text-slate-800'
+            }`}
+          >
+            <option value="" disabled className="text-slate-400 bg-white">
+              -- Chọn loại dị ứng --
+            </option>
+            <option value="food" className="text-slate-800 bg-white font-semibold">Thực phẩm</option>
+            <option value="drug" className="text-slate-800 bg-white font-semibold">Thuốc / Kháng sinh</option>
+            <option value="environmental" className="text-slate-800 bg-white font-semibold">Môi trường / Dị nguyên khác</option>
+            <option value="other" className="text-slate-800 bg-white font-semibold">Tác nhân khác</option>
+          </select>
+        </div>
 
-          {/* 2. Điền nội dung / Tên tác nhân dị ứng */}
-          <div className="space-y-1">
-            <label className="font-bold text-slate-800 text-[11px] block">
-              2. Nội dung / Tên dị ứng (*):
-            </label>
-            <input
-              type="text"
-              value={allergenName}
-              onChange={(e) => setAllergenName(e.target.value)}
-              placeholder="Ví dụ: dị ứng tôm, penicillin, đậu phộng..."
-              required
-              className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-extrabold outline-none focus:border-rose-500 text-xs text-slate-900"
-            />
-          </div>
+        <div className="space-y-1">
+          <label className="font-bold text-slate-800 text-[11px] block">
+            2. Nội dung / Tên dị ứng (*):
+          </label>
+          <input
+            type="text"
+            value={allergenName}
+            onChange={(e) => setAllergenName(e.target.value)}
+            placeholder="Ví dụ: dị ứng tôm, penicillin, đậu phộng..."
+            required
+            className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-semibold outline-none focus:border-rose-500 text-xs text-slate-900"
+          />
+        </div>
 
-          {/* 3. Input Ghi nội dung phản ứng */}
-          <div className="space-y-1">
-            <label className="font-bold text-slate-800 text-[11px] block">
-              3. Nội dung phản ứng <span className="font-normal text-slate-500">(nếu không có thì để trống)</span>:
-            </label>
-            <input
-              type="text"
-              value={reactionDescription}
-              onChange={(e) => setReactionDescription(e.target.value)}
-              placeholder="Ví dụ: nổi mề đay, khó thở, ngứa họng..."
-              className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-medium outline-none focus:border-rose-500 text-xs text-slate-800"
-            />
-          </div>
+        <div className="space-y-1">
+          <label className="font-bold text-slate-800 text-[11px] block">
+            3. Nội dung phản ứng <span className="font-normal text-slate-500">(nếu không có thì để trống)</span>:
+          </label>
+          <input
+            type="text"
+            value={reactionDescription}
+            onChange={(e) => setReactionDescription(e.target.value)}
+            placeholder="Ví dụ: nổi mề đay, khó thở, ngứa họng..."
+            className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-semibold outline-none focus:border-rose-500 text-xs text-slate-800"
+          />
         </div>
 
         <div className="flex justify-end pt-1">
@@ -344,6 +353,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
           </button>
         </div>
       </form>
+      )}
 
       {/* Lịch sử ghi nhận dị ứng */}
       <div className="space-y-3 pt-2">
@@ -383,6 +393,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
                       </span>
                     </div>
 
+                    {!readOnly && (
                     <div className="flex items-center gap-1.5">
                       {item.status === 'active' && (
                         <button
@@ -403,6 +414,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
                         </button>
                       )}
                     </div>
+                    )}
                   </div>
 
                   {parsedItems.length === 0 ? (
@@ -473,7 +485,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
             Vui lòng kiểm tra lại thông tin dị ứng trước khi lưu vào hồ sơ bệnh nhân:
           </p>
           <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
-            <div><span className="font-bold text-slate-600">Loại dị ứng:</span> {getTypeBadge(allergyType)}</div>
+            <div><span className="font-bold text-slate-600">Loại dị ứng:</span> {allergyType ? getTypeBadge(allergyType) : null}</div>
             <div><span className="font-bold text-slate-600">Tác nhân:</span> <strong className="text-slate-900">{allergenName.trim()}</strong></div>
             <div><span className="font-bold text-slate-600">Mức độ:</span> {getSeverityBadge(severity)}</div>
             {reactionDescription.trim() && (

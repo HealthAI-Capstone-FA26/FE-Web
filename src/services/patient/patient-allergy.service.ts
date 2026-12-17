@@ -234,7 +234,10 @@ export const patientAllergyService = {
 
     return apiFetch<PatientAllergyItem>(`/patients/${patientId}/allergies`, {
       method: 'POST',
-      body: JSON.stringify({ allergyText: (allergyText || 'Chưa ghi nhận dị ứng').trim() }),
+      body: JSON.stringify({
+        allergyText: (allergyText || 'Chưa ghi nhận dị ứng').trim(),
+        ...(payload.encounterId ? { encounterId: payload.encounterId } : {}),
+      }),
     });
   },
 
@@ -252,11 +255,15 @@ export const patientAllergyService = {
   // PATCH /api/v1/allergies/:id/status
   async updateStatus(
     allergyId: string,
-    status: AllergyStatus
+    status: AllergyStatus,
+    encounterId?: string,
   ): Promise<PatientAllergyItem> {
     return apiFetch<PatientAllergyItem>(`/allergies/${allergyId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(encounterId ? { encounterId } : {}),
+      }),
     });
   },
 };

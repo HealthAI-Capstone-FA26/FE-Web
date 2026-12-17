@@ -249,7 +249,9 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   };
 
   // Parse chỉ số từ phiên đo gần nhất của Encounter
-  const parseSessionVitals = (encounter: EncounterItem): { vitals?: ParsedVitals; vitalSessionId?: string } => {
+  const parseSessionVitals = (
+    encounter: EncounterItem,
+  ): { vitals?: ParsedVitals; vitalSessionId?: string; isVitalLocked?: boolean } => {
     const sessions = encounter.vitalSignSessions;
     if (!sessions || sessions.length === 0) return {};
 
@@ -283,6 +285,7 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
 
     return {
       vitalSessionId: latest.vitalSessionId,
+      isVitalLocked: Boolean((latest as { isLocked?: boolean }).isLocked),
       vitals: {
         pulse,
         bpSystolic,
@@ -308,8 +311,10 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
 
     const rowsFromTriage: NursePatientRow[] = triageEntries.map((entry) => {
       const enc = encMap.get(entry.encounterId) || (entry.encounter as any) || {};
-      const { vitals, vitalSessionId } = parseSessionVitals(enc);
-      const isMeasured = entry.status === 'done' || !!vitals;
+      const { vitals, vitalSessionId, isVitalLocked } = parseSessionVitals(enc);
+      const isConfirmed =
+        Boolean(isVitalLocked) ||
+        (entry.status === 'done' && Boolean(enc.status) && enc.status !== 'registered');
 
       const p = enc.patient || entry.encounter?.patient;
       const dept = enc.department || entry.encounter?.department;
@@ -332,7 +337,7 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
           ? `${enc.doctor.title ? `${enc.doctor.title} ` : ''}${enc.doctor.fullName}`
           : 'Bác sĩ trực',
         arrivedAt: enc.arrivedAt || entry.createdAt,
-        status: isMeasured ? 'Measured' : 'Pending',
+        status: isConfirmed ? 'Measured' : 'Pending',
         vitalSessionId,
         vitals,
         chiefComplaint: enc.chiefComplaint || entry.encounter?.chiefComplaint,
@@ -341,6 +346,8 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
         queueOrder: entry.queueOrder,
         triageStatus: entry.status,
         assignedNurseUserId: entry.assignedNurseUserId,
+        encounterStatus: enc.status,
+        isVitalLocked,
       };
     });
 
@@ -383,15 +390,9 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   const filteredData = useMemo(() => {
     switch (filterTab) {
       case 'waiting':
-        return scopedData.filter(
-          (r) =>
-            r.triageStatus === 'waiting' ||
-            r.triageStatus === 'called' ||
-            r.triageStatus === 'in_progress' ||
-            r.status === 'Pending'
-        );
+        return scopedData.filter((r) => r.status === 'Pending');
       case 'done':
-        return scopedData.filter((r) => r.triageStatus === 'done' || r.status === 'Measured');
+        return scopedData.filter((r) => r.status === 'Measured');
       case 'abnormal':
         return scopedData.filter((r) => r.vitals?.isAbnormal);
       default:
@@ -402,8 +403,8 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
   // Thống kê nhanh (theo phạm vi ngày đang chọn)
   const stats = useMemo(() => {
     const total = scopedData.length;
-    const pending = scopedData.filter((r) => r.status === 'Pending' || r.triageStatus === 'waiting').length;
-    const measured = scopedData.filter((r) => r.status === 'Measured' || r.triageStatus === 'done').length;
+    const pending = scopedData.filter((r) => r.status === 'Pending').length;
+    const measured = scopedData.filter((r) => r.status === 'Measured').length;
     const abnormal = scopedData.filter((r) => r.vitals?.isAbnormal).length;
     return { total, pending, measured, abnormal };
   }, [scopedData]);
@@ -586,7 +587,7 @@ export const NurseQueueView: React.FC<NurseQueueViewProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
                 }`}
             >
-              Chờ đo sinh hiệu ({stats.pending})
+              Chờ xác nhận ({stats.pending})
             </button>
             <button
               type="button"

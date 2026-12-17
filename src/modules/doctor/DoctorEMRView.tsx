@@ -9,6 +9,7 @@ import {
   type NursePatientRow,
 } from '../../services/encounter/encounter.service';
 import { NurseMedicalHistoryModal } from '../nurse/components/NurseMedicalHistoryModal';
+import { EncounterDetailAllergiesTab } from '../nurse/components/tabs/EncounterDetailAllergiesTab';
 import {
   patientAllergyService,
   type PatientAllergyItem,
@@ -103,6 +104,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   });
 
   const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
+  const [isAllergyModalOpen, setIsAllergyModalOpen] = useState<boolean>(false);
 
   // Tab con nội bộ: 'clinical_exam' (Khám lâm sàng & Chẩn đoán sơ bộ) | 'test_orders' (Chỉ định CLS & Phiếu xét nghiệm)
   const [activeSubTab, setActiveSubTab] = useState<'clinical_exam' | 'test_orders'>('clinical_exam');
@@ -1368,7 +1370,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
               activeAllergies={activeAllergies}
               isLoadingAllergies={isLoadingAllergies}
               isLoadingOverview={isLoadingOverview}
-              onOpenMedicalHistory={() => setIsMedicalHistoryModalOpen(true)}
+              onOpenAllergy={!isEncounterClosed && !isLockedBeforeExamStart ? () => setIsAllergyModalOpen(true) : undefined}
+              onOpenMedicalHistory={!isEncounterClosed && !isLockedBeforeExamStart ? () => setIsMedicalHistoryModalOpen(true) : undefined}
               displayBp={displayBp}
               displayHr={displayHr}
               displaySpo2={displaySpo2}
@@ -1727,6 +1730,45 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
         onClose={() => setIsMedicalHistoryModalOpen(false)}
         patientRow={currentPatientAsNurseRow}
       />
+
+      {/* Modal Dị ứng bệnh nhân (Bác sĩ có thể xem/bổ sung trong lúc khám) */}
+      <Modal
+        isOpen={isAllergyModalOpen}
+        onClose={() => setIsAllergyModalOpen(false)}
+        maxWidth="2xl"
+        title={`Quản Lý Dị Ứng: ${currentPatient?.name || ''}`}
+        subtitle={activeEncounterId ? `Mã ca: ${currentPatient?.encounterCode || activeEncounterId}` : undefined}
+        footer={
+          <button
+            type="button"
+            onClick={() => setIsAllergyModalOpen(false)}
+            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none transition-colors"
+          >
+            Đóng
+          </button>
+        }
+      >
+        {currentPatient?.patientId && (
+          <EncounterDetailAllergiesTab
+            patientId={currentPatient.patientId}
+            patientName={currentPatient.name}
+            encounterId={activeEncounterId || undefined}
+            readOnly={isEncounterClosed}
+            onSuccess={() => {
+              const patId = currentPatient?.patientId;
+              if (patId) {
+                patientAllergyService.getAllergies(patId).then((list) => {
+                  const arr = Array.isArray(list) ? list : [];
+                  setPatientAllergiesState({ patientId: patId, list: arr });
+                  if (activeEncounterId && encounterCacheRef.current[activeEncounterId]) {
+                    encounterCacheRef.current[activeEncounterId].allergies = arr;
+                  }
+                }).catch(() => {});
+              }
+            }}
+          />
+        )}
+      </Modal>
 
       {/* Doctor Resolve Exception Modal */}
       <ResolveExceptionModal

@@ -125,6 +125,8 @@ export interface NursePatientRow {
   queueOrder?: number;
   triageStatus?: string;
   assignedNurseUserId?: string;
+  encounterStatus?: string;
+  isVitalLocked?: boolean;
 }
 
 export type VerificationMethod = 'national_id_card' | 'birth_certificate';
