@@ -2,8 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Clock,
   ShieldAlert,
-  CheckCircle2,
-  RefreshCw,
   Loader2,
   AlertTriangle,
   History,
@@ -13,7 +11,6 @@ import { Badge } from '../../../components/common/Badge';
 import {
   vitalService,
   type VitalSignSessionResponse,
-  type DetectAlertsResponse,
 } from '../../../services/vital/vital.service';
 import type { NursePatientRow } from '../../../services/encounter/encounter.service';
 
@@ -30,15 +27,12 @@ export const NurseVitalHistoryModal: React.FC<NurseVitalHistoryModalProps> = ({
 }) => {
   const [sessions, setSessions] = useState<VitalSignSessionResponse[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [detectingSessionId, setDetectingSessionId] = useState<string | null>(null);
-  const [detectionResult, setDetectionResult] = useState<DetectAlertsResponse | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const fetchHistory = useCallback(async () => {
     if (!patientRow?.encounterId) return;
     setIsLoading(true);
     setStatusMessage(null);
-    setDetectionResult(null);
     try {
       const data = await vitalService.getVitalSessions(patientRow.encounterId);
       setSessions(Array.isArray(data) ? data : []);
@@ -55,21 +49,6 @@ export const NurseVitalHistoryModal: React.FC<NurseVitalHistoryModalProps> = ({
       fetchHistory();
     }
   }, [isOpen, patientRow, fetchHistory]);
-
-  const handleRunDetectAlerts = async (sessionId: string) => {
-    try {
-      setDetectingSessionId(sessionId);
-      const res = await vitalService.detectAlerts(sessionId);
-      setDetectionResult(res);
-      // Refresh list to update any isAbnormal badges
-      await fetchHistory();
-    } catch (err: any) {
-      console.error('Lỗi khi chạy detect-alerts:', err);
-      setStatusMessage(err.message || 'Không thể chạy lại phát hiện cảnh báo');
-    } finally {
-      setDetectingSessionId(null);
-    }
-  };
 
   if (!patientRow) return null;
 
@@ -94,26 +73,6 @@ export const NurseVitalHistoryModal: React.FC<NurseVitalHistoryModalProps> = ({
           <div className="p-3 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{statusMessage}</span>
-          </div>
-        )}
-
-        {/* Kết quả Detect Alerts nếu vừa bấm */}
-        {detectionResult && (
-          <div className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-2 animate-in fade-in">
-            <div className="flex items-center justify-between">
-              <span className="font-extrabold text-indigo-900 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-indigo-600" />
-                Kết Quả Chạy Phân Tích Cảnh Báo (AI & Rule-based)
-              </span>
-              <Badge variant={detectionResult.abnormalCount > 0 ? 'critical' : 'normal'} size="sm">
-                {detectionResult.abnormalCount > 0
-                  ? `${detectionResult.abnormalCount} Bất thường`
-                  : 'Bình thường'}
-              </Badge>
-            </div>
-            <div className="text-[11px] text-indigo-700">
-              Tổng số chỉ số kiểm tra: <strong>{detectionResult.totalObservations}</strong>
-            </div>
           </div>
         )}
 
@@ -161,20 +120,6 @@ export const NurseVitalHistoryModal: React.FC<NurseVitalHistoryModalProps> = ({
                       <Badge variant={hasAbnormal ? 'critical' : 'normal'} size="sm">
                         {hasAbnormal ? 'Cảnh báo bất thường' : 'Chỉ số bình thường'}
                       </Badge>
-                      <button
-                        type="button"
-                        onClick={() => handleRunDetectAlerts(session.vitalSessionId)}
-                        disabled={detectingSessionId === session.vitalSessionId}
-                        title="Chạy lại phát hiện bất thường AI/Rule"
-                        className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
-                      >
-                        {detectingSessionId === session.vitalSessionId ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <RefreshCw className="w-3 h-3" />
-                        )}
-                        <span>Quét cảnh báo AI</span>
-                      </button>
                     </div>
                   </div>
 

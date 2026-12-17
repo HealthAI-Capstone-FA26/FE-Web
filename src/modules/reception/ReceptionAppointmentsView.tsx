@@ -25,6 +25,7 @@ import {
   type AppointmentItem,
 } from '../../services/appointment/appointment.service';
 import { ReceptionAppointmentDetailModal } from './components/ReceptionAppointmentDetailModal';
+import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import { ReceptionCancelAppointmentModal } from './components/ReceptionCancelAppointmentModal';
 import { SyncPatientModal } from './components/SyncPatientModal';
@@ -68,6 +69,8 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [selectedAppointmentForConfirm, setSelectedAppointmentForConfirm] =
     useState<AppointmentItem | null>(null);
   const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] =
+    useState<AppointmentItem | null>(null);
+  const [selectedAppointmentForNoShow, setSelectedAppointmentForNoShow] =
     useState<AppointmentItem | null>(null);
   const [isProcessingActionId, setIsProcessingActionId] = useState<string | null>(null);
 
@@ -258,20 +261,20 @@ export const ReceptionAppointmentsView: React.FC = () => {
     setSelectedAppointmentForCheckIn(app);
   };
 
-  // Quick action: No-show (confirmed -> no_show)
-  const handleNoShowAppointment = async (app: AppointmentItem) => {
-    if (
-      !window.confirm(
-        `Xác nhận đánh dấu bệnh nhân "${app.patient?.fullName || app.appointmentCode}" vắng mặt?`
-      )
-    ) {
-      return;
-    }
+  // Open No-show confirmation modal (confirmed -> no_show)
+  const handleNoShowAppointment = (app: AppointmentItem) => {
+    setSelectedAppointmentForNoShow(app);
+  };
+
+  const executeNoShowAppointment = async () => {
+    const app = selectedAppointmentForNoShow;
+    if (!app) return;
 
     try {
       setIsProcessingActionId(app.appointmentId);
       await appointmentService.markNoShowAppointment(app.appointmentId);
       showToast(`Đã ghi nhận vắng mặt cho lịch hẹn ${app.appointmentCode}`);
+      setSelectedAppointmentForNoShow(null);
       fetchAppointments();
     } catch (err: any) {
       console.error('Lỗi khi báo vắng mặt:', err);
@@ -668,13 +671,12 @@ export const ReceptionAppointmentsView: React.FC = () => {
                         </div>
                         <div className="mt-0.5">
                           <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                              app.bookingChannel === 'online'
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${app.bookingChannel === 'online'
                                 ? 'bg-sky-50 text-sky-700 border border-sky-200'
                                 : app.bookingChannel === 'doctor_follow_up'
-                                ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}
+                                  ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              }`}
                           >
                             {app.bookingChannel === 'online' ? (
                               <>
@@ -834,7 +836,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
 
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <div className="w-[244px] mx-auto grid grid-cols-[32px_130px_32px_32px] gap-1.5 items-center">
+                        <div className="flex items-center justify-center gap-1.5">
                           {/* Cột 1: Nút xem chi tiết (Cố định 32px) */}
                           <button
                             type="button"
@@ -878,11 +880,10 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                   type="button"
                                   onClick={() => isToday && handleCheckInAppointment(app)}
                                   disabled={isProcessing || !isToday}
-                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none ${
-                                    isToday
+                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none ${isToday
                                       ? 'text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-50'
                                       : 'text-slate-400 bg-slate-100 cursor-not-allowed border border-slate-200 opacity-60'
-                                  }`}
+                                    }`}
                                   title={
                                     !isToday
                                       ? `Chỉ tiếp nhận check-in trong ngày hôm nay (ngày hẹn: ${formatDateDisplay(app.appointmentDate)})`
@@ -898,12 +899,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                 </button>
                               );
                             })()
-                          ) : app.status === 'checked_in' || app.status === 'in_progress' || app.status === 'completed' ? (
-                            <div className="w-[130px] h-8 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Đã check-in</span>
-                            </div>
-                          ) : !app.patientId && app.suggestedPatientId ? (
+                          ) : app.status === 'checked_in' || app.status === 'in_progress' || app.status === 'completed' ? null : !app.patientId && app.suggestedPatientId ? (
                             <button
                               type="button"
                               onClick={() => setSelectedAppointmentForSync(app)}
@@ -921,39 +917,8 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               <Ticket className="w-3.5 h-3.5 text-teal-600" />
                               <span>Chờ gọi số</span>
                             </div>
-                          ) : (
-                            <div className="w-[130px] h-8" />
-                          )}
+                          ) : null}
 
-                          {/* Cột 3: Nút hủy lịch hẹn (Cố định 32px, liền kề nút chính) */}
-                          {isPending || isConfirmed ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAppointmentForCancel(app)}
-                              disabled={isProcessing}
-                              className="w-8 h-8 flex items-center justify-center p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors border border-rose-200 cursor-pointer bg-white"
-                              title="Hủy lịch hẹn"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <div className="w-8 h-8" />
-                          )}
-
-                          {/* Cột 4: Nút báo vắng mặt (Cố định 32px, ngoài cùng bên phải) */}
-                          {isConfirmed ? (
-                            <button
-                              type="button"
-                              onClick={() => handleNoShowAppointment(app)}
-                              disabled={isProcessing}
-                              className="w-8 h-8 flex items-center justify-center p-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors border border-slate-200 cursor-pointer bg-white"
-                              title="Báo bệnh nhân vắng mặt / không đến"
-                            >
-                              <UserX className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <div className="w-8 h-8" />
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -1121,6 +1086,59 @@ export const ReceptionAppointmentsView: React.FC = () => {
           fetchAppointments();
         }}
       />
+
+      {/* No-Show Confirmation Modal */}
+      <Modal
+        isOpen={!!selectedAppointmentForNoShow}
+        onClose={() => !isProcessingActionId && setSelectedAppointmentForNoShow(null)}
+        maxWidth="md"
+        title="Xác Nhận Báo Vắng Mặt"
+        subtitle={
+          selectedAppointmentForNoShow
+            ? `Mã lịch hẹn: ${selectedAppointmentForNoShow.appointmentCode}`
+            : undefined
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              disabled={!!isProcessingActionId}
+              onClick={() => setSelectedAppointmentForNoShow(null)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer border-none"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={!!isProcessingActionId}
+              onClick={executeNoShowAppointment}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50"
+            >
+              {isProcessingActionId ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserX className="w-3.5 h-3.5" />
+              )}
+              <span>Xác nhận vắng mặt</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-2.5 text-xs text-slate-700">
+          <p className="font-medium text-slate-600">
+            Bạn có chắc chắn muốn đánh dấu vắng mặt cho lịch hẹn của bệnh nhân{' '}
+            <strong className="text-slate-900">
+              {selectedAppointmentForNoShow?.patient?.fullName ||
+                selectedAppointmentForNoShow?.appointmentCode}
+            </strong>
+            ?
+          </p>
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-medium flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>Sau khi xác nhận, trạng thái lịch hẹn sẽ chuyển sang "Vắng mặt" và không thể check-in nữa.</span>
+          </div>
+        </div>
+      </Modal>
 
       {/* Sync Patient Modal (TH1: Khách vãng lai trùng khớp hồ sơ cũ) */}
       <SyncPatientModal

@@ -36,6 +36,7 @@ interface EncounterDetailMedicalHistoryTabProps {
   onError?: (message: string) => void;
   requireConfirmation?: boolean;
   onCountChange?: (count: number) => void;
+  readOnly?: boolean;
 }
 
 const HISTORY_TYPE_LABELS: Record<MedicalHistoryType, { label: string; color: string }> = {
@@ -54,6 +55,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   onError,
   requireConfirmation = false,
   onCountChange,
+  readOnly = false,
 }) => {
   const draftKey = encounterId
     ? `nurse_med_history_draft_${encounterId}`
@@ -77,12 +79,11 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
-  const [activeFilterTab, setActiveFilterTab] = useState<string>('all');
   const [localFeedback, setLocalFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Form states (khôi phục từ nháp nếu có)
-  const [historyType, setHistoryType] = useState<MedicalHistoryType>(
-    () => readDraft(draftKey)?.historyType ?? 'chronic_disease'
+  const [historyType, setHistoryType] = useState<MedicalHistoryType | ''>(
+    () => readDraft(draftKey)?.historyType ?? ''
   );
   const [conditionName, setConditionName] = useState<string>(() => readDraft(draftKey)?.conditionName ?? '');
   const [onsetDate, setOnsetDate] = useState<string>(() => readDraft(draftKey)?.onsetDate ?? '');
@@ -109,7 +110,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
       fetchHistories();
       const draft = readDraft(draftKey);
       setFormError(null);
-      setHistoryType(draft?.historyType ?? 'chronic_disease');
+      setHistoryType(draft?.historyType ?? '');
       setConditionName(draft?.conditionName ?? '');
       setOnsetDate(draft?.onsetDate ?? '');
       setNotes(draft?.notes ?? '');
@@ -123,7 +124,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
       conditionName.trim() !== '' ||
       onsetDate.trim() !== '' ||
       notes.trim() !== '' ||
-      historyType !== 'chronic_disease';
+      historyType !== '';
     try {
       if (!hasDraft) {
         sessionStorage.removeItem(draftKey);
@@ -138,13 +139,8 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
     }
   }, [draftKey, historyType, conditionName, onsetDate, notes]);
 
-  const filteredHistories = histories.filter((item) => {
-    if (activeFilterTab === 'all') return true;
-    return item.historyType === activeFilterTab;
-  });
-
   const executeCreateHistory = async () => {
-    if (!patientId || !conditionName.trim()) return;
+    if (!patientId || !historyType || !conditionName.trim()) return;
 
     try {
       setIsSubmitting(true);
@@ -156,13 +152,14 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
         conditionName: conditionName.trim(),
         onsetDate: onsetDate || undefined,
         notes: notes.trim() || undefined,
+        encounterId,
       });
 
       const successMsg = `Đã ghi nhận tiền sử bệnh "${conditionName.trim()}" cho bệnh nhân!`;
       setLocalFeedback({ message: successMsg, type: 'success' });
       if (onSuccess) onSuccess(successMsg);
 
-      setHistoryType('chronic_disease');
+      setHistoryType('');
       setConditionName('');
       setOnsetDate('');
       setNotes('');
@@ -191,6 +188,11 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
     e.preventDefault();
     if (!patientId) return;
 
+    if (!historyType) {
+      setFormError('Vui lòng chọn loại tiền sử bệnh trước khi lưu.');
+      return;
+    }
+
     if (!conditionName.trim()) {
       setFormError('Vui lòng nhập tên bệnh lý hoặc thủ thuật.');
       return;
@@ -206,8 +208,9 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   };
 
   const handleUpdateStatus = async (historyId: string, newStatus: MedicalHistoryStatus) => {
+    if (readOnly) return;
     try {
-      await patientMedicalHistoryService.updateStatus(historyId, newStatus);
+      await patientMedicalHistoryService.updateStatus(historyId, newStatus, encounterId);
       await fetchHistories();
       const statusLabel =
         newStatus === 'resolved' ? 'Đã ổn định' : newStatus === 'active' ? 'Đang theo dõi' : 'Ngưng theo dõi';
@@ -242,51 +245,53 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
         </div>
       )}
 
-      {/* Form Thêm Mới Tiền Sử Bệnh */}
+      {/* Form Thêm Mới Tiền Sử Bệnh (khóa khi đã xác nhận hoàn tất sinh hiệu) */}
+      {readOnly ? (
+        <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
+          <span>Sinh hiệu đã được xác nhận hoàn tất và khóa — điều dưỡng không thể chỉnh sửa tiền sử bệnh của ca khám này.</span>
+        </div>
+      ) : (
       <form
         onSubmit={handleCreateHistory}
         className="bg-indigo-50/50 p-4 rounded-2xl border border-indigo-200/80 space-y-3 shadow-2xs"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-extrabold text-slate-900 flex items-center gap-2 text-xs">
-            <Plus className="w-4 h-4 text-indigo-600" />
+            <Plus className="w-4 h-4 text-indigo-600 shrink-0" />
             <span>Ghi Nhận Thêm Tiền Sử Bệnh / Can Thiệp Tim Mạch</span>
           </h4>
-          <span className="text-[10px] text-indigo-700 bg-indigo-100/80 px-2.5 py-0.5 rounded-full font-bold">
-            Lưu dài hạn vào EMR
-          </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-1">
-          <div className="sm:col-span-4 space-y-1">
-            <label className="block font-bold text-slate-700 text-[11px]">Loại tiền sử (*):</label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div className="space-y-1">
+            <label className="block font-bold text-slate-700 text-[11px]">1. Loại tiền sử (*):</label>
             <select
+              required
               value={historyType}
-              onChange={(e) => setHistoryType(e.target.value as MedicalHistoryType)}
-              className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 bg-white outline-none focus:border-indigo-600"
+              onChange={(e) => {
+                setHistoryType(e.target.value as MedicalHistoryType | '');
+                if (formError) setFormError(null);
+              }}
+              className={`w-full p-2.5 rounded-xl border border-slate-200 text-xs font-bold bg-white outline-none focus:border-indigo-600 ${
+                historyType === '' ? 'text-slate-500' : 'text-slate-800'
+              }`}
             >
-              <option value="chronic_disease">Bệnh mạn tính</option>
-              <option value="cardiac_procedure">Can thiệp tim mạch</option>
-              <option value="surgery">Phẫu thuật trước đây</option>
-              <option value="family_history">Tiền sử gia đình</option>
-              <option value="risk_factor">Yếu tố nguy cơ</option>
+              <option value="" disabled className="text-slate-400 bg-white">
+                -- Chọn loại tiền sử --
+              </option>
+              <option value="chronic_disease" className="text-slate-800 bg-white font-semibold">Bệnh mạn tính</option>
+              <option value="cardiac_procedure" className="text-slate-800 bg-white font-semibold">Can thiệp tim mạch</option>
+              <option value="surgery" className="text-slate-800 bg-white font-semibold">Phẫu thuật trước đây</option>
+              <option value="family_history" className="text-slate-800 bg-white font-semibold">Tiền sử gia đình</option>
+              <option value="risk_factor" className="text-slate-800 bg-white font-semibold">Yếu tố nguy cơ</option>
             </select>
           </div>
 
-          <div className="sm:col-span-5 space-y-1">
-            <label className="block font-bold text-slate-700 text-[11px]">Tên bệnh lý / Thủ thuật (*):</label>
-            <input
-              type="text"
-              required
-              value={conditionName}
-              onChange={(e) => setConditionName(e.target.value)}
-              placeholder="Ví dụ: Tăng huyết áp độ 2, Đặt stent LAD năm 2022..."
-              className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white outline-none focus:border-indigo-600"
-            />
-          </div>
-
-          <div className="sm:col-span-3 space-y-1">
-            <label className="block font-bold text-slate-700 text-[11px]">Ngày phát hiện / Khởi phát:</label>
+          <div className="space-y-1">
+            <label className="block font-bold text-slate-700 text-[11px]">
+              2. Ngày phát hiện / Khởi phát:
+            </label>
             <input
               type="date"
               value={onsetDate}
@@ -297,8 +302,20 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
         </div>
 
         <div className="space-y-1">
+          <label className="block font-bold text-slate-700 text-[11px]">3. Tên bệnh lý / Thủ thuật (*):</label>
+          <input
+            type="text"
+            required
+            value={conditionName}
+            onChange={(e) => setConditionName(e.target.value)}
+            placeholder="Ví dụ: Tăng huyết áp độ 2, Đặt stent LAD năm 2022..."
+            className="w-full p-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 bg-white outline-none focus:border-indigo-600"
+          />
+        </div>
+
+        <div className="space-y-1">
           <label className="block font-bold text-slate-700 text-[11px]">
-            Ghi chú điều trị / diễn tiến <span className="font-normal text-slate-500">(nếu không có thì để trống)</span>:
+            4. Ghi chú điều trị / diễn tiến <span className="font-normal text-slate-500">(nếu không có thì để trống)</span>:
           </label>
           <input
             type="text"
@@ -336,46 +353,30 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
           </button>
         </div>
       </form>
+      )}
 
-      {/* Bộ Lọc Theo Loại Tiền Sử */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
-        {[
-          { id: 'all', label: `Tất cả (${histories.length})` },
-          { id: 'chronic_disease', label: 'Bệnh mạn tính' },
-          { id: 'cardiac_procedure', label: 'Can thiệp tim mạch' },
-          { id: 'surgery', label: 'Phẫu thuật' },
-          { id: 'family_history', label: 'Gia đình' },
-          { id: 'risk_factor', label: 'Nguy cơ' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveFilterTab(tab.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-              activeFilterTab === tab.id
-                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Tiêu đề Danh Sách Tiền Sử Đã Ghi Nhận (đồng bộ với phần Dị ứng) */}
+      <div className="space-y-3 pt-2">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+          <span className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+            <History className="w-4 h-4 text-slate-500" />
+            <span>Danh Sách Tiền Sử Bệnh Đã Ghi Nhận ({histories.length})</span>
+          </span>
+          {isLoadingList && <Loader2 className="w-4 h-4 text-indigo-600 animate-spin" />}
+        </div>
 
-      {/* Danh Sách Tiền Sử Đã Ghi Nhận */}
-      <div className="space-y-3">
         {isLoadingList ? (
           <div className="p-8 text-center text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
             <span>Đang tải danh sách tiền sử bệnh...</span>
           </div>
-        ) : filteredHistories.length === 0 ? (
-          <div className="p-8 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs">
-            Chưa ghi nhận tiền sử bệnh nào trong danh mục này.
+        ) : histories.length === 0 ? (
+          <div className="p-6 text-center bg-slate-50 border border-dashed border-slate-200 rounded-2xl text-slate-400 text-xs">
+            Bệnh nhân chưa có thông tin tiền sử bệnh nào trong hồ sơ.
           </div>
         ) : (
           <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-            {filteredHistories.map((item) => {
+            {histories.map((item) => {
               const typeBadge = HISTORY_TYPE_LABELS[item.historyType] || {
                 label: item.historyType,
                 color: 'bg-slate-100 text-slate-700',
@@ -411,6 +412,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
                       {isActive ? 'Đang theo dõi' : isResolved ? 'Đã ổn định' : 'Ngưng theo dõi'}
                     </Badge>
 
+                    {!readOnly && (
                     <div className="flex items-center gap-1">
                       {isActive && (
                         <button
@@ -443,6 +445,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
                         </button>
                       )}
                     </div>
+                    )}
                   </div>
                 </div>
               );
@@ -487,7 +490,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
           <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
             <div>
               <span className="font-bold text-slate-600">Phân loại:</span>{' '}
-              <span className="font-bold text-indigo-800">{HISTORY_TYPE_LABELS[historyType]?.label || historyType}</span>
+              <span className="font-bold text-indigo-800">{historyType ? (HISTORY_TYPE_LABELS[historyType]?.label || historyType) : ''}</span>
             </div>
             <div>
               <span className="font-bold text-slate-600">Bệnh lý / Thủ thuật:</span>{' '}
