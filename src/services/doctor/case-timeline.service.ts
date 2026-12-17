@@ -102,7 +102,8 @@ export interface CaseTimelineResponse {
   };
   allergies?: Array<{
     allergyId: string;
-    allergenName: string;
+    allergyText?: string;
+    allergenName?: string;
     reaction?: string;
     severity?: string;
     status: string;

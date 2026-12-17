@@ -203,9 +203,6 @@ export const DoctorScheduleDetailModal: React.FC<DoctorScheduleDetailModalProps>
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Dữ liệu chi tiết thời gian thực từ <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-slate-700">GET /doctor-schedules/{activeSchedule.scheduleId.slice(0, 8)}...</code>
-            </p>
           </div>
 
           <div className="flex items-center gap-1">

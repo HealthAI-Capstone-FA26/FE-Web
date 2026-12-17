@@ -21,7 +21,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { TimelineEvent, TimelineEventType } from '../../../services/doctor/case-timeline.service';
 import { resolveAttachmentUrl } from '../../../services/lab/lab-result.service';
 import { formatServiceName } from '../../../utils/serviceName';
-import { TIMELINE_TYPE_META, type IndexedTimelineEvent } from '../emrTimeline.utils';
+import {
+  sortVitalObservations,
+  TIMELINE_TYPE_META,
+  type IndexedTimelineEvent,
+} from '../emrTimeline.utils';
 import { formatFindingSentence, parseStepFindings } from './cardiacExamConfig';
 import type { ExamStep } from './cardiacExamConfig';
 
@@ -325,7 +329,7 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
 
                 {event.type === 'vital_sign_session' && data.observations && (
                   <div className="flex flex-wrap gap-1.5">
-                    {data.observations.map((obs, idx) => {
+                    {sortVitalObservations(data.observations).map((obs, idx) => {
                       const abn = Boolean(obs.isAbnormal);
                       const flag = (obs.abnormalFlag || '').toLowerCase();
                       const showDown = flag === 'low' || flag === 'l';

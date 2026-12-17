@@ -120,7 +120,8 @@ const getLocalDateString = (d: Date = new Date()): string => {
 };
 
 const ReceptionQueueCallingBoard: React.FC = () => {
-  const [selectedDate, setSelectedDate] = useState<string>(getLocalDateString());
+  const todayStr = getLocalDateString();
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [selectedCounter, setSelectedCounter] = useState<string>('Quầy 01');
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'all' | 'waiting' | 'called' | 'done' | 'closed'>('waiting');
@@ -911,10 +912,18 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               <input
                 type="date"
                 value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
+                max={todayStr}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  if (!nextDate || nextDate > todayStr) {
+                    setSelectedDate(todayStr);
+                    return;
+                  }
+                  setSelectedDate(nextDate);
+                }}
                 aria-label="Chọn ngày hàng đợi"
                 className="bg-transparent text-xs font-semibold text-slate-700 outline-none cursor-pointer tabular-nums"
-                title="Chọn ngày hàng đợi khám"
+                title="Chọn ngày hàng đợi khám (tối đa hôm nay)"
               />
             </div>
 

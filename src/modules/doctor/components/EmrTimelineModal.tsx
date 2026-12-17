@@ -17,7 +17,10 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { TimelineEvent } from '../../../services/doctor/case-timeline.service';
 import type { PostTestTimelineResponse } from '../../../services/doctor/post-test-consultation.service';
-import { formatAllergySummary } from '../../../services/patient/patient-allergy.service';
+import {
+  formatAllergySummary,
+  parseAllergiesFromText,
+} from '../../../services/patient/patient-allergy.service';
 import {
   buildIndexedEvents,
   calculateAgeLabel,
@@ -278,18 +281,27 @@ export const EmrTimelineModal: React.FC<EmrTimelineModalProps> = ({
             {/* 2. Dải cảnh báo y khoa (Dị ứng & Tiền sử bệnh) */}
             {(activeAllergies.length > 0 || medicalHistories.length > 0) && (
               <div className="shrink-0 px-4 sm:px-6 py-2.5 bg-slate-50/90 border-b border-slate-200/70 flex items-center gap-2 overflow-x-auto no-scrollbar">
-                {activeAllergies.map((al) => (
-                  <span
-                    key={al.allergyId}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap shrink-0"
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                    <span>
-                      Dị ứng: {formatAllergySummary(al.allergenName)}
-                      {al.severity ? ` (${al.severity})` : ''}
+                {activeAllergies.map((al) => {
+                  const rawAllergy = al.allergyText || al.allergenName || '';
+                  const parsedNames = parseAllergiesFromText(rawAllergy)
+                    .map((item) => item.name)
+                    .filter(Boolean);
+                  const shortAllergy =
+                    parsedNames.length > 0
+                      ? parsedNames.join(', ')
+                      : rawAllergy.trim() || 'Chưa ghi nhận dị ứng';
+
+                  return (
+                    <span
+                      key={al.allergyId}
+                      title={formatAllergySummary(rawAllergy)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap shrink-0"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>Dị ứng: {shortAllergy}</span>
                     </span>
-                  </span>
-                ))}
+                  );
+                })}
                 {medicalHistories.map((mh) => (
                   <span
                     key={mh.historyId}

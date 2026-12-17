@@ -30,6 +30,7 @@ import { ReceptionCancelAppointmentModal } from './components/ReceptionCancelApp
 import { SyncPatientModal } from './components/SyncPatientModal';
 import { Badge } from '../../components/common/Badge';
 import { ConfirmMainPatientModal } from './components/ConfirmMainPatientModal';
+import { ReceptionCheckInModal } from './components/ReceptionCheckInModal';
 import { formatTicketCode, getLocalDateString } from '../../utils/booking.utils';
 
 type DatePreset = 'today' | 'tomorrow' | 'this_week' | 'all' | 'custom';
@@ -61,6 +62,8 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [selectedAppointmentForConfirmMain, setSelectedAppointmentForConfirmMain] =
     useState<AppointmentItem | null>(null);
   const [selectedAppointmentForConfirm, setSelectedAppointmentForConfirm] =
+    useState<AppointmentItem | null>(null);
+  const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] =
     useState<AppointmentItem | null>(null);
   const [isProcessingActionId, setIsProcessingActionId] = useState<string | null>(null);
 
@@ -246,22 +249,9 @@ export const ReceptionAppointmentsView: React.FC = () => {
     }
   };
 
-  // Quick action: Check-in Appointment (confirmed -> checked_in + issue QueueTicket)
-  const handleCheckInAppointment = async (app: AppointmentItem) => {
-    try {
-      setIsProcessingActionId(app.appointmentId);
-      const res = await appointmentService.checkInAppointment(app.appointmentId);
-      const ticketNumber = res.queueTicket?.ticketNumber || 'A...';
-      showToast(
-        `Tiếp nhận thành công cho ${app.patient?.fullName || 'bệnh nhân'}! Số phiếu khám: ${ticketNumber}`
-      );
-      fetchAppointments();
-    } catch (err: any) {
-      console.error('Lỗi khi tiếp nhận/check-in:', err);
-      showToast(err.message || 'Không thể tiếp nhận/check-in lịch hẹn', 'error');
-    } finally {
-      setIsProcessingActionId(null);
-    }
+  // Action: Open Check-in modal (CCCD + SĐT + Consent đối chiếu tại quầy)
+  const handleCheckInAppointment = (app: AppointmentItem) => {
+    setSelectedAppointmentForCheckIn(app);
   };
 
   // Quick action: No-show (confirmed -> no_show)
@@ -853,7 +843,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                             >
                               Chờ thu phí
                             </span>
-                          ) : isConfirmed && !app.queueTicket ? (
+                          ) : (isConfirmed || (app.appointmentType === 'follow_up' && isPending)) && !app.queueTicket ? (
                             (() => {
                               const todayStr = getLocalDateString();
                               const appDateStr = (app.appointmentDate || '').slice(0, 10);
@@ -1081,6 +1071,17 @@ export const ReceptionAppointmentsView: React.FC = () => {
         onConfirmMain={(app) => {
           setSelectedAppointmentForDetail(null);
           setSelectedAppointmentForConfirmMain(app);
+        }}
+      />
+
+      {/* Check-in Modal (đối chiếu CCCD + SĐT + Consent tại quầy) */}
+      <ReceptionCheckInModal
+        isOpen={!!selectedAppointmentForCheckIn}
+        appointment={selectedAppointmentForCheckIn}
+        onClose={() => setSelectedAppointmentForCheckIn(null)}
+        onSuccess={(msg) => {
+          showToast(msg);
+          fetchAppointments();
         }}
       />
 
