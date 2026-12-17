@@ -559,37 +559,16 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
                 <FileText className="w-4 h-4 text-amber-600" />
-                <span>Lý Do Khám & Triệu Chứng Ban Đầu</span>
+                <span>Lý Do Khám &amp; Triệu Chứng Ban Đầu</span>
               </div>
-              {typeof encounter?.chiefComplaint?.painLevel === 'number' && (
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${encounter.chiefComplaint.painLevel >= 7
-                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                    : encounter.chiefComplaint.painLevel >= 4
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                    }`}
-                >
-                  🔥 Mức đau: {encounter.chiefComplaint.painLevel}/10
-                </span>
-              )}
             </div>
 
             {encounter?.chiefComplaint ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-0.5 text-slate-800">
-                <div>
+                <div className="sm:col-span-2">
                   <span className="text-[11px] font-bold text-slate-400 block">Lý do đến khám:</span>
                   <span className="text-sm font-extrabold text-slate-900">
                     {encounter.chiefComplaint.reasonForVisit || appointment.reasonForVisit || 'Khám bệnh'}
-                  </span>
-                </div>
-
-                <div>
-                  <span className="text-[11px] font-bold text-slate-400 block">Ngày bắt đầu triệu chứng:</span>
-                  <span className="font-semibold text-slate-800">
-                    {encounter.chiefComplaint.symptomOnsetDate
-                      ? encounter.chiefComplaint.symptomOnsetDate.slice(0, 10)
-                      : 'Chưa ghi nhận'}
                   </span>
                 </div>
 
@@ -1014,21 +993,6 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               </button>
             )}
 
-            {/* TH2 & 3: Nút xác thực draft sang main (chỉ hiện cho lịch online/guest; walk_in tự chuyển khi thu tiền) */}
-            {appointment.patient?.status === 'draft' && appointment.bookingChannel !== 'walk_in' && onConfirmMain && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onConfirmMain(appointment);
-                }}
-                className="px-3.5 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
-              >
-                <User className="w-4 h-4 text-emerald-600" />
-                <span>Xác Thực Hồ Sơ (Draft → Main)</span>
-              </button>
-            )}
-
             {appointment.status === 'pending' && appointment.bookingChannel !== 'walk_in' && appointment.patientId && onConfirm && (
               <button
                 type="button"
@@ -1040,20 +1004,6 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Xác Nhận Lịch</span>
-              </button>
-            )}
-
-            {appointment.status === 'confirmed' && appointment.patientId && !appointment.queueTicket && onCheckIn && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onCheckIn(appointment);
-                }}
-                className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all shadow-md flex items-center gap-1.5 border-none cursor-pointer"
-              >
-                <ArrowRight className="w-4 h-4" />
-                <span>Tiếp Nhận & Check-in (Cấp STT)</span>
               </button>
             )}
           </div>

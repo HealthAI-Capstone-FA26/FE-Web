@@ -130,8 +130,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
   const [customSymptom, setCustomSymptom] = useState('');
-  const [painLevel, setPainLevel] = useState<number>(0);
-  const [symptomOnsetDate, setSymptomOnsetDate] = useState<string>(formatDateToYMD(new Date()));
   const [existingComplaint, setExistingComplaint] = useState<ChiefComplaintResponse | null>(null);
 
   // Submit & Alert states
@@ -183,15 +181,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
         if (isMounted && data) {
           setExistingComplaint(data);
           setChiefComplaint(data.reasonForVisit || '');
-          if (data.painLevel !== undefined && data.painLevel !== null) {
-            setPainLevel(data.painLevel);
-          }
-          if (data.symptomOnsetDate) {
-            const parsedDate = new Date(data.symptomOnsetDate);
-            if (!isNaN(parsedDate.getTime())) {
-              setSymptomOnsetDate(formatDateToYMD(parsedDate));
-            }
-          }
           if (data.symptoms) {
             const list = data.symptoms
               .split(/[,;\n]+/)
@@ -237,13 +226,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
     setSelectedSymptoms(selectedSymptoms.filter((s) => s !== item));
   };
 
-  // Quick onset date presets
-  const setQuickDate = (daysAgo: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() - daysAgo);
-    setSymptomOnsetDate(formatDateToYMD(d));
-  };
-
   // Submit Handler
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -273,8 +255,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
       const payload = {
         reasonForVisit: chiefComplaint.trim(),
         symptoms: selectedSymptoms.length > 0 ? selectedSymptoms.join(', ') : undefined,
-        symptomOnsetDate: symptomOnsetDate ? new Date(symptomOnsetDate).toISOString() : undefined,
-        painLevel: painLevel,
         inputChannel: 'online_pre_visit' as const,
       };
 
@@ -291,9 +271,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
       setIsSubmitting(false);
     }
   };
-
-  const painVisual = useMemo(() => getPainVisual(painLevel), [painLevel]);
-  const PainIcon = painVisual.icon;
 
   const currentPatient = patients.find((p) => p.patientId === selectedPatientId);
 
@@ -598,91 +575,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
               </div>
             )}
           </div>
-
-          {/* Thang điểm đau VAS (0 - 10) */}
-          <div className="p-5 bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200 rounded-3xl space-y-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <PainIcon className={`w-5 h-5 ${painVisual.color}`} />
-                <label className="text-xs font-bold text-slate-800">
-                  Thang điểm đau / mức độ khó chịu (VAS 0 - 10):
-                </label>
-              </div>
-              <span className={`text-xs font-extrabold px-3 py-1 rounded-full border shadow-2xs ${painVisual.badgeBg}`}>
-                {painVisual.label}
-              </span>
-            </div>
-
-            <input
-              type="range"
-              min={0}
-              max={10}
-              step={1}
-              value={painLevel}
-              onChange={(e) => setPainLevel(Number(e.target.value))}
-              className="w-full h-2.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 transition-all"
-            />
-
-            <div className="flex justify-between text-[10px] text-slate-400 font-bold px-1">
-              <span>0 (Không đau)</span>
-              <span>3 (Đau nhẹ)</span>
-              <span>5 (Đau vừa)</span>
-              <span>7 (Đau nhiều)</span>
-              <span>10 (Cấp cứu)</span>
-            </div>
-
-            <p className="text-[11px] text-slate-600 bg-white/80 p-2.5 rounded-xl border border-slate-200/60 font-medium">
-              💡 {painVisual.desc}
-            </p>
-          </div>
-
-          {/* Ngày khởi phát triệu chứng */}
-          <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-800">
-              Thời gian bắt đầu xuất hiện triệu chứng:
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-              <div className="relative">
-                <input
-                  type="date"
-                  max={formatDateToYMD(new Date())}
-                  value={symptomOnsetDate}
-                  onChange={(e) => setSymptomOnsetDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-600 bg-slate-50/50"
-                />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setQuickDate(0)}
-                  className="px-2.5 py-2 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
-                >
-                  Hôm nay
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickDate(1)}
-                  className="px-2.5 py-2 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
-                >
-                  Hôm qua
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickDate(3)}
-                  className="px-2.5 py-2 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
-                >
-                  3 ngày trước
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickDate(7)}
-                  className="px-2.5 py-2 text-[11px] font-bold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
-                >
-                  1 tuần trước
-                </button>
-              </div>
-            </div>
-          </div>
         </div>
 
         {/* Tóm tắt xem trước trước khi gửi */}
@@ -716,18 +608,6 @@ export const PatientSymptomIntakeView: React.FC = () => {
               <span className="text-slate-400 block text-[11px]">Lý do khám chính:</span>
               <span className="font-semibold text-slate-200 italic">
                 "{chiefComplaint || 'Chưa nhập lý do'}"
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px]">Mức độ đau / khó chịu:</span>
-              <span className="font-bold text-amber-400">
-                {painVisual.label}
-              </span>
-            </div>
-            <div>
-              <span className="text-slate-400 block text-[11px]">Ngày khởi phát:</span>
-              <span className="font-bold text-white">
-                {symptomOnsetDate ? new Date(symptomOnsetDate).toLocaleDateString('vi-VN') : 'Chưa rõ'}
               </span>
             </div>
           </div>

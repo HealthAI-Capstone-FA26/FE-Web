@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
+  ChevronRight,
   ClipboardList,
   ExternalLink,
   Eye,
@@ -33,7 +34,10 @@ interface EmrTimelineEventProps {
   item: IndexedTimelineEvent;
   index: number;
   forceExpanded: boolean | null;
+  defaultExpanded?: boolean;
+  compactMode?: boolean;
   highlighted?: boolean;
+  onCardClick?: () => void;
   onViewLabDetail: (event: TimelineEvent) => void;
   onOpenImageLightbox: (url: string, caption?: string) => void;
 }
@@ -64,12 +68,15 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
   item,
   index,
   forceExpanded,
+  defaultExpanded = true,
+  compactMode = false,
   highlighted = false,
+  onCardClick,
   onViewLabDetail,
   onOpenImageLightbox,
 }) => {
   const shouldReduceMotion = useReducedMotion();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   useEffect(() => {
     if (forceExpanded !== null) {
@@ -262,9 +269,20 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
         }`}
       >
         {/* Card header */}
-        <div className="px-4 py-3 flex items-start justify-between gap-2">
+        <div
+          onClick={() => {
+            if (onCardClick) {
+              onCardClick();
+            } else if (hasDetails) {
+              setExpanded((v) => !v);
+            }
+          }}
+          className={`${compactMode ? 'px-3.5 py-2.5' : 'px-4 py-3'} flex items-start justify-between gap-2 ${
+            onCardClick || hasDetails ? 'cursor-pointer select-none' : ''
+          }`}
+        >
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {timeStr && (
                 <span className="text-[11px] font-bold text-slate-500 tabular-nums">{timeStr}</span>
               )}
@@ -277,7 +295,7 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
             </div>
 
             <p
-              className={`text-sm font-extrabold tracking-tight leading-snug break-words ${
+              className={`${compactMode ? 'text-xs' : 'text-sm'} font-extrabold tracking-tight leading-snug break-words ${
                 isEcgAbnormal ? 'text-rose-700' : 'text-slate-900'
               }`}
             >
@@ -289,25 +307,40 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
             {(event.type === 'lab_result' || event.type === 'diagnostic_result') && (
               <button
                 type="button"
-                onClick={() => onViewLabDetail(event)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition cursor-pointer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onViewLabDetail(event);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-semibold transition cursor-pointer"
               >
                 <Eye className="w-3 h-3" />
                 <span>Xem chi tiết</span>
               </button>
             )}
-            {hasDetails && (
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={expanded}
-                aria-label={expanded ? 'Thu gọn chi tiết' : 'Mở rộng chi tiết'}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            {onCardClick ? (
+              <span
+                className="p-1.5 rounded-lg text-slate-400 group-hover:text-blue-600 transition"
+                aria-hidden="true"
               >
-                <ChevronDown
-                  className={`w-4 h-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-                />
-              </button>
+                <ChevronRight className="w-4 h-4" />
+              </span>
+            ) : (
+              hasDetails && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpanded((v) => !v);
+                  }}
+                  aria-expanded={expanded}
+                  aria-label={expanded ? 'Thu gọn chi tiết' : 'Mở rộng chi tiết'}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              )
             )}
           </div>
         </div>

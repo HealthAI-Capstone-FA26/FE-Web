@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { User, Loader2, Clock, Search, X, AlertTriangle, Calendar } from 'lucide-react';
+import { User, Loader2, Clock, Search, X, AlertTriangle, ChevronUp, ChevronDown } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
 import type { PatientEMR, PatientWorkflowState } from '../types';
 import { QueueStatusFilter, type QueueStatusKey } from './QueueStatusFilter';
@@ -25,7 +25,9 @@ export const PatientQueueSidebar: React.FC<PatientQueueSidebarProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<QueueStatusKey>('all');
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const patientList = Object.values(patients);
+  const selectedPatient = selectedPatientId ? patients[selectedPatientId] : undefined;
 
   // Thống kê số lượng theo từng nhóm trạng thái
   const counts = useMemo(() => {
@@ -76,44 +78,64 @@ export const PatientQueueSidebar: React.FC<PatientQueueSidebarProps> = ({
 
 
   return (
-    <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
-      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 className="text-sm font-extrabold text-slate-800 uppercase tracking-tight">
-          Hàng chờ Khám của Bác sĩ
-        </h3>
-        <Badge variant="info" size="sm">
-          {searchTerm
-            ? `${filteredPatients.length}/${patientList.length} Ca`
-            : `${String(patientList.length).padStart(2, '0')} Ca khám`}
-        </Badge>
-      </div>
-
-      {/* Ô tìm kiếm bệnh nhân nhanh */}
-      <div className="relative">
-        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Tìm tên, mã LK, mã BN, SĐT..."
-          className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all text-slate-800 placeholder:text-slate-400"
-        />
-        {searchTerm && (
+    <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs space-y-2.5">
+      <div className={`flex items-center justify-between gap-2 ${isCollapsed ? '' : 'border-b border-slate-100 pb-2.5'}`}>
+        <div className="min-w-0">
+          <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-tight truncate">
+            Hàng chờ Khám của Bác sĩ
+          </h3>
+          {isCollapsed && selectedPatient && (
+            <p className="text-[11px] text-blue-700 font-bold truncate mt-0.5">
+              Đang chọn: {selectedPatient.name} ({selectedPatient.encounterCode || selectedPatient.id.slice(0, 8)})
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Badge variant="info" size="sm">
+            {searchTerm
+              ? `${filteredPatients.length}/${patientList.length} Ca`
+              : `${String(patientList.length).padStart(2, '0')} Ca`}
+          </Badge>
           <button
             type="button"
-            onClick={() => setSearchTerm('')}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full hover:bg-slate-200 transition-all cursor-pointer"
-            title="Xóa tìm kiếm"
+            onClick={() => setIsCollapsed((prev) => !prev)}
+            className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer border-none"
+            title={isCollapsed ? 'Mở rộng hàng chờ' : 'Thu gọn hàng chờ'}
+            aria-label={isCollapsed ? 'Mở rộng hàng chờ' : 'Thu gọn hàng chờ'}
           >
-            <X className="w-3 h-3" />
+            {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
-        )}
+        </div>
       </div>
 
-      {/* Bộ lọc nhanh trạng thái hàng chờ */}
-      <QueueStatusFilter value={statusFilter} onChange={setStatusFilter} counts={counts} />
+      {!isCollapsed && (
+        <>
+          {/* Ô tìm kiếm bệnh nhân nhanh */}
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm tên, mã LK, mã BN, SĐT..."
+              className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all text-slate-800 placeholder:text-slate-400"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded-full hover:bg-slate-200 transition-all cursor-pointer"
+                title="Xóa tìm kiếm"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
 
-      <div className="space-y-2.5 max-h-[350px] overflow-y-auto custom-scrollbar pr-1">
+          {/* Bộ lọc nhanh trạng thái hàng chờ */}
+          <QueueStatusFilter value={statusFilter} onChange={setStatusFilter} counts={counts} />
+
+          <div className="space-y-2 max-h-[210px] overflow-y-auto custom-scrollbar pr-1">
         {isLoading ? (
           <div className="p-6 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
@@ -241,7 +263,9 @@ export const PatientQueueSidebar: React.FC<PatientQueueSidebarProps> = ({
             );
           })
         )}
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
 };

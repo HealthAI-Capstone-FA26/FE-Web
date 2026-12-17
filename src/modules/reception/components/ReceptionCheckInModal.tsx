@@ -9,6 +9,7 @@ import {
 interface ReceptionCheckInModalProps {
   isOpen: boolean;
   appointment: AppointmentItem | null;
+  counterNumber?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
 }
@@ -16,17 +17,15 @@ interface ReceptionCheckInModalProps {
 export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
   isOpen,
   appointment,
+  counterNumber = 'Quầy 01',
   onClose,
   onSuccess,
 }) => {
   const isFollowUp = appointment?.appointmentType === 'follow_up';
   const [identityNumber, setIdentityNumber] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [counterNumber, setCounterNumber] = useState('Quầy 01');
   const [reasonForVisit, setReasonForVisit] = useState('');
   const [symptoms, setSymptoms] = useState('');
-  const [symptomOnsetDate, setSymptomOnsetDate] = useState('');
-  const [painLevel, setPainLevel] = useState<string>('');
   const [consentAccepted, setConsentAccepted] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -35,11 +34,8 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
     if (isOpen && appointment) {
       setIdentityNumber('');
       setPhoneNumber('');
-      setCounterNumber('Quầy 01');
       setReasonForVisit(appointment.reasonForVisit || '');
       setSymptoms('');
-      setSymptomOnsetDate('');
-      setPainLevel('');
       setConsentAccepted(true);
       setErrorMsg(null);
     }
@@ -69,8 +65,6 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           ? {
               reasonForVisit: reasonForVisit.trim(),
               symptoms: symptoms.trim() || undefined,
-              symptomOnsetDate: symptomOnsetDate || undefined,
-              painLevel: painLevel !== '' ? Number(painLevel) : undefined,
               consentAccepted,
               consentSignatureType: 'checkbox_click',
             }
@@ -104,8 +98,13 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-xs text-slate-700 space-y-1">
-          <div>
-            Bệnh nhân: <strong className="text-slate-900">{appointment.patient?.fullName || '---'}</strong>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span>
+              Bệnh nhân: <strong className="text-slate-900">{appointment.patient?.fullName || '---'}</strong>
+            </span>
+            <span className="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-800 font-bold text-[11px]">
+              {counterNumber}
+            </span>
           </div>
           <div className="text-[11px] text-slate-600">
             {isFollowUp
@@ -150,20 +149,6 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">Quầy tiếp nhận</label>
-          <select
-            value={counterNumber}
-            onChange={(e) => setCounterNumber(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none bg-white"
-          >
-            <option value="Quầy 01">Quầy 01</option>
-            <option value="Quầy 02">Quầy 02</option>
-            <option value="Quầy 03">Quầy 03</option>
-            <option value="Quầy 04">Quầy 04</option>
-          </select>
-        </div>
-
         {!isFollowUp && (
           <>
             <div>
@@ -188,30 +173,6 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
                 placeholder="Mô tả thêm triệu chứng nếu có..."
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
               />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Ngày khởi phát</label>
-                <input
-                  type="date"
-                  value={symptomOnsetDate}
-                  onChange={(e) => setSymptomOnsetDate(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Mức độ đau (0 - 10)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={painLevel}
-                  onChange={(e) => setPainLevel(e.target.value)}
-                  placeholder="0 - 10"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
             </div>
 
             <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">

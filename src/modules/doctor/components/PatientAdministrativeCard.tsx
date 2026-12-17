@@ -184,17 +184,6 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
   const reasonForVisit =
     safeEncounterDetail?.chiefComplaint?.reasonForVisit ||
     safeOverview?.chiefComplaint?.reasonForVisit;
-  const symptomOnsetDate = (
-    safeEncounterDetail?.chiefComplaint?.symptomOnsetDate ||
-    safeOverview?.chiefComplaint?.symptomOnsetDate ||
-    ''
-  ).slice(0, 10);
-  const painLevel =
-    typeof safeEncounterDetail?.chiefComplaint?.painLevel === 'number'
-      ? safeEncounterDetail.chiefComplaint.painLevel
-      : typeof safeOverview?.chiefComplaint?.painLevel === 'number'
-        ? safeOverview.chiefComplaint.painLevel
-        : undefined;
   const symptomsDescription =
     safeEncounterDetail?.chiefComplaint?.symptoms ||
     safeOverview?.chiefComplaint?.symptoms ||
@@ -439,7 +428,7 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
 
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+      <div className="grid grid-cols-1 gap-4 text-xs">
         {/* 1. Clinical History, Allergies & Chief Complaint */}
         <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -547,29 +536,12 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
             <div className="pt-2 border-t border-slate-200/60 space-y-1.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <strong className="text-slate-700 text-[11px]">Tiếp đón lâm sàng:</strong>
-                {painLevel !== undefined && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                      painLevel >= 7
-                        ? 'bg-rose-100 text-rose-700 border-rose-200'
-                        : painLevel >= 4
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
-                          : 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                    }`}
-                  >
-                    Mức đau: {painLevel}/10
-                  </span>
-                )}
               </div>
 
               <div className="space-y-1 text-[11px]">
                 <div>
                   <span className="text-slate-500">Lý do đến khám: </span>
                   <span className="font-bold text-slate-800">{reasonForVisit || 'Chưa ghi nhận'}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Khởi phát triệu chứng: </span>
-                  <span className="font-semibold text-slate-800">{symptomOnsetDate ? formatDateDdMmYyyy(symptomOnsetDate) : 'Chưa ghi nhận'}</span>
                 </div>
               </div>
 

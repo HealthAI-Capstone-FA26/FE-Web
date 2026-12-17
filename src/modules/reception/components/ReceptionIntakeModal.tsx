@@ -102,8 +102,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('');
   const [reasonForVisit, setReasonForVisit] = useState<string>('');
   const [symptoms, setSymptoms] = useState<string>('');
-  const [symptomOnsetDate, setSymptomOnsetDate] = useState<string>('');
-  const [painLevel, setPainLevel] = useState<number>(0);
 
   // Phân biệt lượt khám Online (Prefix A) hay Vãng lai (Prefix B / chưa có appointment)
   const isWalkIn = !ticket?.appointment || ticket.ticketPrefix === 'B';
@@ -204,8 +202,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       }
       setReasonForVisit(ticket.appointment?.reasonForVisit || '');
       setSymptoms('');
-      setSymptomOnsetDate(getLocalDateString());
-      setPainLevel(0);
       setSignatureType('checkbox_click');
       setWitnessedAtCounter(true);
       setSignatureDataUrl('');
@@ -923,8 +919,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         chiefComplaint: {
           reasonForVisit: finalReason,
           symptoms: symptoms.trim() || undefined,
-          symptomOnsetDate: symptomOnsetDate || undefined,
-          painLevel: painLevel,
           inputChannel: 'receptionist_assisted',
         },
         identityVerification: {
@@ -1859,66 +1853,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
               placeholder="Nhập chi tiết các biểu hiện bất thường hoặc triệu chứng bệnh nhân đang gặp phải..."
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
             />
-          </div>
-
-          {/* Grid 2 cột: Ngày khởi phát & Thang điểm đau */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            {/* Ngày khởi phát */}
-            <div className="space-y-1.5">
-              <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-teal-600" />
-                <span>Ngày bắt đầu xuất hiện:</span>
-              </label>
-              <input
-                type="date"
-                value={symptomOnsetDate}
-                onChange={(e) => setSymptomOnsetDate(e.target.value)}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
-              />
-            </div>
-
-            {/* Thang điểm đau (VAS Pain Scale 0 - 10) */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Mức độ đau (0 - 10):</span>
-                </label>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${painLevel >= 7
-                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                    : painLevel >= 4
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : painLevel > 0
-                        ? 'bg-blue-100 text-blue-700 border border-blue-200'
-                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                    }`}
-                >
-                  {painLevel === 0
-                    ? '0 - Không đau'
-                    : painLevel < 4
-                      ? `${painLevel} - Đau nhẹ`
-                      : painLevel < 7
-                        ? `${painLevel} - Đau vừa`
-                        : `${painLevel} - Đau dữ dội`}
-                </span>
-              </div>
-
-              <input
-                type="range"
-                min="0"
-                max="10"
-                step="1"
-                value={painLevel}
-                onChange={(e) => setPainLevel(parseInt(e.target.value, 10))}
-                className="w-full accent-teal-600 cursor-pointer h-2 bg-slate-200 rounded-lg"
-              />
-              <div className="flex justify-between text-[10px] text-slate-400 font-medium px-0.5">
-                <span>0 (Êm dịu)</span>
-                <span>5 (Đau vừa)</span>
-                <span>10 (Dữ dội)</span>
-              </div>
-            </div>
           </div>
         </div>
 
