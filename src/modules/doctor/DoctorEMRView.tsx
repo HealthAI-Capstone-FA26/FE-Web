@@ -720,21 +720,28 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     }
   }, [verifiedEncounterDetail?.appointmentId, currentPatient?.appointmentId, currentPatient?.encounterId]);
 
+  const [emrToast, setEmrToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const showEmrToast = (message: string, type: 'success' | 'error' = 'error') => {
+    setEmrToast({ message, type });
+    setTimeout(() => setEmrToast(null), 4500);
+  };
+
   // Bác sĩ bấm nút bắt đầu phiên khám (gọi POST /doctor-examination/encounters/:encounterId/start — Backend tự đồng bộ Appointment sang in_progress)
   const handleStartConsultation = async () => {
     const encId = currentPatient?.encounterId || selectedEncounterDetail?.encounterId;
     const apptId = currentAppointment?.appointmentId || selectedEncounterDetail?.appointmentId || currentPatient?.appointmentId;
     if (!encId && !apptId) {
-      alert('Không tìm thấy thông tin ca khám để bắt đầu phiên khám.');
+      showEmrToast('Không tìm thấy thông tin ca khám để bắt đầu phiên khám.', 'error');
       return;
     }
 
     const currentEncStatus = selectedEncounterDetail?.status || currentPatient?.status;
     if (currentEncStatus === 'arrived' || currentEncStatus === 'registered') {
-      alert(
+      showEmrToast(
         currentEncStatus === 'arrived'
           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân, chưa thể bắt đầu khám.'
-          : 'Bệnh nhân chưa hoàn tất đo chỉ số sinh hiệu tại phòng Điều dưỡng, chưa thể bắt đầu khám.'
+          : 'Bệnh nhân chưa hoàn tất đo chỉ số sinh hiệu tại phòng Điều dưỡng, chưa thể bắt đầu khám.',
+        'error'
       );
       return;
     }
@@ -769,8 +776,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
         await fetchCaseOverview(encId);
       }
     } catch (err: any) {
-      const msg = err?.data?.message || err?.message || 'Không thể bắt đầu ca khám.';
-      alert(`Lỗi khi bắt đầu phiên khám: ${msg}`);
+      const msg = err?.message || 'Không thể bắt đầu ca khám.';
+      showEmrToast(`Lỗi khi bắt đầu phiên khám: ${msg}`, 'error');
     } finally {
       setIsStartingAppointment(false);
     }
@@ -1845,6 +1852,17 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
           </div>
         </div>
       </Modal>
+
+      {emrToast && (
+        <div
+          className={`fixed bottom-6 right-6 z-50 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in slide-in-from-bottom-5 ${
+            emrToast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'
+          }`}
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{emrToast.message}</span>
+        </div>
+      )}
     </div>
   );
 };
