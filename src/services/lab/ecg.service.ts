@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from '../api';
+import { ApiError, apiFetch, toUserFriendlyErrorMessage } from '../api';
 import type {
   EcgAiModelOption,
   EcgAlertSocketPayload,
@@ -252,13 +252,52 @@ function uploadWithProgress(endpoint: string, form: FormData, onProgress: (pct: 
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
       else {
         const msg = obj(body).message;
-        const text = Array.isArray(msg) ? msg.join(', ') : str(msg) ?? `Lỗi yêu cầu (${xhr.status})`;
-        reject(new ApiError(text, xhr.status, body));
+        const rawText = Array.isArray(msg) ? msg.join(', ') : str(msg) ?? '';
+        const friendly = toUserFriendlyErrorMessage(xhr.status, rawText);
+        reject(new ApiError(friendly, xhr.status, body, rawText || `HTTP ${xhr.status}`));
       }
     };
-    xhr.onerror = () => reject(new TypeError('Network error'));
+    xhr.onerror = () =>
+      reject(
+        new ApiError(
+          'Không thể kết nối tới máy chủ khi tải tệp ECG. Vui lòng kiểm tra mạng và thử lại.',
+          0,
+          undefined,
+          'XHR network error',
+        ),
+      );
     xhr.send(form);
   });
+}
+
+async function fetchSignalResponse(getUrl: () => Promise<string>): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const url = await getUrl();
+    let res: Response;
+    try {
+      res = await fetch(url);
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      throw new ApiError(
+        'Không thể tải dữ liệu tín hiệu ECG. Vui lòng kiểm tra mạng và thử lại.',
+        0,
+        undefined,
+        String(err?.message || err || 'Signal network error'),
+      );
+    }
+    if (res.ok) return res;
+    if (!(res.status === 403 || res.status === 401 || res.status === 410) || attempt === 1) {
+      throw new ApiError(
+        res.status === 401 || res.status === 403 || res.status === 410
+          ? 'Liên kết tải tín hiệu ECG đã hết hạn. Vui lòng tải lại trang.'
+          : 'Không thể tải dữ liệu tín hiệu ECG. Vui lòng thử lại.',
+        res.status,
+        undefined,
+        `Signal HTTP ${res.status}`,
+      );
+    }
+  }
+  throw new ApiError('Không thể tải dữ liệu tín hiệu ECG. Vui lòng thử lại.', 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,29 +341,15 @@ export const ecgService = {
       throw new EcgUnsupportedFormatError(recording.signalFormat);
     }
     if (recording.signalFormat === 'npy') {
-      let buf: ArrayBuffer | null = null;
-      for (let attempt = 0; attempt < 2 && buf === null; attempt++) {
-        const url = await this.getSignalUrl(recording.id);
-        const res = await fetch(url);
-        if (res.ok) buf = await res.arrayBuffer();
-        else if (!(res.status === 403 || res.status === 401 || res.status === 410) || attempt === 1) {
-          throw new Error(`Không tải được tín hiệu (${res.status}).`);
-        }
-      }
-      return parseNpyBuffer(buf ?? new ArrayBuffer(0), recording.sampleRateHz, recording.leadNames, 1600);
+      const res = await fetchSignalResponse(() => this.getSignalUrl(recording.id));
+      const buf = await res.arrayBuffer();
+      return parseNpyBuffer(buf, recording.sampleRateHz, recording.leadNames, 1600);
     }
-    let text: string | null = null;
-    for (let attempt = 0; attempt < 2 && text === null; attempt++) {
-      const url = await this.getSignalUrl(recording.id);
-      const res = await fetch(url);
-      if (res.ok) text = await res.text();
-      else if (!(res.status === 403 || res.status === 401 || res.status === 410) || attempt === 1) {
-        throw new Error(`Không tải được tín hiệu (${res.status}).`);
-      }
-    }
+    const res = await fetchSignalResponse(() => this.getSignalUrl(recording.id));
+    const text = await res.text();
     return parseSignalInWorker({
       format: recording.signalFormat,
-      text: text ?? '',
+      text,
       sampleRateHz: recording.sampleRateHz,
       leadNames: recording.leadNames,
       overviewPoints: 1600,
