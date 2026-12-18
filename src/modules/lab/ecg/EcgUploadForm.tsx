@@ -113,13 +113,7 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
     setProgress(0);
     const payload: EcgUploadPayload = {
       file,
-      recordingType: 'resting_12_lead',
-      signalFormat,
-      sampleRateHz,
-      numLeads,
-      leadNames,
       durationMs: previewSignal ? Math.round(previewSignal.durationMs) : undefined,
-      autoAnalyze: true,
     };
 
     try {

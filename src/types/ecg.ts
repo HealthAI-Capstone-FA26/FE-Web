@@ -87,10 +87,10 @@ export interface EcgRecording {
   numLeads: number;
   leadNames: string[];
   durationMs: number | null;
-  startedAt: string | null;
-  endedAt: string | null;
-  deviceModel: string | null;
-  deviceSerial: string | null;
+  /** Tên dataset benchmark từ acquisitionMeta, ví dụ ECG_A. */
+  dataset?: string;
+  /** Ground-truth đã tải từ object labels trên storage, chỉ dùng ở client. */
+  groundTruth?: (0 | 1)[];
   status: EcgRecordingStatus;
   fileName: string | null;
   createdAt: string;
@@ -118,18 +118,7 @@ export interface EcgSignal {
 
 export interface EcgUploadPayload {
   file: File;
-  recordingType: EcgRecordingType;
-  signalFormat: EcgSignalFormat;
-  sampleRateHz: number;
-  numLeads: number;
-  leadNames?: string;
   durationMs?: number;
-  startedAt?: string;
-  endedAt?: string;
-  deviceModel?: string;
-  deviceSerial?: string;
-  acquisitionMeta?: string;
-  autoAnalyze?: boolean;
 }
 
 export interface EcgAnomalyFilter {

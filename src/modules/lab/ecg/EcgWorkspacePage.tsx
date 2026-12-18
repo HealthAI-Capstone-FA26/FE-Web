@@ -36,6 +36,7 @@ import { EcgLiveChartCard } from './EcgLiveChartCard';
 import { EcgSidebar, type EcgViewMode } from './EcgSidebar';
 import { EcgUploadForm } from './EcgUploadForm';
 import { ReanalyzeModal } from './ReanalyzeModal';
+import { buildPointAdjustedEvents } from './ecgMeta';
 
 export interface EcgWorkspacePageProps {
   defaultMode?: EcgViewMode;
@@ -228,16 +229,29 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     ? currentAnalysis
     : (detail?.latestAnalysis ?? detail?.analyses[0] ?? null);
   const allAnomalies = useMemo(() => currentAnalysis?.anomalies ?? [], [currentAnalysis]);
+  const sampleRateHz =
+    signalState.kind === 'ready' ? signalState.signal.sampleRateHz : (detail?.sampleRateHz ?? 100);
+  const groundTruth = detail?.groundTruth;
+  const pointAdjusted = Boolean(groundTruth?.length);
+  const displayedAnomalies = useMemo(
+    () => buildPointAdjustedEvents(allAnomalies, groundTruth, sampleRateHz),
+    [allAnomalies, groundTruth, sampleRateHz],
+  );
 
   const filteredEvents = useMemo(
     () =>
-      allAnomalies.filter((e) => !filter.severity || e.severity === filter.severity),
-    [allAnomalies, filter],
+      displayedAnomalies.filter((e) => !filter.severity || e.severity === filter.severity),
+    [displayedAnomalies, filter],
   );
 
   const selectedEvent = useMemo(
-    () => allAnomalies.find((e) => e.id === selectedEventId) ?? allAnomalies[0] ?? null,
-    [allAnomalies, selectedEventId],
+    () =>
+      displayedAnomalies.find((e) => e.id === selectedEventId) ??
+      displayedAnomalies[0] ??
+      allAnomalies.find((e) => e.id === selectedEventId) ??
+      allAnomalies[0] ??
+      null,
+    [displayedAnomalies, allAnomalies, selectedEventId],
   );
 
   // Đỉnh R tổng hợp từ các sự kiện + ước lượng cho nhịp trực tiếp
@@ -536,7 +550,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
                   <span>
                     {detail
-                      ? `Thiết bị: ${detail.deviceModel ?? 'Không rõ'}${detail.deviceSerial ? ` (${detail.deviceSerial})` : ''} · Tần số: ${detail.sampleRateHz} Hz`
+                      ? `Tần số: ${detail.sampleRateHz} Hz`
                       : selectedTask?.orderItem?.testType?.testName
                         ? (/điện tâm đồ/i.test(selectedTask.orderItem.testType.testName)
                             ? 'Điện tâm đồ'
@@ -781,7 +795,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
               setMultiLead(true);
               setSelectedLeads(detail?.leadNames ?? STANDARD_12_LEADS);
             }}
-            anomalies={allAnomalies}
+            anomalies={displayedAnomalies}
             canUpload={isLabStaff}
             onOpenUpload={handleOpenUpload}
             onCancelRecording={isLabStaff ? handleCancelRecording : undefined}
@@ -846,7 +860,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                     setSelectedLeads(detail?.leadNames ?? STANDARD_12_LEADS);
                     setDrawerOpen(false);
                   }}
-                  anomalies={allAnomalies}
+                  anomalies={displayedAnomalies}
                   canUpload={isLabStaff}
                   onOpenUpload={() => {
                     setDrawerOpen(false);
@@ -906,6 +920,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                     signalState={signalState}
                     analysis={currentAnalysis}
                     latestAnalysis={latestAnalysis}
+                    anomalies={displayedAnomalies}
+                    pointAdjusted={pointAdjusted}
                     leadName={selectedLeads[0] ?? 'II'}
                     leadNames={selectedLeads}
                     overlayLeads={overlayLeads}
@@ -946,7 +962,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 recordingType={detail?.recordingType ?? 'resting_12_lead'}
                 selectedLeads={selectedLeads}
                 overlayLeads={overlayLeads}
-                anomalies={allAnomalies}
+                anomalies={displayedAnomalies}
                 rPeaksMs={allRPeaksMs}
                 clock={clock}
                 snapshot={snapshot}
@@ -979,15 +995,12 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <div className="xl:col-span-7">
                   <EcgEventsTable
                     events={filteredEvents}
-                    sampleRateHz={
-                      signalState.kind === 'ready'
-                        ? signalState.signal.sampleRateHz
-                        : (detail?.sampleRateHz ?? 100)
-                    }
+                    sampleRateHz={sampleRateHz}
                     filter={filter}
                     onChangeFilter={setFilter}
                     selectedEventId={selectedEvent?.id ?? null}
                     onSelectEvent={handleSelectEvent}
+                    pointAdjusted={pointAdjusted}
                   />
                 </div>
 

@@ -62,7 +62,6 @@ export interface DoctorScheduleResponse {
   scheduleId: string;
   doctorId: string;
   departmentId?: string;
-  roomLocation?: string;
   workDate: string; // ISO string YYYY-MM-DD
   session: ScheduleSession;
   startTime: string;
