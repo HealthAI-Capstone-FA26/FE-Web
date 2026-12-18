@@ -15,7 +15,6 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useCan } from '../../../hooks/useCan';
 import { useEcgAlertSocket } from '../../../hooks/useEcgAlertSocket';
-import { useEcgPlayback } from '../../../hooks/useEcgPlayback';
 import { useEcgRecording } from '../../../hooks/useEcgRecording';
 import {
   ecgErrorMessage,
@@ -27,12 +26,10 @@ import {
   type EcgAnomalyEvent,
   type EcgAnomalyFilter,
 } from '../../../types/ecg';
-import type { EcgGridMode } from './chart/renderer/gridLayer';
 import { EcgAnomalyChartCard } from './EcgAnomalyChartCard';
 import { EcgEventDetailPanel } from './EcgEventDetailPanel';
 import { EcgEventsTable } from './EcgEventsTable';
 import { EcgKpiCards } from './EcgKpiCards';
-import { EcgLiveChartCard } from './EcgLiveChartCard';
 import { EcgSidebar, type EcgViewMode } from './EcgSidebar';
 import { EcgUploadForm } from './EcgUploadForm';
 import { ReanalyzeModal } from './ReanalyzeModal';
@@ -91,16 +88,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
 
   const durationMs =
     (signalState.kind === 'ready' ? signalState.signal.durationMs : detail?.durationMs) ?? 30000;
-  const { clock, snapshot } = useEcgPlayback(durationMs);
-
-  // Tự động phát khi tải xong tín hiệu
-  useEffect(() => {
-    if (signalState.kind === 'ready') {
-      clock.setDuration(signalState.signal.durationMs);
-      clock.seek(0);
-      clock.play();
-    }
-  }, [signalState, clock]);
 
   // Cửa sổ xem (Zoom / Pan) + Liên kết trục thời gian
   const [viewRange, setViewRange] = useState<{ startMs: number; endMs: number }>({
@@ -108,10 +95,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     endMs: 30000,
   });
   const [linkedZoom, setLinkedZoom] = useState(true);
-  const [syncStreamEval, setSyncStreamEval] = useState(false);
-  const [windowSec, setWindowSec] = useState<5 | 10 | 20 | 30>(10);
-  const [gainMmPerMv, setGainMmPerMv] = useState<5 | 10 | 20>(10);
-  const [gridMode, setGridMode] = useState<EcgGridMode>('standard');
 
   // Đạo trình đang chọn (mặc định Lead II theo mục 3.2)
   const [selectedLeads, setSelectedLeads] = useState<string[]>(['II']);
@@ -254,31 +237,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     [displayedAnomalies, allAnomalies, selectedEventId],
   );
 
-  // Đỉnh R tổng hợp từ các sự kiện + ước lượng cho nhịp trực tiếp
-  const allRPeaksMs = useMemo(() => {
-    const set = new Set<number>();
-    for (const ev of allAnomalies) {
-      const rp = ev.details?.rPeaks;
-      if (Array.isArray(rp)) {
-        for (const p of rp) {
-          const n = Number(p);
-          if (Number.isFinite(n)) set.add(n);
-        }
-      }
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [allAnomalies]);
-
-  const liveHeartRateBpm = useMemo(() => {
-    const pos = snapshot.positionMs;
-    const recent = allRPeaksMs.filter((t) => t <= pos && t >= pos - 6000);
-    if (recent.length >= 2) {
-      const rr = (recent[recent.length - 1] - recent[0]) / (recent.length - 1);
-      if (rr >= 220 && rr <= 2000) return Math.round(60000 / rr);
-    }
-    return currentAnalysis?.summaryMetrics?.hrMean ?? null;
-  }, [allRPeaksMs, snapshot.positionMs, currentAnalysis]);
-
   // Socket realtime `/lab-alerts`, room `encounter:{encounterId}`, event `ecg-alert-update`
   const { state: socketState } = useEcgAlertSocket({
     encounterId: detail?.encounterId,
@@ -310,7 +268,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     requestAnimationFrame(step);
   }, [viewRange.startMs, viewRange.endMs, durationMs]);
 
-  // Chọn sự kiện từ chart hoặc bảng → zoom tới đoạn đó (±1s padding) + mở Event Detail + nhảy Card 2 tới vị trí
+  // Chọn sự kiện từ chart hoặc bảng → zoom tới đoạn đó (±1s padding) + mở Event Detail
   const handleSelectEvent = useCallback(
     (ev: EcgAnomalyEvent) => {
       setSelectedEventId(ev.id);
@@ -318,15 +276,14 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
       const s = Math.max(0, ev.startOffsetMs - pad);
       const e = Math.min(durationMs, ev.endOffsetMs + pad);
       setViewRange({ startMs: s, endMs: Math.max(s + 1000, e) });
-      clock.seek(ev.startOffsetMs);
       if (ev.affectedLeads.length > 0 && !multiLead) {
         setSelectedLeads([ev.affectedLeads[0]]);
       }
     },
-    [durationMs, clock, multiLead],
+    [durationMs, multiLead],
   );
 
-  // Phím tắt toàn cục (mục 7): Space, ←/→, +/-, 0, N/P, F, G
+  // Phím tắt toàn cục: +/-, 0, N/P
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -337,16 +294,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         return;
       }
 
-      if (e.code === 'Space') {
-        e.preventDefault();
-        clock.toggle();
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        clock.seek(Math.max(0, clock.positionMs - 1000));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        clock.seek(Math.min(durationMs, clock.positionMs + 1000));
-      } else if (e.key === '+' || e.key === '=') {
+      if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         const span = viewRange.endMs - viewRange.startMs;
         const mid = (viewRange.startMs + viewRange.endMs) / 2;
@@ -373,14 +321,11 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         const idx = allAnomalies.findIndex((a) => a.id === selectedEvent?.id);
         const prev = allAnomalies[(idx - 1 + allAnomalies.length) % allAnomalies.length];
         if (prev) handleSelectEvent(prev);
-      } else if (e.key.toLowerCase() === 'g') {
-        e.preventDefault();
-        setGridMode((m) => (m === 'paper' ? 'standard' : 'paper'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clock, durationMs, viewRange, animateResetZoom, allAnomalies, selectedEvent, handleSelectEvent]);
+  }, [durationMs, viewRange, animateResetZoom, allAnomalies, selectedEvent, handleSelectEvent]);
 
   // Chạy lại AI
   const handleReanalyze = async (payload: { modelVersionId?: string; threshold: number }) => {
@@ -909,85 +854,34 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <EcgKpiCards
                   recording={detail}
                   analysis={currentAnalysis}
-                  liveHeartRateBpm={liveHeartRateBpm}
+                  liveHeartRateBpm={currentAnalysis?.summaryMetrics?.hrMean ?? null}
                 />
               </div>
 
-              {/* CARD 1: AI Anomaly Detection (ẩn trên màn hình di động hẹp theo mục 3.1, hoặc khi chỉ chọn chế độ Live thuần) */}
-              {viewMode !== 'live' && (
-                <div className="hidden md:block">
-                  <EcgAnomalyChartCard
-                    signalState={signalState}
-                    analysis={currentAnalysis}
-                    latestAnalysis={latestAnalysis}
-                    anomalies={displayedAnomalies}
-                    pointAdjusted={pointAdjusted}
-                    leadName={selectedLeads[0] ?? 'II'}
-                    leadNames={selectedLeads}
-                    overlayLeads={overlayLeads}
-                    durationMs={durationMs}
-                    viewStartMs={viewRange.startMs}
-                    viewEndMs={viewRange.endMs}
-                    onViewChange={(startMs, endMs) => setViewRange({ startMs, endMs })}
-                    onResetZoom={animateResetZoom}
-                    linkedZoom={linkedZoom}
-                    onToggleLinkedZoom={() => setLinkedZoom((v) => !v)}
-                    selectedEventId={selectedEvent?.id ?? null}
-                    onSelectEvent={handleSelectEvent}
-                    canReanalyze={canReanalyze}
-                    onOpenReanalyze={() => setReanalyzeOpen(true)}
-                    patientName={patientName}
-                    encounterCode={encounterCode}
-                    onRetrySignal={retrySignal}
-                    evaluatedSampleLimit={
-                      syncStreamEval && signalState.kind === 'ready'
-                        ? Math.max(
-                          100,
-                          Math.floor(snapshot.positionMs / (currentAnalysis?.windowMs ?? 1000)) *
-                          Math.round(
-                            ((currentAnalysis?.windowMs ?? 1000) / 1000) *
-                            signalState.signal.sampleRateHz,
-                          ),
-                        )
-                        : null
-                    }
-                    isStreamingEval={syncStreamEval && snapshot.playing}
-                  />
-                </div>
-              )}
-
-              {/* CARD 2: Live ECG (luôn hiển thị trên cả Desktop, Tablet và Mobile) */}
-              <EcgLiveChartCard
+              {/* CARD 1: AI Anomaly Detection */}
+              <EcgAnomalyChartCard
                 signalState={signalState}
-                recordingType={detail?.recordingType ?? 'resting_12_lead'}
-                selectedLeads={selectedLeads}
-                overlayLeads={overlayLeads}
+                analysis={currentAnalysis}
+                latestAnalysis={latestAnalysis}
                 anomalies={displayedAnomalies}
-                rPeaksMs={allRPeaksMs}
-                clock={clock}
-                snapshot={snapshot}
-                windowSec={windowSec}
-                onChangeWindowSec={(sec) => {
-                  setWindowSec(sec);
-                  if (linkedZoom) {
-                    const start = Math.min(viewRange.startMs, Math.max(0, durationMs - sec * 1000));
-                    setViewRange({ startMs: start, endMs: Math.min(durationMs, start + sec * 1000) });
-                  }
-                }}
-                gainMmPerMv={gainMmPerMv}
-                onChangeGain={setGainMmPerMv}
-                gridMode={gridMode}
-                onChangeGridMode={setGridMode}
+                pointAdjusted={pointAdjusted}
+                leadName={selectedLeads[0] ?? 'II'}
+                leadNames={selectedLeads}
+                overlayLeads={overlayLeads}
+                durationMs={durationMs}
                 viewStartMs={viewRange.startMs}
                 viewEndMs={viewRange.endMs}
-                onViewChange={(startMs, endMs) => {
-                  if (linkedZoom) setViewRange({ startMs, endMs });
-                }}
+                onViewChange={(startMs, endMs) => setViewRange({ startMs, endMs })}
                 onResetZoom={animateResetZoom}
+                linkedZoom={linkedZoom}
+                onToggleLinkedZoom={() => setLinkedZoom((v) => !v)}
                 selectedEventId={selectedEvent?.id ?? null}
                 onSelectEvent={handleSelectEvent}
+                canReanalyze={canReanalyze}
+                onOpenReanalyze={() => setReanalyzeOpen(true)}
                 patientName={patientName}
                 encounterCode={encounterCode}
+                onRetrySignal={retrySignal}
               />
 
               {/* CARD 3 (Bảng sự kiện) + CARD 4 (Chi tiết & Review của Bác sĩ) */}
