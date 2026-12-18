@@ -46,6 +46,45 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
 
   if (!open) return null;
 
+  const parsePreviewFile = async (
+    targetFile: File,
+    fmt: EcgSignalFormat,
+    hz: number,
+    leads: string,
+  ) => {
+    setPreviewError(null);
+    if (fmt === 'csv' || fmt === 'json') {
+      try {
+        const text = await targetFile.text();
+        const sig = await parseSignalInWorker({
+          format: fmt,
+          text,
+          sampleRateHz: hz,
+          leadNames: leads.split(',').map((s) => s.trim()).filter(Boolean),
+          overviewPoints: 800,
+        });
+        setPreviewSignal(sig);
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp tín hiệu.');
+      }
+    } else if (fmt === 'npy') {
+      try {
+        const buf = await targetFile.arrayBuffer();
+        const sig = parseNpyBuffer(
+          buf,
+          hz,
+          leads.split(',').map((s) => s.trim()).filter(Boolean),
+          1600,
+        );
+        setNumLeads(2);
+        setLeadNames('I,II');
+        setPreviewSignal(sig);
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp .npy.');
+      }
+    }
+  };
+
   const handleSelectFile = async (selected: File | null) => {
     setError(null);
     setPreviewError(null);
@@ -61,37 +100,7 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
     setFile(selected);
     const fmt = inferFormat(selected.name);
     setSignalFormat(fmt);
-
-    if (fmt === 'csv' || fmt === 'json') {
-      try {
-        const text = await selected.text();
-        const sig = await parseSignalInWorker({
-          format: fmt,
-          text,
-          sampleRateHz,
-          leadNames: leadNames.split(',').map((s) => s.trim()).filter(Boolean),
-          overviewPoints: 800,
-        });
-        setPreviewSignal(sig);
-      } catch (err) {
-        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp tín hiệu.');
-      }
-    } else if (fmt === 'npy') {
-      try {
-        const buf = await selected.arrayBuffer();
-        const sig = parseNpyBuffer(
-          buf,
-          sampleRateHz,
-          leadNames.split(',').map((s) => s.trim()).filter(Boolean),
-          800,
-        );
-        setNumLeads(2);
-        setLeadNames('I,II');
-        setPreviewSignal(sig);
-      } catch (err) {
-        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp .npy.');
-      }
-    }
+    await parsePreviewFile(selected, fmt, sampleRateHz, leadNames);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -187,12 +196,18 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
             </label>
           </div>
 
-          {/* Preview 10s đầu Lead II trước khi upload (mục 3.8) */}
-          {previewSignal && (
+          {/* Preview tín hiệu trước khi upload */}
+          {previewSignal && (() => {
+            const previewEndMs =
+              previewSignal.sampleRateHz >= 50
+                ? Math.min(10000, previewSignal.durationMs)
+                : previewSignal.durationMs;
+            const previewSec = Math.max(1, Math.round(previewEndMs / 1000));
+            return (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-600">
                 <span className="font-semibold text-slate-800">
-                  Xem trước tín hiệu (10 giây đầu · Đạo trình {previewLead})
+                  Xem trước tín hiệu ({previewSec} giây đầu · Đạo trình {previewLead})
                 </span>
                 <span className="tabular-nums">
                   {previewSignal.sampleRateHz} Hz · {previewSignal.leadNames.length} đạo trình
@@ -206,16 +221,17 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
                 leadNames={[previewLead]}
                 showCalibrationPulse
                 viewStartMs={0}
-                viewEndMs={Math.min(10000, previewSignal.durationMs)}
+                viewEndMs={previewEndMs}
                 durationMs={previewSignal.durationMs}
                 anomalies={[]}
-                heightPx={115}
+                heightPx={135}
                 showYAxis={false}
                 showXAxis
-                ariaLabel="Xem trước 10 giây đầu bản ghi ECG"
+                ariaLabel={`Xem trước ${previewSec} giây đầu bản ghi ECG`}
               />
             </div>
-          )}
+            );
+          })()}
 
           {previewError && (
             <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800">

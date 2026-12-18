@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   FlaskConical, CheckSquare, Square, Receipt,
-  Send, Loader2, CheckCircle2, AlertCircle, Eye, Clock, AlertTriangle, Lock, ChevronDown, ChevronUp
+  Send, Loader2, CheckCircle2, AlertCircle, Eye, Clock, AlertTriangle, Lock, ChevronDown, ChevronUp, ArrowRight
 } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import {
@@ -21,6 +21,7 @@ interface TestOrderCreationCardProps {
   submitSuccessMsg: string | null;
   submitErrorMsg: string | null;
   onSubmitOrder: (e: React.FormEvent) => void;
+  onSkipToPrescription?: () => void;
   readOnly?: boolean;
   readOnlyLabel?: string;
   collapsible?: boolean;
@@ -41,6 +42,7 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
   submitSuccessMsg,
   submitErrorMsg,
   onSubmitOrder,
+  onSkipToPrescription,
   readOnly = false,
   readOnlyLabel = 'Chỉ xem',
   collapsible = false,
@@ -81,6 +83,17 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
             )}
           </div>
           <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            {!readOnly && onSkipToPrescription && (
+              <button
+                type="button"
+                onClick={onSkipToPrescription}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold shadow-2xs transition-all cursor-pointer"
+                title="Ca khám nhẹ không cần xét nghiệm, chuyển thẳng sang kê đơn thuốc"
+              >
+                <span>Bỏ qua xét nghiệm → Kê đơn ngay</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
             {readOnly && (
               <span className="px-3 py-1.5 bg-slate-100 text-slate-600 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5" />

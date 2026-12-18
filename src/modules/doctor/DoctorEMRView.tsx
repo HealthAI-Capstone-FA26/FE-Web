@@ -1159,8 +1159,19 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
       setSubmitErrorMsg('Vui lòng chọn ít nhất một chỉ định cận lâm sàng trong danh mục.');
       return;
     }
-    if (!preliminaryDiag.trim()) {
+    const existingInitialDiagnosisId: string | undefined =
+      verifiedCaseOverview?.initialDiagnoses?.[0]?.diagnosisId ||
+      (verifiedEncounterDetail as any)?.diagnoses?.find(
+        (d: any) => d.diagnosisType === 'initial'
+      )?.diagnosisId ||
+      (existingTestOrders?.[0] as any)?.diagnosisId;
+
+    if (!isClinicalExamCompleted && !preliminaryDiag.trim()) {
       setSubmitErrorMsg('Vui lòng nhập Chẩn đoán sơ bộ của Bác sĩ trước khi lập phiếu chỉ định.');
+      return;
+    }
+    if (isClinicalExamCompleted && !existingInitialDiagnosisId && !preliminaryDiag.trim()) {
+      setSubmitErrorMsg('Không tìm thấy chẩn đoán sơ bộ của ca khám để lập phiếu chỉ định.');
       return;
     }
 
@@ -1171,47 +1182,55 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
 
     try {
       // 1. Lưu khám lâm sàng (Mục 1–3) & chẩn đoán sơ bộ (Mục 5) vào đúng bảng tương ứng
-      let initialDiagnosisId: string | undefined;
-      const hasExamFields = Boolean(
-        patientPosition.trim() ||
-        inspectionFindings.trim() ||
-        palpationFindings.trim() ||
-        percussionFindings.trim() ||
-        auscultationFindings.trim() ||
-        clinicalNotes.trim()
-      );
-      if (hasExamFields) {
-        try {
-          await clinicalExamService.upsertClinicalExamination(activeEncounterId, {
-            patientPosition: patientPosition.trim() || undefined,
-            inspectionFindings: inspectionFindings.trim() || undefined,
-            palpationFindings: palpationFindings.trim() || undefined,
-            percussionFindings: percussionFindings.trim() || undefined,
-            auscultationFindings: auscultationFindings.trim() || undefined,
-            clinicalNotes: clinicalNotes.trim() || undefined,
-          });
-        } catch (examErr: any) {
-          const errMsg = examErr?.data?.message || examErr?.message || '';
-          if (errMsg.includes('arrived') || errMsg.includes('chưa tới lượt')) {
-            setExamWarningMsg('Lưu ý: Khám lâm sàng chưa lưu vào DB do ca khám đang ở trạng thái tiếp đón (arrived).');
-          } else {
-            console.warn('Cảnh báo lưu khám lâm sàng:', examErr);
+      // Nếu phiếu khám đã hoàn tất và đã có chẩn đoán sơ bộ trước đó -> dùng lại diagnosisId, không upsert lại (tránh 409)
+      let initialDiagnosisId: string | undefined = isClinicalExamCompleted
+        ? existingInitialDiagnosisId
+        : undefined;
+
+      if (!isClinicalExamCompleted) {
+        const hasExamFields = Boolean(
+          patientPosition.trim() ||
+          inspectionFindings.trim() ||
+          palpationFindings.trim() ||
+          percussionFindings.trim() ||
+          auscultationFindings.trim() ||
+          clinicalNotes.trim()
+        );
+        if (hasExamFields) {
+          try {
+            await clinicalExamService.upsertClinicalExamination(activeEncounterId, {
+              patientPosition: patientPosition.trim() || undefined,
+              inspectionFindings: inspectionFindings.trim() || undefined,
+              palpationFindings: palpationFindings.trim() || undefined,
+              percussionFindings: percussionFindings.trim() || undefined,
+              auscultationFindings: auscultationFindings.trim() || undefined,
+              clinicalNotes: clinicalNotes.trim() || undefined,
+            });
+          } catch (examErr: any) {
+            const errMsg = examErr?.data?.message || examErr?.message || '';
+            if (errMsg.includes('arrived') || errMsg.includes('chưa tới lượt')) {
+              setExamWarningMsg('Lưu ý: Khám lâm sàng chưa lưu vào DB do ca khám đang ở trạng thái tiếp đón (arrived).');
+            } else {
+              console.warn('Cảnh báo lưu khám lâm sàng:', examErr);
+            }
           }
         }
       }
 
-      // Tạo hoặc cập nhật bản ghi Chẩn đoán sơ bộ (Mục 5 - SE02 Initial Diagnosis)
-      try {
-        const diagResult = await initialDiagnosisService.upsertInitialDiagnosis(
-          activeEncounterId,
-          preliminaryDiag
-        );
-        if (diagResult?.diagnosisId) {
-          initialDiagnosisId = diagResult.diagnosisId;
+      if (!initialDiagnosisId) {
+        // Tạo hoặc cập nhật bản ghi Chẩn đoán sơ bộ (Mục 5 - SE02 Initial Diagnosis)
+        try {
+          const diagResult = await initialDiagnosisService.upsertInitialDiagnosis(
+            activeEncounterId,
+            preliminaryDiag
+          );
+          if (diagResult?.diagnosisId) {
+            initialDiagnosisId = diagResult.diagnosisId;
+          }
+        } catch (diagErr: any) {
+          const diagErrMsg = diagErr?.data?.message || diagErr?.message || 'Không thể lưu chẩn đoán sơ bộ.';
+          throw new Error(`Chẩn đoán sơ bộ: ${diagErrMsg}`);
         }
-      } catch (diagErr: any) {
-        const diagErrMsg = diagErr?.data?.message || diagErr?.message || 'Không thể lưu chẩn đoán sơ bộ.';
-        throw new Error(`Chẩn đoán sơ bộ: ${diagErrMsg}`);
       }
 
       if (!initialDiagnosisId) {
@@ -1640,6 +1659,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       submitSuccessMsg={submitSuccessMsg}
                       submitErrorMsg={submitErrorMsg}
                       onSubmitOrder={handleConfirmDiagnosis}
+                      onSkipToPrescription={() => navigateTab('prescription')}
                     />
                   ) : (
                     <>
