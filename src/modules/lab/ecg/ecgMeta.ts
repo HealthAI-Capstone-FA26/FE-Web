@@ -84,6 +84,93 @@ export function formatTimeMs(ms: number, showMillis = true): string {
   return showMillis ? `${base}.${String(millis).padStart(3, '0')}` : base;
 }
 
+function getEventStepRange(event: EcgAnomalyEvent, sampleRateHz: number): [number, number] {
+  const details = event.details ?? {};
+  const startStep = details.startStep ?? details.startIndex;
+  const endStep = details.endStep ?? details.endIndex;
+  const start = Number.isInteger(startStep)
+    ? Number(startStep)
+    : Math.round((event.startOffsetMs * sampleRateHz) / 1000);
+  const end = Number.isInteger(endStep)
+    ? Number(endStep)
+    : Math.max(start, Math.ceil((event.endOffsetMs * sampleRateHz) / 1000) - 1);
+  return [start, Math.max(start, end)];
+}
+
+export function buildPointAdjustedEvents(
+  events: readonly EcgAnomalyEvent[],
+  groundTruth: readonly (0 | 1)[] | undefined,
+  sampleRateHz: number,
+): EcgAnomalyEvent[] {
+  if (!groundTruth?.length || sampleRateHz <= 0 || !Number.isFinite(sampleRateHz)) {
+    return [...events];
+  }
+
+  const predictedEvents = events.filter((event) => event.details?.confusion !== '1-0');
+  const predicted = new Uint8Array(groundTruth.length);
+  const eventRanges = predictedEvents.map((event) => {
+    const [start, end] = getEventStepRange(event, sampleRateHz);
+    const clampedStart = Math.max(0, start);
+    const clampedEnd = Math.min(groundTruth.length - 1, end);
+    if (clampedStart <= clampedEnd) predicted.fill(1, clampedStart, clampedEnd + 1);
+    return { event, start: clampedStart, end: clampedEnd };
+  });
+  const adjusted = predicted.slice();
+
+  for (let i = 0; i < groundTruth.length;) {
+    if (groundTruth[i] !== 1) {
+      i++;
+      continue;
+    }
+
+    const start = i;
+    while (i < groundTruth.length && groundTruth[i] === 1) i++;
+    const end = i - 1;
+    let hasPrediction = false;
+    for (let step = start; step <= end; step++) {
+      if (predicted[step] === 1) {
+        hasPrediction = true;
+        break;
+      }
+    }
+    if (hasPrediction) adjusted.fill(1, start, end + 1);
+  }
+
+  const adjustedEvents: EcgAnomalyEvent[] = [];
+  for (let i = 0; i < adjusted.length;) {
+    if (adjusted[i] === 0) {
+      i++;
+      continue;
+    }
+
+    const start = i;
+    while (i < adjusted.length && adjusted[i] === 1) i++;
+    const end = i - 1;
+    const contributors = eventRanges.filter(
+      ({ start: eventStart, end: eventEnd }) => eventStart <= end && eventEnd >= start,
+    );
+    const representative = contributors.reduce(
+      (best, current) => (current.event.score > best.event.score ? current : best),
+    ).event;
+
+    adjustedEvents.push({
+      ...representative,
+      startOffsetMs: Math.round((start * 1000) / sampleRateHz),
+      endOffsetMs: Math.round(((end + 1) * 1000) / sampleRateHz),
+      details: {
+        ...representative.details,
+        startStep: start,
+        endStep: end,
+        steps: end - start + 1,
+        pointAdjusted: true,
+        sourceEventIds: contributors.map(({ event }) => event.id),
+      },
+    });
+  }
+
+  return adjustedEvents;
+}
+
 /**
  * Thuật toán tạo 4 nhãn dải màu 1-1 / 1-0 / 0-1 / 0-0 (mục 11.3):
  * Gom các điểm liên tiếp cùng trạng thái khác '0-0' thành các segment [startIndex, endIndex].

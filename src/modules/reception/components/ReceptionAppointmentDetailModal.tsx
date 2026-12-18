@@ -393,11 +393,6 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                   Lịch hẹn này chưa gán hồ sơ bệnh nhân chính thức. Vui lòng kiểm tra thẻ CCCD/CMND gốc của người bệnh
                   và bấm nút <strong>"Đối Chiếu CCCD & Đồng Bộ"</strong> bên dưới.
                 </p>
-                {appointment.suggestedReason && (
-                  <div className="text-[10px] text-amber-700 font-mono">
-                    Khớp hệ thống: {appointment.suggestedReason}
-                  </div>
-                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

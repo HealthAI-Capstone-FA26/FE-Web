@@ -199,7 +199,6 @@ export interface AppointmentItem {
   status: 'pending' | 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
   patientId: string | null;
   suggestedPatientId?: string | null;
-  suggestedReason?: string | null;
   doctorId: string;
   departmentId: string;
   slotId?: string;

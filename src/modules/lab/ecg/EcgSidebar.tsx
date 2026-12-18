@@ -128,7 +128,7 @@ export const EcgSidebar: React.FC<EcgSidebarProps> = ({
                   : rec.status === 'analyzing' || aStatus === 'queued' || aStatus === 'running'
                     ? 'bg-amber-400 animate-pulse'
                     : 'bg-emerald-500';
-              const timeStr = new Date(rec.startedAt ?? rec.createdAt).toLocaleTimeString('vi-VN', {
+              const timeStr = new Date(rec.createdAt).toLocaleTimeString('vi-VN', {
                 hour: '2-digit',
                 minute: '2-digit',
               });
