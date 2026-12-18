@@ -655,7 +655,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       WRONG_BODY_PART: 'Chữ trên phim cho thấy bộ phận khác, không phải X-quang ngực.',
       WRONG_MODALITY: 'Ảnh không phải X-quang ngực thẳng (có thể là CT/MRI/siêu âm).',
       LATERAL_VIEW: 'Phim ở tư thế nghiêng (LAT). Dịch vụ này yêu cầu phim X-quang ngực thẳng (PA/AP).',
-      NOT_CHEST_STRUCTURE: 'Không nhận diện được cấu trúc phim ngực thẳng (2 phế trường kẹp trung thất).',
+      NOT_CHEST_STRUCTURE: 'Chưa đủ dấu hiệu xác nhận đây là X-quang ngực thẳng PA/AP. Kiểm tra ảnh gốc, vùng ngực và tư thế chụp.',
       STALE_STUDY: 'Ngày chụp trên phim trước thời điểm chỉ định (phim cũ).',
       FUTURE_STUDY: 'Ngày chụp trên phim ở tương lai. Vui lòng kiểm tra lại.',
       CLASSIFIER_REJECTED: 'Hệ thống phân loại xác định ảnh này không phải phim X-quang ngực thẳng.',
@@ -2513,7 +2513,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   Bước 1: Tải ảnh phim X-quang ngực thẳng &amp; Xác thực (*)
                                 </div>
                                 <p className="text-[11px] text-slate-500 mt-0.5">
-                                  Hệ thống kiểm tra ảnh xám, cấu trúc 2 phế trường và OCR chữ cháy trên phim trước khi lưu kho. Định dạng JPEG, PNG, WebP ≤ 20MB.
+                                  Hệ thống sàng lọc ảnh có đặc trưng cơ bản của X-quang ngực và OCR chữ trên phim; không đánh giá bệnh lý hay độ bình thường của phim. Định dạng JPEG, PNG, WebP ≤ 20MB.
                                 </p>
                               </div>
                               {xrayScanResult && (
