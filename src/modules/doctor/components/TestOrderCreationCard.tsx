@@ -28,6 +28,9 @@ interface TestOrderCreationCardProps {
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   subtitleOverride?: string;
+  disabledServiceIds?: Set<string>;
+  submitButtonLabel?: string;
+  titleOverride?: string;
 }
 
 export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
@@ -49,6 +52,9 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
   isCollapsed = false,
   onToggleCollapse,
   subtitleOverride,
+  disabledServiceIds,
+  submitButtonLabel = 'Xác nhận Chỉ định & Chuyển Thu phí',
+  titleOverride = 'Tạo phiếu xét nghiệm',
 }) => {
   const displayCatalog = services || [];
   const [detailModalItem, setDetailModalItem] = useState<TestCatalogItem | null>(null);
@@ -76,7 +82,7 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
           <div className="space-y-1">
             <h3 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
               <FlaskConical className="w-4 h-4 text-purple-600" />
-              <span>Tạo phiếu xét nghiệm</span>
+              <span>{titleOverride}</span>
             </h3>
             {subtitleOverride && (
               <p className="text-[11px] text-slate-500 font-medium">{subtitleOverride}</p>
@@ -148,29 +154,43 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
               </div>
             ) : (
               displayCatalog.map((item: TestCatalogItem) => {
+                const isAlreadyOrdered = Boolean(
+                  disabledServiceIds?.has(item.serviceId || item.testTypeId) ||
+                  disabledServiceIds?.has(item.testTypeId)
+                );
+                const isItemDisabled = readOnly || isAlreadyOrdered;
                 const isChecked = selectedTestTypeIds.includes(item.testTypeId);
 
                 return (
                   <div
                     key={item.testTypeId}
-                    onClick={() => !readOnly && onToggleCatalogItem(item.testTypeId)}
-                    className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2.5 ${readOnly ? 'cursor-default' : 'cursor-pointer'} ${isChecked
-                      ? 'bg-blue-50/80 border-blue-500 text-blue-950 shadow-xs ring-1 ring-blue-500'
-                      : readOnly
-                        ? 'bg-slate-50 border-slate-200/90 text-slate-700'
-                        : 'bg-slate-50 border-slate-200/90 text-slate-700 hover:bg-slate-100 hover:border-slate-300'
+                    onClick={() => !isItemDisabled && onToggleCatalogItem(item.testTypeId)}
+                    className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-2.5 ${isItemDisabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'} ${isAlreadyOrdered
+                      ? 'bg-emerald-50/50 border-emerald-200 text-slate-600'
+                      : isChecked
+                        ? 'bg-blue-50/80 border-blue-500 text-blue-950 shadow-xs ring-1 ring-blue-500'
+                        : readOnly
+                          ? 'bg-slate-50 border-slate-200/90 text-slate-700'
+                          : 'bg-slate-50 border-slate-200/90 text-slate-700 hover:bg-slate-100 hover:border-slate-300'
                       }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-start gap-2.5">
-                        {isChecked ? (
+                        {isAlreadyOrdered ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        ) : isChecked ? (
                           <CheckSquare className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
                         ) : (
                           <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                         )}
                         <div>
-                          <div className="font-bold text-xs leading-snug text-slate-900">
-                            {item.testName}
+                          <div className="font-bold text-xs leading-snug text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{item.testName}</span>
+                            {isAlreadyOrdered && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                                Đã có trong phiếu
+                              </span>
+                            )}
                           </div>
                           {item.room && (
                             <div className="text-[10px] text-slate-500 font-medium mt-1">
@@ -271,7 +291,7 @@ export const TestOrderCreationCard: React.FC<TestOrderCreationCardProps> = ({
               ) : (
                 <>
                   <Send className="w-4 h-4" />
-                  <span>Xác nhận Chỉ định & Chuyển Thu phí</span>
+                  <span>{submitButtonLabel}</span>
                 </>
               )}
             </button>

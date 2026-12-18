@@ -143,6 +143,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [selectedTask, setSelectedTask] = useState<LabTaskItem | null>(null);
   const [isInputModalOpen, setIsInputModalOpen] = useState<boolean>(false);
   const [ecgUploadTask, setEcgUploadTask] = useState<LabTaskItem | null>(null);
+  const [ecgViewTaskId, setEcgViewTaskId] = useState<string | null>(null);
   const [isEcgResultModalOpen, setIsEcgResultModalOpen] = useState(false);
   const [paramValues, setParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>>({});
   const [findingsText, setFindingsText] = useState<string>('');
@@ -443,10 +444,18 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     return myAssignments.some((a) => a.labRoomId === task.labRoomId);
   };
 
+  const hasEcgRecording = (task: LabTaskItem): boolean =>
+    isEcgTask(task) && Array.isArray(task.ecgRecordings) && task.ecgRecordings.length > 0;
+
   // Thao tác: KTV mở form nhập kết quả (nếu ca đang 'ready' thì tự động gọi /receive trước)
   const handleStartOrOpenInput = async (task: LabTaskItem) => {
     if (isEcgTask(task)) {
       if (task.status !== 'ready' && task.status !== 'in_progress') return;
+      if (hasEcgRecording(task)) {
+        setEcgViewTaskId(task.labTaskId);
+        setIsEcgResultModalOpen(true);
+        return;
+      }
       setStartingTaskId(task.labTaskId);
       try {
         let activeTask = task;
@@ -462,7 +471,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         }
         await fetchTasks(true);
         window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
-        setEcgUploadTask(activeTask);
+        if (hasEcgRecording(activeTask)) {
+          setEcgViewTaskId(activeTask.labTaskId);
+          setIsEcgResultModalOpen(true);
+        } else {
+          setEcgUploadTask(activeTask);
+        }
       } catch (err: any) {
         setTaskError(err?.response?.data?.message || err?.message || 'Không thể tiếp nhận ca ECG.');
       } finally {
@@ -1436,18 +1450,34 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         // 2. Đã thanh toán (ready) & Đang thực hiện (in_progress) -> Gộp 1 nút Thực hiện / Nhập kết quả
         if (row.status === 'ready' || row.status === 'in_progress') {
           const isTaskExecutable = isTaskInAssignedRoom(row);
+          const alreadyUploadedEcg = hasEcgRecording(row);
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
                 onClick={() => handleStartOrOpenInput(row)}
                 disabled={isStarting || !isTaskExecutable}
-                title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Thực hiện xét nghiệm và nhập kết quả'}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                title={
+                  !isTaskExecutable
+                    ? 'Bạn không được phân công phụ trách phòng xét nghiệm này'
+                    : alreadyUploadedEcg
+                      ? 'Xem kết quả ECG đã tải lên & tải lại bản ghi nếu cần'
+                      : 'Thực hiện xét nghiệm và nhập kết quả'
+                }
+                className={`px-3.5 py-1.5 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${
+                  alreadyUploadedEcg
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    : 'bg-blue-600 hover:bg-blue-700 text-white border-none'
+                }`}
               >
                 {isStarting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                     <span>Đang mở...</span>
+                  </>
+                ) : alreadyUploadedEcg ? (
+                  <>
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <span>Xem kết quả</span>
                   </>
                 ) : (
                   <>
@@ -4389,7 +4419,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           onClose={() => setEcgUploadTask(null)}
           taskId={ecgUploadTask.labTaskId}
           onUploaded={() => {
+            const uploadedTaskId = ecgUploadTask.labTaskId;
             setEcgUploadTask(null);
+            setEcgViewTaskId(uploadedTaskId);
             setIsEcgResultModalOpen(true);
             fetchTasks(true);
             window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
@@ -4399,13 +4431,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       <Modal
         isOpen={isEcgResultModalOpen}
-        onClose={() => setIsEcgResultModalOpen(false)}
+        onClose={() => {
+          setIsEcgResultModalOpen(false);
+          setEcgViewTaskId(null);
+          fetchTasks(true);
+        }}
         title="Điện tâm đồ & ECG Anomaly"
-        subtitle="Xem và hoàn tất kết quả ECG"
+        subtitle="Xem kết quả và tải lên bản ghi mới nếu cần thay đổi"
         maxWidth="6xl"
       >
         <EcgWorkspacePage
+          key={ecgViewTaskId || 'ecg-workspace'}
           defaultMode="review"
+          initialTaskId={ecgViewTaskId ?? undefined}
           dateFilterMode={dateFilterMode}
           customDate={customDate}
         />

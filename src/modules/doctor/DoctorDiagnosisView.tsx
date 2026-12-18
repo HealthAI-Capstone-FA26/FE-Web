@@ -19,12 +19,14 @@ import {
   type FollowUpAppointmentInfo,
 } from '../../services/doctor/post-test-consultation.service';
 import { type TimelineEvent } from '../../services/doctor/case-timeline.service';
+import { testOrderService, type TestCatalogItem } from '../../services/doctor/test-order.service';
 import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
 import { appointmentService, type AppointmentSlotResponse } from '../../services/appointment/appointment.service';
 import { resolveAttachmentUrl } from '../../services/lab/lab-result.service';
 import { formatServiceName } from '../../utils/serviceName';
 import { EmrTimelineModal } from './components/EmrTimelineModal';
 import { EmrTimelineEvent } from './components/EmrTimelineEvent';
+import { TestOrderCreationCard } from './components/TestOrderCreationCard';
 import { buildIndexedEvents, type IndexedTimelineEvent } from './emrTimeline.utils';
 import { useAuth } from '../../context/AuthContext';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
@@ -422,6 +424,103 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   // Lịch hẹn tái khám đã đặt cho ca khám (GET treatment-consultation → encounter.followUpAppointment)
   const [bookedFollowUp, setBookedFollowUp] = useState<FollowUpAppointmentInfo | null>(null);
   const [isRescheduling, setIsRescheduling] = useState(false);
+
+  // Chỉ định thêm CLS sau khi có kết quả xét nghiệm (tạo Order mới)
+  const [isAddClsModalOpen, setIsAddClsModalOpen] = useState(false);
+  const [clsServicesCatalog, setClsServicesCatalog] = useState<TestCatalogItem[]>([]);
+  const [isLoadingClsServices, setIsLoadingClsServices] = useState(false);
+  const [selectedClsTypeIds, setSelectedClsTypeIds] = useState<string[]>([]);
+  const [clsOrderNotes, setClsOrderNotes] = useState('');
+  const [isSubmittingClsOrder, setIsSubmittingClsOrder] = useState(false);
+  const [clsSuccessMsg, setClsSuccessMsg] = useState<string | null>(null);
+  const [clsErrorMsg, setClsErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isAddClsModalOpen || clsServicesCatalog.length > 0) return;
+    let mounted = true;
+    setIsLoadingClsServices(true);
+    testOrderService
+      .getAvailableServices()
+      .then((list) => {
+        if (mounted && list?.length) setClsServicesCatalog(list);
+      })
+      .catch((err) => console.warn('Không thể tải danh mục CLS:', err))
+      .finally(() => {
+        if (mounted) setIsLoadingClsServices(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [isAddClsModalOpen, clsServicesCatalog.length]);
+
+  const clsTotalEstimatedCost = useMemo(() => {
+    return clsServicesCatalog
+      .filter((item) => selectedClsTypeIds.includes(item.testTypeId))
+      .reduce((sum, item) => sum + item.price, 0);
+  }, [selectedClsTypeIds, clsServicesCatalog]);
+
+  const handleToggleClsItem = (typeId: string) => {
+    setSelectedClsTypeIds((prev) =>
+      prev.includes(typeId) ? prev.filter((id) => id !== typeId) : [...prev, typeId]
+    );
+  };
+
+  const handleOpenAddClsModal = () => {
+    setSelectedClsTypeIds([]);
+    setClsOrderNotes('');
+    setClsSuccessMsg(null);
+    setClsErrorMsg(null);
+    setIsAddClsModalOpen(true);
+  };
+
+  const handleSubmitAdditionalClsOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEncounterId || selectedClsTypeIds.length === 0) return;
+
+    setIsSubmittingClsOrder(true);
+    setClsSuccessMsg(null);
+    setClsErrorMsg(null);
+    try {
+      const diagEvents = (timelineData?.timeline || []).filter((t) => t.type === 'diagnosis');
+      const initialDiag = diagEvents.find((t) => t.data?.diagnosisType === 'initial') || diagEvents[0];
+      let diagnosisId: string | undefined = initialDiag?.data?.diagnosisId;
+
+      if (!diagnosisId) {
+        const orders = await testOrderService.getTestOrdersByEncounter(activeEncounterId);
+        diagnosisId = orders?.[0]?.diagnosisId;
+      }
+
+      if (!diagnosisId) {
+        throw new Error('Không tìm thấy chẩn đoán sơ bộ (initial) của ca khám để tạo phiếu chỉ định mới.');
+      }
+
+      const itemsPayload = selectedClsTypeIds.map((typeId) => {
+        const catalogItem = clsServicesCatalog.find((c) => c.testTypeId === typeId);
+        return {
+          serviceId: catalogItem?.serviceId || typeId,
+          testTypeId: typeId,
+          wasAiSuggested: false,
+        };
+      });
+
+      const created = await testOrderService.createTestOrder(activeEncounterId, {
+        diagnosisId,
+        notes: clsOrderNotes.trim() || undefined,
+        items: itemsPayload,
+      });
+
+      setClsSuccessMsg(`Đã tạo phiếu chỉ định mới ${created.orderCode} thành công!`);
+      setSelectedClsTypeIds([]);
+      setClsOrderNotes('');
+      setIsAddClsModalOpen(false);
+      await Promise.all([fetchTimeline(activeEncounterId, true), fetchEncounters()]);
+    } catch (err: any) {
+      const errMsg = err?.data?.message || err?.message || 'Không thể tạo phiếu chỉ định mới.';
+      setClsErrorMsg(errMsg);
+    } finally {
+      setIsSubmittingClsOrder(false);
+    }
+  };
 
   const fetchBookedFollowUp = useCallback(async (encounterId: string) => {
     const consult = await postTestConsultationService.getTreatmentConsultation(encounterId);
@@ -1050,19 +1149,35 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     <CheckCircle2 className="w-4 h-4" />
                   </div>
                   <div className="flex-1">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <h4 className="text-xs font-black text-emerald-950 uppercase tracking-tight">
                         Đã đủ điều kiện ra kết luận chẩn đoán chính thức
                       </h4>
-                      <span className="text-[10px] font-black text-emerald-800 bg-emerald-200/80 px-2 py-0.5 rounded-full shrink-0">
-                        100% Hoàn tất
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] font-black text-emerald-800 bg-emerald-200/80 px-2 py-0.5 rounded-full">
+                          100% Hoàn tất
+                        </span>
+                        {!isEncounterFinished && (
+                          <button
+                            type="button"
+                            onClick={handleOpenAddClsModal}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            + Chỉ định thêm CLS
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11px] text-emerald-800 mt-1 leading-relaxed">
                       {timelineData?.paraclinicalProgress
                         ? `Tất cả ${timelineData.paraclinicalProgress.totalOrders} dịch vụ Cận lâm sàng đã có kết quả chính thức từ các phòng chức năng.`
                         : 'Tất cả các dịch vụ Cận lâm sàng đã có kết quả chính thức từ các phòng chức năng.'}
                     </p>
+                    {clsSuccessMsg && (
+                      <p className="text-[11px] font-bold text-blue-700 mt-1.5">
+                        {clsSuccessMsg}
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1771,6 +1886,32 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Chỉ định thêm CLS (tạo phiếu Order mới sau khi có kết quả xét nghiệm) */}
+      <Modal
+        isOpen={isAddClsModalOpen}
+        onClose={() => !isSubmittingClsOrder && setIsAddClsModalOpen(false)}
+        title="Chỉ định thêm Cận lâm sàng (Tạo phiếu mới)"
+        subtitle={currentPatient ? `Bệnh nhân: ${currentPatient.name}` : undefined}
+        maxWidth="4xl"
+      >
+        <TestOrderCreationCard
+          services={clsServicesCatalog}
+          isLoadingServices={isLoadingClsServices}
+          selectedTestTypeIds={selectedClsTypeIds}
+          onToggleCatalogItem={handleToggleClsItem}
+          totalEstimatedCost={clsTotalEstimatedCost}
+          orderNotes={clsOrderNotes}
+          setOrderNotes={setClsOrderNotes}
+          isSubmittingOrder={isSubmittingClsOrder}
+          submitSuccessMsg={clsSuccessMsg}
+          submitErrorMsg={clsErrorMsg}
+          onSubmitOrder={handleSubmitAdditionalClsOrder}
+          titleOverride="Chọn dịch vụ Cận lâm sàng bổ sung"
+          subtitleOverride="Các dịch vụ chỉ định tại đây sẽ được tạo thành một phiếu chỉ định mới và chuyển sang quầy thu phí."
+          submitButtonLabel="Tạo phiếu chỉ định mới & Chuyển Thu phí"
+        />
+      </Modal>
 
     </div>
   );

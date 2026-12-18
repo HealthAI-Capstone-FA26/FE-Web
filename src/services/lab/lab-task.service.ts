@@ -74,6 +74,11 @@ export interface LabTaskItem {
   createdAt: string;
   labRoom?: LabRoomItem;
   assignedLabStaff?: LabTaskDoctor | null;
+  ecgRecordings?: Array<{
+    ecgRecordingId: string;
+    status: string;
+    signalFileUrl?: string | null;
+  }>;
   orderItem?: {
     orderItemId: string;
     orderId: string;
