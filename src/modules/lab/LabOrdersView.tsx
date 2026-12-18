@@ -37,6 +37,8 @@ import {
   type RiskLevelKey,
 } from './labThreshold.utils';
 import { LabThresholdReferenceTable } from './LabThresholdReferenceTable';
+import { EcgUploadForm } from './ecg/EcgUploadForm';
+import { EcgWorkspacePage } from './ecg/EcgWorkspacePage';
 
 export type LabDateFilterMode = 'today' | 'yesterday' | '7days' | 'all' | 'custom';
 
@@ -60,6 +62,17 @@ export interface ThresholdAlertSummary {
   totalParameters: number;
   abnormalCount: number;
   items: ThresholdAlertSummaryItem[];
+}
+
+function isEcgTask(task: LabTaskItem): boolean {
+  const testType = task.orderItem?.testType;
+  const text = [
+    testType?.testName,
+    testType?.testCode,
+    testType?.category,
+    testType?.modality,
+  ].filter(Boolean).join(' ').toLowerCase();
+  return /điện tâm đồ|electrocardiogram|ecg|ecg monitoring|\becg\b/.test(text);
 }
 
 const THRESHOLD_GAP_TOOLTIP =
@@ -129,6 +142,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
   const [selectedTask, setSelectedTask] = useState<LabTaskItem | null>(null);
   const [isInputModalOpen, setIsInputModalOpen] = useState<boolean>(false);
+  const [ecgUploadTask, setEcgUploadTask] = useState<LabTaskItem | null>(null);
+  const [isEcgResultModalOpen, setIsEcgResultModalOpen] = useState(false);
   const [paramValues, setParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>>({});
   const [findingsText, setFindingsText] = useState<string>('');
   const [overallConclusion, setOverallConclusion] = useState<string>('');
@@ -430,6 +445,32 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
   // Thao tác: KTV mở form nhập kết quả (nếu ca đang 'ready' thì tự động gọi /receive trước)
   const handleStartOrOpenInput = async (task: LabTaskItem) => {
+    if (isEcgTask(task)) {
+      if (task.status !== 'ready' && task.status !== 'in_progress') return;
+      setStartingTaskId(task.labTaskId);
+      try {
+        let activeTask = task;
+        if (task.status === 'ready') {
+          const received = await labTaskService.receiveLabTask(task.labTaskId);
+          activeTask = {
+            ...task,
+            ...received,
+            status: 'in_progress',
+            orderItem: task.orderItem,
+            labResult: task.labResult,
+          };
+        }
+        await fetchTasks(true);
+        window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
+        setEcgUploadTask(activeTask);
+      } catch (err: any) {
+        setTaskError(err?.response?.data?.message || err?.message || 'Không thể tiếp nhận ca ECG.');
+      } finally {
+        setStartingTaskId(null);
+      }
+      return;
+    }
+
     if (task.status !== 'ready') {
       handleOpenInputModal(task);
       return;
@@ -4341,6 +4382,34 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         task={timelineDrawerTask}
         onClose={() => setTimelineDrawerTask(null)}
       />
+
+      {ecgUploadTask && (
+        <EcgUploadForm
+          open
+          onClose={() => setEcgUploadTask(null)}
+          taskId={ecgUploadTask.labTaskId}
+          onUploaded={() => {
+            setEcgUploadTask(null);
+            setIsEcgResultModalOpen(true);
+            fetchTasks(true);
+            window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
+          }}
+        />
+      )}
+
+      <Modal
+        isOpen={isEcgResultModalOpen}
+        onClose={() => setIsEcgResultModalOpen(false)}
+        title="Điện tâm đồ & ECG Anomaly"
+        subtitle="Xem và hoàn tất kết quả ECG"
+        maxWidth="6xl"
+      >
+        <EcgWorkspacePage
+          defaultMode="review"
+          dateFilterMode={dateFilterMode}
+          customDate={customDate}
+        />
+      </Modal>
 
     </div>
   );

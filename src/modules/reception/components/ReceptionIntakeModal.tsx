@@ -54,8 +54,6 @@ export interface IntakeData {
   chiefComplaint: {
     reasonForVisit: string;
     symptoms?: string;
-    symptomOnsetDate?: string;
-    painLevel?: number;
     inputChannel: 'receptionist_assisted';
   };
   identityVerification: {

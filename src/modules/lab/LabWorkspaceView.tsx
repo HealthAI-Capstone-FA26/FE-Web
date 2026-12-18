@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { FlaskConical, Activity, Calendar } from 'lucide-react';
+import { FlaskConical, Calendar } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { LabOrdersView, type LabDateFilterMode } from './LabOrdersView';
-import { EcgWorkspacePage } from './ecg/EcgWorkspacePage';
 
 export const LabWorkspaceView: React.FC = () => {
   const [dateFilterMode, setDateFilterMode] = useState<LabDateFilterMode>('today');
@@ -24,19 +23,6 @@ export const LabWorkspaceView: React.FC = () => {
           dateFilterMode={dateFilterMode}
           customDate={customDate}
           onChangeDateFilterMode={setDateFilterMode}
-        />
-      )
-    },
-    {
-      id: 'ecg-ai',
-      label: 'Điện tâm đồ ECG & AI Anomaly',
-      icon: Activity,
-      badge: 'Live',
-      component: (
-        <EcgWorkspacePage
-          defaultMode="anomaly"
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
         />
       )
     }

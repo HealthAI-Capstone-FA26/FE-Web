@@ -282,7 +282,7 @@ export const EmrTimelineModal: React.FC<EmrTimelineModalProps> = ({
             {(activeAllergies.length > 0 || medicalHistories.length > 0) && (
               <div className="shrink-0 px-4 sm:px-6 py-2.5 bg-slate-50/90 border-b border-slate-200/70 flex items-center gap-2 overflow-x-auto no-scrollbar">
                 {activeAllergies.map((al) => {
-                  const rawAllergy = al.allergyText || al.allergenName || '';
+                  const rawAllergy = al.allergenName || '';
                   const parsedNames = parseAllergiesFromText(rawAllergy)
                     .map((item) => item.name)
                     .filter(Boolean);

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  MapPin, User, Headphones, Calendar, Menu, LogIn, X,
-  Info, Stethoscope, UserCheck, HelpCircle, Newspaper
+  MapPin, User, Headphones, Calendar, Menu, X,
+  Info, Microscope, UserCheck, HelpCircle, Newspaper
 } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
@@ -13,7 +13,7 @@ import { NotificationDropdown } from './NotificationDropdown';
 
 const NAV_ITEMS = [
   { id: 'gioi-thieu', label: 'Giới thiệu', path: '/gioi-thieu', icon: Info },
-  { id: 'chuyen-khoa', label: 'Chuyên khoa', path: '/chuyen-khoa', icon: Stethoscope },
+  { id: 'chuyen-khoa', label: 'Dịch vụ xét nghiệm', path: '/chuyen-khoa', icon: Microscope },
   { id: 'chuyen-gia', label: 'Chuyên gia - Bác sĩ', path: '/chuyen-gia', icon: UserCheck },
   { id: 'huong-dan', label: 'Hướng dẫn', path: '/huong-dan', icon: HelpCircle },
   { id: 'tin-tuc', label: 'Tin tức', path: '/tin-tuc', icon: Newspaper },
