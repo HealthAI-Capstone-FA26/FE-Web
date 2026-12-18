@@ -211,7 +211,7 @@ export function normalizeLabResult(r: any): LabResultDetail {
     attachments: (r.attachments || []).map((att: any) => ({
       ...att,
       labResultId: att.resultId || att.labResultId || resultId,
-      fileUrl: resolveAttachmentUrl(att.fileUrl),
+      fileUrl: att.accessUrl || resolveAttachmentUrl(att.fileUrl),
     })),
     values: (r.values || []).map((v: any) => ({
       ...v,

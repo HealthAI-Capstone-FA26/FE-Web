@@ -141,13 +141,13 @@ export const EcgKpiCards: React.FC<EcgKpiCardsProps> = ({ recording, analysis, l
 
       {kpiMode === 'benchmark' ? (
         /* Chế độ Benchmark (khớp 100% hàng trên cùng ảnh mẫu: ECG_A | [1841, 2] | <f8 | 1841 | 2 | 14.61%) */
-        <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {/* 1. DATASET */}
-          <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
+          <div className="glass-card !rounded-[14px] p-3.5 flex flex-col justify-between min-w-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               DATASET
             </span>
-            <div className="mt-1 text-xl font-semibold text-slate-900 truncate tabular-nums">
+            <div className="mt-1 text-lg font-semibold text-slate-900 truncate tabular-nums" title={datasetName}>
               {datasetName}
             </div>
             <div className="mt-1 text-[11px] text-slate-400 truncate">
@@ -156,50 +156,50 @@ export const EcgKpiCards: React.FC<EcgKpiCardsProps> = ({ recording, analysis, l
           </div>
 
           {/* 2. SHAPE */}
-          <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
+          <div className="glass-card !rounded-[14px] p-3.5 flex flex-col justify-between min-w-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               SHAPE
             </span>
-            <div className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
+            <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums whitespace-nowrap">
               [{totalSamples}, {numChannels}]
             </div>
-            <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+            <div className="mt-1 text-[11px] text-slate-400 tabular-nums truncate">
               [numSamples, numLeads]
             </div>
           </div>
 
           {/* 3. DTYPE */}
-          <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
+          <div className="glass-card !rounded-[14px] p-3.5 flex flex-col justify-between min-w-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               DTYPE
             </span>
-            <div className="mt-1 text-xl font-semibold text-slate-900 font-mono tabular-nums">
+            <div className="mt-1 text-lg font-semibold text-slate-900 font-mono tabular-nums whitespace-nowrap">
               {dtype}
             </div>
-            <div className="mt-1 text-[11px] text-slate-400">
+            <div className="mt-1 text-[11px] text-slate-400 truncate">
               float64 · fortran_order
             </div>
           </div>
 
           {/* 4. SAMPLES / TIME STEPS */}
-          <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
+          <div className="glass-card !rounded-[14px] p-3.5 flex flex-col justify-between min-w-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               SAMPLES
             </span>
-            <div className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
+            <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums whitespace-nowrap">
               {animatedSamples != null ? Math.round(animatedSamples) : totalSamples}
             </div>
-            <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+            <div className="mt-1 text-[11px] text-slate-400 tabular-nums truncate">
               {sampleRateHz} Hz · {(durationMs / 1000).toFixed(2)}s
             </div>
           </div>
 
           {/* 5. CHANNELS / LEADS */}
-          <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
+          <div className="glass-card !rounded-[14px] p-3.5 flex flex-col justify-between min-w-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               CHANNELS
             </span>
-            <div className="mt-1 text-xl font-semibold text-slate-900 tabular-nums">
+            <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums whitespace-nowrap">
               {animatedChannels != null ? Math.round(animatedChannels) : numChannels}
             </div>
             <div className="mt-1 text-[11px] text-slate-400 truncate">
@@ -210,25 +210,25 @@ export const EcgKpiCards: React.FC<EcgKpiCardsProps> = ({ recording, analysis, l
           </div>
 
           {/* 6. ANOMALY RATIO (tô đỏ #DC2626 khi > 10% giống ảnh mẫu) */}
-          <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
+          <div className="glass-card !rounded-[14px] p-3.5 flex flex-col justify-between min-w-0">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               ANOMALY RATIO
             </span>
             <div
-              className={`mt-1 text-xl font-semibold tabular-nums ${
+              className={`mt-1 text-lg font-semibold tabular-nums whitespace-nowrap ${
                 isHighAbnormalPct ? 'text-[#DC2626]' : 'text-slate-900'
               }`}
             >
               {animatedAbnormalPct != null ? `${animatedAbnormalPct.toFixed(2)}%` : '—'}
             </div>
-            <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+            <div className="mt-1 text-[11px] text-slate-400 tabular-nums truncate">
               {anomalyCount} / {totalSamples} mẫu bất thường
             </div>
           </div>
         </div>
       ) : (
         /* Chế độ Lâm sàng (6 ô sinh tồn & đánh giá bác sĩ) */
-        <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {/* 1. Nhịp tim */}
           <div className="glass-card !rounded-[14px] p-4 flex flex-col justify-between">
             <span className="text-[11px] font-medium text-slate-500">Nhịp tim trung bình</span>
