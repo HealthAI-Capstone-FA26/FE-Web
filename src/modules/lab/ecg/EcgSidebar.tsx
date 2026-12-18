@@ -169,15 +169,15 @@ export const EcgSidebar: React.FC<EcgSidebarProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {canUpload && onCancelRecording && (
+                    {onCancelRecording && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onCancelRecording(rec.id);
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                        title="Huỷ bản ghi"
+                        className="opacity-70 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        title="Xóa bản ghi này để tải lại bản mới"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

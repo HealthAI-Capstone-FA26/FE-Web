@@ -22,10 +22,11 @@ import {
 } from '../../../services/lab/ecg.service';
 import { labTaskService, type LabTaskItem } from '../../../services/lab/lab-task.service';
 import {
-  STANDARD_12_LEADS,
   type EcgAnomalyEvent,
   type EcgAnomalyFilter,
 } from '../../../types/ecg';
+
+const DEFAULT_LEADS = ['I', 'II'];
 import { EcgAnomalyChartCard } from './EcgAnomalyChartCard';
 import { EcgEventDetailPanel } from './EcgEventDetailPanel';
 import { EcgEventsTable } from './EcgEventsTable';
@@ -38,8 +39,10 @@ import { buildPointAdjustedEvents } from './ecgMeta';
 export interface EcgWorkspacePageProps {
   defaultMode?: EcgViewMode;
   initialTaskId?: string;
+  initialTasks?: LabTaskItem[];
   dateFilterMode?: 'today' | 'yesterday' | '7days' | 'all' | 'custom';
   customDate?: string;
+  readOnly?: boolean;
 }
 
 interface ToastMessage {
@@ -51,15 +54,55 @@ interface ToastMessage {
 export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   defaultMode = 'anomaly',
   initialTaskId,
+  initialTasks,
   dateFilterMode: externalDateFilterMode,
   customDate: externalCustomDate,
+  readOnly = false,
 }) => {
   const { hasRole, user, currentRole } = useCan();
-  const isLabStaff = hasRole('LAB');
+  const isLabStaff = hasRole('LAB') && !readOnly;
   const isDoctorRole = currentRole === 'DOCTOR';
-  const canReanalyze = hasRole(['LAB', 'DOCTOR']);
+  const canReanalyze = hasRole(['LAB', 'DOCTOR']) && !readOnly;
 
-  const [tasks, setTasks] = useState<LabTaskItem[]>([]);
+  const filterEcgTasks = useCallback(
+    (list: LabTaskItem[]) => {
+      const isAssignedToCurrentDoctor = (t: LabTaskItem) => {
+        if (!isDoctorRole) return true;
+        const order = t.orderItem?.order as
+          | (NonNullable<NonNullable<LabTaskItem['orderItem']>['order']> & {
+              doctorId?: string;
+              doctor?: { doctorId?: string; userId?: string };
+            })
+          | undefined;
+        const taskDoctorId = order?.doctorId || order?.doctor?.doctorId;
+        const taskDoctorUserId = order?.orderedByUser?.userId || order?.doctor?.userId;
+        if (user?.doctorId && taskDoctorId) {
+          return taskDoctorId === user.doctorId;
+        }
+        if (user?.id && taskDoctorUserId) {
+          return taskDoctorUserId === user.id;
+        }
+        return false;
+      };
+      const scopedList = list.filter(
+        (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t)
+      );
+      const isEcg = (t: LabTaskItem) => {
+        const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
+        const name = (t.orderItem?.testType?.testName || '').toLowerCase();
+        const code = (t.orderItem?.testType?.testCode || '').toLowerCase();
+        return modality === 'ecg' || name.includes('ecg') || name.includes('điện tâm đồ') || code.includes('ecg');
+      };
+      const getTaskTimestamp = (t: LabTaskItem) => {
+        const raw = t.orderItem?.order?.orderedAt || t.createdAt;
+        return raw ? new Date(raw).getTime() : 0;
+      };
+      return [...scopedList.filter(isEcg)].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
+    },
+    [isDoctorRole, user?.doctorId, user?.id],
+  );
+
+  const [tasks, setTasks] = useState<LabTaskItem[]>(() => (initialTasks ? filterEcgTasks(initialTasks) : []));
   const [tasksLoading, setTasksLoading] = useState(false);
   const [receivingTask, setReceivingTask] = useState(false);
   const [taskId, setTaskId] = useState<string>(initialTaskId ?? '');
@@ -122,50 +165,16 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   }, []);
 
   const loadEcgTasks = useCallback(async () => {
-    setTasksLoading(true);
+    setTasksLoading((prev) => (tasks.length === 0 ? true : prev));
     try {
       const list = await labTaskService.getLabTasks({ limit: 100 });
-      const isAssignedToCurrentDoctor = (t: LabTaskItem) => {
-        if (!isDoctorRole) return true;
-        const order = t.orderItem?.order as
-          | (NonNullable<NonNullable<LabTaskItem['orderItem']>['order']> & {
-              doctorId?: string;
-              doctor?: { doctorId?: string; userId?: string };
-            })
-          | undefined;
-        const taskDoctorId = order?.doctorId || order?.doctor?.doctorId;
-        const taskDoctorUserId = order?.orderedByUser?.userId || order?.doctor?.userId;
-        if (user?.doctorId && taskDoctorId) {
-          return taskDoctorId === user.doctorId;
-        }
-        if (user?.id && taskDoctorUserId) {
-          return taskDoctorUserId === user.id;
-        }
-        return false;
-      };
-      const scopedList = list.filter(
-        (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t)
-      );
-      const isEcg = (t: LabTaskItem) => {
-        const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
-        const name = (t.orderItem?.testType?.testName || '').toLowerCase();
-        const code = (t.orderItem?.testType?.testCode || '').toLowerCase();
-        return modality === 'ecg' || name.includes('ecg') || name.includes('điện tâm đồ') || code.includes('ecg');
-      };
-      const ecgOnly = scopedList.filter(isEcg);
-      const displayList = ecgOnly;
-      const getTaskTimestamp = (t: LabTaskItem) => {
-        const raw = t.orderItem?.order?.orderedAt || t.createdAt;
-        return raw ? new Date(raw).getTime() : 0;
-      };
-      const sorted = [...displayList].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
-      setTasks(sorted);
+      setTasks(filterEcgTasks(list));
     } catch {
       // Giữ nguyên danh sách hiện tại
     } finally {
       setTasksLoading(false);
     }
-  }, [isDoctorRole, user?.doctorId, user?.id]);
+  }, [filterEcgTasks, tasks.length]);
 
   // Tải danh sách nhiệm vụ ECG thật khi mở workspace, khi chuyển sang tab ECG hoặc khi tab khác cập nhật ca
   const [searchParams] = useSearchParams();
@@ -658,7 +667,13 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <button
                   type="button"
                   onClick={() => setUploadOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-2xs cursor-pointer"
+                  disabled={recordings.length >= 1}
+                  title={
+                    recordings.length >= 1
+                      ? 'Mỗi chỉ định ECG chỉ được tải lên 1 bản ghi. Vui lòng xóa bản ghi hiện tại trước khi tải bản mới.'
+                      : 'Tải lên bản ghi ECG'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>Tải lên bản ghi ECG</span>
@@ -718,7 +733,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             recordings={recordings}
             selectedRecordingId={selectedId}
             onSelectRecording={setSelectedId}
-            availableLeads={detail?.leadNames ?? STANDARD_12_LEADS}
+            availableLeads={detail?.leadNames ?? DEFAULT_LEADS}
             selectedLeads={selectedLeads}
             multiLead={multiLead}
             overlayLeads={overlayLeads}
@@ -738,10 +753,10 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             onSelectAll12Leads={() => {
               setOverlayLeads(false);
               setMultiLead(true);
-              setSelectedLeads(detail?.leadNames ?? STANDARD_12_LEADS);
+              setSelectedLeads(detail?.leadNames ?? DEFAULT_LEADS);
             }}
             anomalies={displayedAnomalies}
-            canUpload={isLabStaff}
+            canUpload={isLabStaff && recordings.length === 0}
             onOpenUpload={handleOpenUpload}
             onCancelRecording={isLabStaff ? handleCancelRecording : undefined}
           />
@@ -784,7 +799,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                     setSelectedId(id);
                     setDrawerOpen(false);
                   }}
-                  availableLeads={detail?.leadNames ?? STANDARD_12_LEADS}
+                  availableLeads={detail?.leadNames ?? DEFAULT_LEADS}
                   selectedLeads={selectedLeads}
                   multiLead={multiLead}
                   overlayLeads={overlayLeads}
@@ -802,11 +817,11 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   onSelectAll12Leads={() => {
                     setOverlayLeads(false);
                     setMultiLead(true);
-                    setSelectedLeads(detail?.leadNames ?? STANDARD_12_LEADS);
+                    setSelectedLeads(detail?.leadNames ?? DEFAULT_LEADS);
                     setDrawerOpen(false);
                   }}
                   anomalies={displayedAnomalies}
-                  canUpload={isLabStaff}
+                  canUpload={isLabStaff && recordings.length === 0}
                   onOpenUpload={() => {
                     setDrawerOpen(false);
                     handleOpenUpload();
@@ -884,14 +899,12 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 onRetrySignal={retrySignal}
               />
 
-              {/* CARD 3 (Bảng sự kiện) + CARD 4 (Chi tiết & Review của Bác sĩ) */}
+              {/* CARD 3 (Bảng sự kiện) + CARD 4 (Lịch sử chạy & Chạy lại AI) */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-7">
                   <EcgEventsTable
                     events={filteredEvents}
                     sampleRateHz={sampleRateHz}
-                    filter={filter}
-                    onChangeFilter={setFilter}
                     selectedEventId={selectedEvent?.id ?? null}
                     onSelectEvent={handleSelectEvent}
                     pointAdjusted={pointAdjusted}
@@ -900,12 +913,10 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
 
                 <div className="xl:col-span-5">
                   <EcgEventDetailPanel
-                    event={selectedEvent}
                     analysis={currentAnalysis}
                     analyses={detail?.analyses ?? []}
                     defaultAnalysisId={defaultAnalysis?.id ?? null}
                     onSelectAnalysis={setSelectedAnalysisId}
-                    signal={signalState.kind === 'ready' ? signalState.signal : null}
                     canReanalyze={canReanalyze}
                     onOpenReanalyze={() => setReanalyzeOpen(true)}
                   />
