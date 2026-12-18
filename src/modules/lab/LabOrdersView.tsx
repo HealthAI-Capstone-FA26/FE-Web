@@ -20,6 +20,7 @@ import {
   type LabOcrScanResult,
   type LabOcrScanIssue,
   type LabXrayScanResult,
+  type LabImageClassificationResult,
 } from '../../services/lab/lab-result.service';
 import { useCan } from '../../hooks/useCan';
 import {
@@ -157,8 +158,25 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
   const [ocrScanResult, setOcrScanResult] = useState<LabOcrScanResult | null>(null);
   const [xrayScanResult, setXrayScanResult] = useState<LabXrayScanResult | null>(null);
+  const [echoClassifyResult, setEchoClassifyResult] = useState<LabImageClassificationResult | null>(null);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRequestSeqRef = useRef<number>(0);
+  const inputDraftsRef = useRef<
+    Map<
+      string,
+      {
+        ocrFile: File | null;
+        ocrScanResult: LabOcrScanResult | null;
+        xrayScanResult: LabXrayScanResult | null;
+        echoClassifyResult: LabImageClassificationResult | null;
+        paramValues: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>;
+        findingsText: string;
+        overallConclusion: string;
+        selectedFiles: File[];
+        inputModalTab: 'entry' | 'thresholds';
+      }
+    >
+  >(new Map());
 
   const cancelPendingOcr = useCallback(() => {
     ocrRequestSeqRef.current += 1;
@@ -179,6 +197,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     if (!task) return false;
     const tt = task.orderItem?.testType;
     return (tt?.modality || tt?.category || '').toLowerCase() === 'xray';
+  };
+
+  const isEchoTask = (task: LabTaskItem | null): boolean => {
+    if (!task) return false;
+    const tt = task.orderItem?.testType;
+    return (tt?.modality || tt?.category || '').toLowerCase() === 'echo';
   };
 
   useEffect(() => {
@@ -536,11 +560,49 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     return '-';
   };
 
+  // Lưu nháp theo taskId khi đóng modal chưa bấm Lưu (click ra ngoài / nút Đóng)
+  const handleCloseInputModal = () => {
+    if (selectedTask) {
+      inputDraftsRef.current.set(selectedTask.labTaskId, {
+        ocrFile,
+        ocrScanResult,
+        xrayScanResult,
+        echoClassifyResult,
+        paramValues,
+        findingsText,
+        overallConclusion,
+        selectedFiles,
+        inputModalTab,
+      });
+    }
+    setIsInputModalOpen(false);
+  };
+
   // Mở modal nhập kết quả ban đầu (khi ca đang in_progress)
   const handleOpenInputModal = (task: LabTaskItem) => {
     cancelPendingOcr();
     setSelectedTask(task);
     setModalError(null);
+
+    const draft = inputDraftsRef.current.get(task.labTaskId);
+    if (draft) {
+      setOcrFile(draft.ocrFile);
+      setOcrPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return draft.ocrFile ? URL.createObjectURL(draft.ocrFile) : null;
+      });
+      setOcrScanResult(draft.ocrScanResult);
+      setXrayScanResult(draft.xrayScanResult);
+      setEchoClassifyResult(draft.echoClassifyResult);
+      setParamValues(draft.paramValues);
+      setFindingsText(draft.findingsText);
+      setOverallConclusion(draft.overallConclusion);
+      setSelectedFiles(draft.selectedFiles);
+      setInputModalTab(draft.inputModalTab);
+      setIsInputModalOpen(true);
+      return;
+    }
+
     setOcrFile(null);
     setOcrPreviewUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -548,6 +610,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     });
     setOcrScanResult(null);
     setXrayScanResult(null);
+    setEchoClassifyResult(null);
 
     const existingResult = task.labResult;
     const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
@@ -583,12 +646,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setIsInputModalOpen(true);
   };
 
-  const handleSelectOcrFile = (file: File | null, maxBytes = 10 * 1024 * 1024) => {
+  const handleSelectOcrFile = (file: File | null, maxBytes = 10 * 1024 * 1024, resetParams = true) => {
     cancelPendingOcr();
     setModalError(null);
     setOcrScanResult(null);
     setXrayScanResult(null);
-    setParamValues({});
+    setEchoClassifyResult(null);
+    if (resetParams) setParamValues({});
 
     if (!file) {
       setOcrFile(null);
@@ -744,6 +808,20 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       const res = await labResultService.scanXrayImage(scanningTaskId, ocrFile, controller.signal);
       if (ocrRequestSeqRef.current !== seq) return;
 
+      const modelType = res.validation.modelImageType;
+      const modelPct =
+        typeof res.validation.modelConfidence === 'number'
+          ? Math.round(res.validation.modelConfidence * 100)
+          : null;
+      if ((modelType && modelType !== 'CHEST_XRAY') || (modelPct !== null && modelPct < 50)) {
+        const msg = `Ảnh không hợp lệ: cần phim X-quang ngực thẳng (CHEST_XRAY), hệ thống nhận diện ${modelType || 'INVALID'}${modelPct !== null ? ` (${modelPct}%)` : ''}.`;
+        setXrayScanResult(null);
+        setParamValues({});
+        setModalError(msg);
+        showToast(msg, 'error');
+        return;
+      }
+
       const nextParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
       for (const f of res.form?.fields || []) {
         nextParams[f.parameterId] = {
@@ -754,12 +832,68 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       }
       setXrayScanResult(res);
       setParamValues(nextParams);
-      showToast(`Xác thực ảnh X-quang đạt (điểm ${res.validation.score}/100).`, 'success');
+      showToast(
+        `Xác thực ảnh X-quang đạt (CHEST_XRAY • ${modelPct !== null ? `${modelPct}%` : `${res.validation.score}%`}).`,
+        'success'
+      );
     } catch (err: any) {
       if (ocrRequestSeqRef.current !== seq || err?.name === 'AbortError') return;
       setXrayScanResult(null);
       setParamValues({});
       const formatted = formatOcrError(err);
+      setModalError(formatted.message);
+      showToast(formatted.message, 'error');
+    } finally {
+      if (ocrRequestSeqRef.current === seq) {
+        ocrAbortRef.current = null;
+        setIsScanningOcr(false);
+      }
+    }
+  };
+
+  const handleClassifyEchoImage = async () => {
+    if (!selectedTask || !ocrFile) return;
+    cancelPendingOcr();
+    const seq = ocrRequestSeqRef.current;
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+
+    setIsScanningOcr(true);
+    setModalError(null);
+    try {
+      const res = await labResultService.classifyLabImage(ocrFile, controller.signal);
+      if (ocrRequestSeqRef.current !== seq) return;
+
+      const pct = Math.round((Number(res.confidence) || 0) * 100);
+      const effectiveCategory: LabImageClassificationResult['category'] =
+        (res.category === 'CHEST_XRAY' || res.category === 'ECHOCARDIOGRAM') && pct < 50
+          ? 'INVALID'
+          : res.category;
+      const normalized: LabImageClassificationResult = {
+        category: effectiveCategory,
+        confidence: res.confidence,
+      };
+      setEchoClassifyResult(normalized);
+
+      if (effectiveCategory === 'ECHOCARDIOGRAM') {
+        setModalError(null);
+        showToast(`Xác thực ảnh siêu âm tim đạt (${effectiveCategory} • ${pct}%).`, 'success');
+        setSelectedFiles((prev) => {
+          const exists = prev.some((f) => f.name === ocrFile.name && f.size === ocrFile.size);
+          if (exists || prev.length >= MAX_LAB_ATTACHMENTS) return prev;
+          return [ocrFile, ...prev];
+        });
+      } else {
+        const msg = `Ảnh không hợp lệ: hệ thống nhận diện là ${effectiveCategory} (${pct}%), vui lòng tải đúng ảnh siêu âm tim (ECHOCARDIOGRAM).`;
+        setSelectedFiles((prev) => prev.filter((f) => !(f.name === ocrFile.name && f.size === ocrFile.size)));
+        setModalError(msg);
+        showToast(msg, 'error');
+      }
+    } catch (err: any) {
+      if (ocrRequestSeqRef.current !== seq || err?.name === 'AbortError') return;
+      setEchoClassifyResult(null);
+      const formatted = formatOcrError(err);
+      setModalError(formatted.message);
       showToast(formatted.message, 'error');
     } finally {
       if (ocrRequestSeqRef.current === seq) {
@@ -1253,6 +1387,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         items: summaryItems,
       };
 
+      inputDraftsRef.current.delete(selectedTask.labTaskId);
       setIsInputModalOpen(false);
       // Nếu BE yêu cầu ký số (chưa signedAt & vẫn preliminary), mở modal nhập mật khẩu ký số
       if (completedResult.resultStatus !== 'final' && !completedResult.signedAt) {
@@ -1856,7 +1991,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       {selectedTask && (
         <Modal
           isOpen={isInputModalOpen}
-          onClose={() => setIsInputModalOpen(false)}
+          onClose={handleCloseInputModal}
           title={`Nhập kết quả xét nghiệm: ${selectedTask.orderItem?.testType?.testName || 'Xét nghiệm'}`}
           subtitle={`Bệnh nhân: ${selectedTask.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} (Mã BN: ${selectedTask.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'
             }) • Bác sĩ: ${selectedTask.orderItem?.order?.orderedByUser?.profile?.fullName || 'N/A'}${selectedTask.orderItem?.order?.encounter?.department?.departmentName
@@ -1901,6 +2036,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   ? 'Quay lại Tab 1 để nhập Mô tả hình ảnh hoặc Kết luận trước khi lưu.'
                   : 'Vui lòng nhập Mô tả hình ảnh hoặc Kết luận tổng quát trước khi lưu.';
               }
+            } else if (isEchoTask(selectedTask)) {
+              if (echoClassifyResult?.category !== 'ECHOCARDIOGRAM') {
+                submitDisabledReason = onThresholdsTab
+                  ? 'Quay lại Tab 1 để tải ảnh siêu âm tim và xác thực trước khi lưu.'
+                  : 'Vui lòng tải ảnh siêu âm tim và xác thực đạt (ECHOCARDIOGRAM) trước khi lưu.';
+              }
             }
 
             return (
@@ -1913,7 +2054,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 )}
                 <button
                   type="button"
-                  onClick={() => setIsInputModalOpen(false)}
+                  onClick={handleCloseInputModal}
                   className="px-4 py-2 border border-slate-200 text-slate-600 font-bold rounded-xl text-xs hover:bg-slate-50 cursor-pointer"
                 >
                   Đóng lại
@@ -1949,7 +2090,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 <div className="p-3.5 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-2.5 text-xs text-rose-800 shadow-sm animate-in fade-in">
                   <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
                   <div className="flex-1">
-                    <div className="font-extrabold text-rose-900">Không thể lưu kết quả EMR:</div>
+                    <div className="font-extrabold text-rose-900">Không thể xử lý:</div>
                     <div className="text-[11px] mt-0.5 text-rose-700 font-medium">{modalError}</div>
                   </div>
                   <button
@@ -2003,7 +2144,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         ? '1. Quét OCR & Kết quả chỉ số'
                         : isXrayTask(selectedTask)
                           ? '1. Xác thực phim X-quang & Nhập kết quả'
-                          : '1. Nhập chỉ số & Đánh giá tức thời'}
+                          : isEchoTask(selectedTask)
+                            ? '1. Xác thực ảnh Siêu âm tim & Nhập kết quả'
+                            : '1. Nhập chỉ số & Đánh giá tức thời'}
                     </button>
                     <button
                       type="button"
@@ -2524,14 +2667,24 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         (selectedTask.orderItem?.testType?.labResultParameters || []).map((p) => [p.parameterId, p])
                       );
                       const patient = selectedTask.orderItem?.order?.encounter?.patient;
-                      const xrayWarnings = (xrayScanResult?.issues || []).filter((i) => i.severity !== 'error');
                       const xrayFields = xrayScanResult?.form?.fields || [];
+                      const rawConfidencePct =
+                        typeof xrayScanResult?.validation.modelConfidence === 'number'
+                          ? Math.round(xrayScanResult.validation.modelConfidence * 100)
+                          : (xrayScanResult?.validation.score ?? 0);
+                      const rawImageType = xrayScanResult?.validation.modelImageType || 'CHEST_XRAY';
+                      const xrayImageType =
+                        (rawImageType === 'CHEST_XRAY' || rawImageType === 'ECHOCARDIOGRAM') && rawConfidencePct < 50
+                          ? 'INVALID'
+                          : rawImageType;
                       const confidenceLabel =
-                        xrayScanResult?.validation.confidence === 'high'
-                          ? 'Cao'
-                          : xrayScanResult?.validation.confidence === 'medium'
-                            ? 'Trung bình'
-                            : 'Thấp';
+                        typeof xrayScanResult?.validation.modelConfidence === 'number'
+                          ? `${rawConfidencePct}%`
+                          : xrayScanResult?.validation.confidence === 'high'
+                            ? `Cao (${rawConfidencePct}%)`
+                            : xrayScanResult?.validation.confidence === 'medium'
+                              ? `Trung bình (${rawConfidencePct}%)`
+                              : `Thấp (${rawConfidencePct}%)`;
 
                       return (
                         <div className="space-y-4">
@@ -2549,7 +2702,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               {xrayScanResult && (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  Ảnh đạt ({xrayScanResult.validation.score}/100)
+                                  {xrayImageType} • {confidenceLabel}
                                 </span>
                               )}
                             </div>
@@ -2632,44 +2785,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   </span>
                                 </button>
 
-                                <div className="flex-1 space-y-2.5 min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">
-                                      Điểm xác thực: {xrayScanResult.validation.score}/100 ({confidenceLabel})
+                                <div className="flex-1 flex flex-col justify-center gap-2 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">
+                                      Loại ảnh: {xrayImageType}
                                     </span>
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
-                                      Tư thế: {xrayScanResult.validation.view === 'unknown' ? 'Chưa đọc được PA/AP' : xrayScanResult.validation.view}
-                                    </span>
-                                    {xrayScanResult.validation.studyDate && (
-                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
-                                        Ngày chụp: {xrayScanResult.validation.studyDate}
-                                      </span>
-                                    )}
-                                    <span
-                                      className={`px-2 py-0.5 rounded-md font-semibold ${
-                                        xrayScanResult.patientCheck.status === 'match'
-                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                          : 'bg-amber-50 text-amber-700 border border-amber-200'
-                                      }`}
-                                    >
-                                      {xrayScanResult.patientCheck.status === 'match'
-                                        ? '✓ Khớp thông tin bệnh nhân'
-                                        : '⚠ KTV đối chiếu tên BN trên phim'}
+                                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold">
+                                      Độ tin cậy: {confidenceLabel}
                                     </span>
                                   </div>
-
-                                  <p className="text-[11px] text-slate-500">{xrayScanResult.validation.note}</p>
-
-                                  {xrayWarnings.length > 0 && (
-                                    <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-[11px] text-amber-800 space-y-0.5">
-                                      {xrayWarnings.slice(0, 4).map((w, idx) => (
-                                        <div key={`${w.code}-${idx}`} className="flex items-start gap-1.5">
-                                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                                          <span>{w.message}</span>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
                                 </div>
                               </div>
 
@@ -2856,8 +2980,151 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     })()
                   ) : (
                     <>
-                      {/* Form các tham số đo đạc kỹ thuật (Gọn: Chỉ số, Giá trị đo, Đơn vị, Khoảng chuẩn, Đánh giá tức thời) */}
-                      <div className="space-y-3">
+                      {/* Bước 1 riêng cho Siêu âm tim (ECHOCARDIOGRAM): phân loại ảnh -> hiển thị image_type & confidence */}
+                      {isEchoTask(selectedTask) && (() => {
+                        const echoPct = echoClassifyResult
+                          ? Math.round((Number(echoClassifyResult.confidence) || 0) * 100)
+                          : 0;
+                        const echoType = echoClassifyResult?.category ?? null;
+                        const isValidEcho = echoType === 'ECHOCARDIOGRAM';
+                        return (
+                          <div className="space-y-3">
+                            <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-extrabold text-slate-900 text-xs">
+                                    Bước 1: Tải ảnh siêu âm tim &amp; Xác thực
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 mt-0.5">
+                                    Hệ thống phân loại ảnh siêu âm tim (ECHOCARDIOGRAM). Định dạng JPEG, PNG, WebP ≤ 20MB.
+                                  </p>
+                                </div>
+                                {echoClassifyResult && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                                      isValidEcho
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                                    }`}
+                                  >
+                                    {isValidEcho ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <AlertTriangle className="w-3.5 h-3.5" />
+                                    )}
+                                    {echoType} • {echoPct}%
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                                <label className="flex-1 border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white rounded-xl p-3.5 transition-all flex items-center gap-3 cursor-pointer">
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    disabled={isScanningOcr}
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0] || null;
+                                      e.target.value = '';
+                                      handleSelectOcrFile(file, 20 * 1024 * 1024, false);
+                                    }}
+                                  />
+                                  {ocrPreviewUrl ? (
+                                    <img
+                                      src={ocrPreviewUrl}
+                                      alt="Ảnh siêu âm tim"
+                                      className="w-14 h-14 rounded-lg object-cover border border-slate-200 bg-slate-950 shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                                      <Upload className="w-5 h-5" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold text-slate-800 text-xs truncate">
+                                      {ocrFile ? ocrFile.name : 'Nhấp để chọn ảnh siêu âm tim'}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400 mt-0.5">
+                                      {ocrFile
+                                        ? `${(ocrFile.size / 1024 / 1024).toFixed(2)} MB • Nhấp để đổi ảnh khác`
+                                        : 'Ảnh xuất từ máy siêu âm tim (B-mode, M-mode, Doppler)'}
+                                    </div>
+                                  </div>
+                                </label>
+
+                                <button
+                                  type="button"
+                                  onClick={handleClassifyEchoImage}
+                                  disabled={!ocrFile || isScanningOcr}
+                                  className="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                                >
+                                  {isScanningOcr ? (
+                                    <>
+                                      <Loader2 className="w-4 h-4 animate-spin" />
+                                      <span>Đang xác thực...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ScanLine className="w-4 h-4" />
+                                      <span>{echoClassifyResult ? 'Xác thực lại' : 'Xác thực Siêu âm'}</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            {echoClassifyResult && (
+                              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-4">
+                                {ocrPreviewUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewModalUrl(ocrPreviewUrl)}
+                                    className="relative group w-full sm:w-44 h-44 rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shrink-0 cursor-pointer p-0"
+                                    title="Bấm để xem ảnh cỡ lớn"
+                                  >
+                                    <img
+                                      src={ocrPreviewUrl}
+                                      alt="Ảnh siêu âm tim đã xác thực"
+                                      className="w-full h-full object-contain"
+                                    />
+                                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-semibold flex items-center gap-1">
+                                      <Eye className="w-3 h-3" /> Phóng to
+                                    </span>
+                                  </button>
+                                )}
+
+                                <div className="flex-1 flex flex-col justify-center gap-2 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span
+                                      className={`px-2.5 py-1 rounded-lg border font-bold ${
+                                        isValidEcho
+                                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                          : 'bg-rose-50 border-rose-200 text-rose-700'
+                                      }`}
+                                    >
+                                      Loại ảnh: {echoType}
+                                    </span>
+                                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold">
+                                      Độ tin cậy: {echoPct}%
+                                    </span>
+                                  </div>
+                                  {!isValidEcho && (
+                                    <p className="text-[11px] font-semibold text-rose-600">
+                                      Ảnh không hợp lệ — vui lòng tải đúng ảnh siêu âm tim (ECHOCARDIOGRAM).
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* Form các tham số đo đạc kỹ thuật & Kết luận (Với Siêu âm tim: chỉ hiện sau khi xác thực đạt ECHOCARDIOGRAM) */}
+                      {(!isEchoTask(selectedTask) || echoClassifyResult?.category === 'ECHOCARDIOGRAM') && (
+                        <>
+                          <div className="space-y-3">
                     <label className="block font-extrabold text-slate-800 text-xs">
                       Danh mục chỉ số đo đạc kỹ thuật (*):
                     </label>
@@ -3113,68 +3380,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 bg-white"
                     />
                   </div>
-
-                  {/* Tải tệp hình ảnh đính kèm */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block font-extrabold text-slate-800 text-xs">
-                        {selectedTask.orderItem?.testType?.category === 'imaging'
-                          ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
-                          : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
-                      </label>
-                      <span className="text-[11px] font-bold text-slate-500">
-                        {selectedFiles.length}/{MAX_LAB_ATTACHMENTS} tệp
-                      </span>
-                    </div>
-                    <label
-                      className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${selectedFiles.length >= MAX_LAB_ATTACHMENTS
-                        ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
-                        : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
-                        }`}
-                    >
-                      <input
-                        type="file"
-                        multiple
-                        disabled={selectedFiles.length >= MAX_LAB_ATTACHMENTS}
-                        accept="image/*,.pdf"
-                        className="hidden"
-                        onChange={(e) => {
-                          const files = Array.from(e.target.files || []);
-                          e.target.value = '';
-                          if (files.length > 0) {
-                            setSelectedFiles((prev) => appendFilesWithLimit(prev, files, 0));
-                          }
-                        }}
-                      />
-                      <Upload className="w-5 h-5 text-slate-400" />
-                      <span className="font-bold text-slate-700 text-xs">
-                        {selectedFiles.length >= MAX_LAB_ATTACHMENTS
-                          ? `Đã chọn đủ tối đa ${MAX_LAB_ATTACHMENTS} tệp`
-                          : 'Nhấp để chọn tối đa 3 ảnh / tệp tin tải lên'}
-                      </span>
-                      <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
-                    </label>
-                    {selectedFiles.length > 0 && (
-                      <div className="space-y-1.5 pt-1">
-                        {selectedFiles.map((file, idx) => (
-                          <div
-                            key={`${file.name}-${file.size}-${idx}`}
-                            className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs"
-                          >
-                            <span className="truncate font-semibold text-slate-700">{file.name}</span>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                              className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
-                              title="Xóa tệp này"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                        </>
+                      )}
                     </>
                   )}
                 </>

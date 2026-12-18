@@ -71,23 +71,12 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
     (enc: EncounterItem) => {
       const invs = allInvoicesForLookup.filter((i) => i.encounterId === enc.encounterId);
       const pendingInv = invs.find((i) => i.status === 'pending');
-      if (pendingInv) {
-        return {
-          status: 'pending' as const,
-          label: `Chờ thanh toán (${pendingInv.invoiceCode})`,
-          badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200',
-          invoice: pendingInv,
-          canGenerateNew: false,
-        };
-      }
-
       const hasUnbilledDiagnostics =
         Array.isArray((enc as any).diagnosticOrders) &&
         (enc as any).diagnosticOrders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
 
-      // Nếu ca khám đang ở trạng thái chờ cận lâm sàng hoặc còn dịch vụ CLS chưa lập hoá đơn
-      // (kể cả khi ca đang diagnostics_in_progress / awaiting_review do có chỉ định CLS lần trước đang chạy/đã xong)
-      if (enc.status === 'awaiting_diagnostics' || hasUnbilledDiagnostics) {
+      // Ưu tiên kiểm tra chỉ định CLS chưa lập hoá đơn trước (kể cả khi ca đang có HĐ pending/paid từ lần chỉ định trước)
+      if (hasUnbilledDiagnostics || (!pendingInv && enc.status === 'awaiting_diagnostics')) {
         const hasDiagnosticsInvoice = invs.some(
           (i) => (i.invoiceType === 'diagnostics' || i.invoiceType === 'combined') && i.status !== 'cancelled'
         );
@@ -97,6 +86,16 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
           badgeClass: 'bg-purple-100 text-purple-800 border border-purple-300 font-bold',
           invoice: null,
           canGenerateNew: true,
+        };
+      }
+
+      if (pendingInv) {
+        return {
+          status: 'pending' as const,
+          label: `Chờ thanh toán (${pendingInv.invoiceCode})`,
+          badgeClass: 'bg-amber-50 text-amber-700 border border-amber-200',
+          invoice: pendingInv,
+          canGenerateNew: false,
         };
       }
 
