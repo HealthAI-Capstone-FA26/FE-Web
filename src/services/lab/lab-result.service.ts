@@ -77,6 +77,11 @@ export interface LabXrayFormField {
   displayOrder: number;
 }
 
+export interface LabImageClassificationResult {
+  category: 'CHEST_XRAY' | 'ECHOCARDIOGRAM' | 'INVALID';
+  confidence: number;
+}
+
 export interface LabXrayScanResult {
   scanId: string;
   status: 'accepted';
@@ -99,6 +104,8 @@ export interface LabXrayScanResult {
     };
     studyDate: string | null;
     modelChecked: boolean;
+    modelImageType?: string | null;
+    modelConfidence?: number | null;
     note: string;
   };
   patientCheck: {
@@ -240,6 +247,20 @@ export const labResultService = {
     const formData = new FormData();
     formData.append('file', file);
     return apiFetch<LabOcrScanResult>(`/lab-tasks/${labTaskId}/ocr-scan`, {
+      method: 'POST',
+      body: formData,
+      signal,
+    });
+  },
+
+  /**
+   * POST /api/v1/lab-images/classify
+   * Phân loại ảnh y tế: CHEST_XRAY | ECHOCARDIOGRAM | INVALID (không lưu ảnh)
+   */
+  async classifyLabImage(file: File, signal?: AbortSignal): Promise<LabImageClassificationResult> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiFetch<LabImageClassificationResult>('/lab-images/classify', {
       method: 'POST',
       body: formData,
       signal,
