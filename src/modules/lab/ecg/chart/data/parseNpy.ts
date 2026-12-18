@@ -8,7 +8,7 @@ interface NpyHeader {
   dataOffset: number;
 }
 
-function parseNpyHeader(buffer: ArrayBuffer): NpyHeader {
+function parseNpyHeader(buffer: ArrayBuffer, dimensions = 2): NpyHeader {
   const bytes = new Uint8Array(buffer);
   if (
     bytes.length < 10 ||
@@ -39,8 +39,8 @@ function parseNpyHeader(buffer: ArrayBuffer): NpyHeader {
     .map((s) => s.trim())
     .filter(Boolean)
     .map(Number);
-  if (shape.length !== 2 || shape.some((n) => !Number.isInteger(n) || n <= 0)) {
-    throw new Error(`Tệp .npy phải là mảng 2 chiều (steps x kênh), nhận shape (${shape.join(', ')}).`);
+  if (shape.length !== dimensions || shape.some((n) => !Number.isInteger(n) || n <= 0)) {
+    throw new Error(`Tệp .npy phải là mảng ${dimensions} chiều, nhận shape (${shape.join(', ')}).`);
   }
 
   return {
@@ -59,6 +59,10 @@ function readElement(view: DataView, byteOffset: number, descr: string): number 
       return view.getFloat64(byteOffset, littleEndian);
     case 'f4':
       return view.getFloat32(byteOffset, littleEndian);
+    case 'i8':
+      return Number(view.getBigInt64(byteOffset, littleEndian));
+    case 'u8':
+      return Number(view.getBigUint64(byteOffset, littleEndian));
     case 'i4':
       return view.getInt32(byteOffset, littleEndian);
     case 'i2':
@@ -66,6 +70,7 @@ function readElement(view: DataView, byteOffset: number, descr: string): number 
     case 'i1':
       return view.getInt8(byteOffset);
     case 'u1':
+    case 'b1':
       return view.getUint8(byteOffset);
     default:
       throw new Error(`Chưa hỗ trợ kiểu dữ liệu NumPy '${descr}'.`);
@@ -78,6 +83,26 @@ function bytesPerElement(descr: string): number {
     throw new Error(`Kiểu dữ liệu NumPy không hợp lệ: '${descr}'.`);
   }
   return size;
+}
+
+export function parseNpyGroundTruthBuffer(buffer: ArrayBuffer): (0 | 1)[] {
+  const { descr, shape, dataOffset } = parseNpyHeader(buffer, 1);
+  const elemBytes = bytesPerElement(descr);
+  const expectedLength = dataOffset + shape[0] * elemBytes;
+  if (buffer.byteLength !== expectedLength) {
+    throw new Error('Kích thước tệp ground truth NumPy không khớp metadata.');
+  }
+
+  const view = new DataView(buffer);
+  const labels: (0 | 1)[] = [];
+  for (let i = 0; i < shape[0]; i++) {
+    const label = readElement(view, dataOffset + i * elemBytes, descr);
+    if (label !== 0 && label !== 1) {
+      throw new Error(`Nhãn ground truth không hợp lệ tại step ${i}; chỉ chấp nhận 0 hoặc 1.`);
+    }
+    labels.push(label);
+  }
+  return labels;
 }
 
 /**

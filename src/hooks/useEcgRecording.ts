@@ -21,6 +21,7 @@ export function useEcgRecording(taskId: string | null) {
   const [signalNonce, setSignalNonce] = useState(0);
 
   const listReqIdRef = useRef(0);
+  const detailReqIdRef = useRef(0);
 
   const refreshList = useCallback(async () => {
     const reqId = ++listReqIdRef.current;
@@ -52,14 +53,18 @@ export function useEcgRecording(taskId: string | null) {
   }, [taskId]);
 
   const refreshDetail = useCallback(async (silent = false) => {
+    const reqId = ++detailReqIdRef.current;
     if (!selectedId) {
       setDetail(null);
+      setDetailLoading(false);
       return;
     }
     if (!silent) setDetailLoading(true);
     try {
       const d = await ecgService.getRecording(selectedId);
-      setDetail(d);
+      const groundTruth = d.dataset ? await ecgService.loadGroundTruth(selectedId) : undefined;
+      if (reqId !== detailReqIdRef.current) return;
+      setDetail({ ...d, groundTruth });
       setRecordings((prev) =>
         prev.map((r) =>
           r.id === d.id
@@ -73,9 +78,9 @@ export function useEcgRecording(taskId: string | null) {
         ),
       );
     } catch (err) {
-      if (!silent) setListError(ecgErrorMessage(err, 'load'));
+      if (reqId === detailReqIdRef.current && !silent) setListError(ecgErrorMessage(err, 'load'));
     } finally {
-      if (!silent) setDetailLoading(false);
+      if (reqId === detailReqIdRef.current) setDetailLoading(false);
     }
   }, [selectedId]);
 

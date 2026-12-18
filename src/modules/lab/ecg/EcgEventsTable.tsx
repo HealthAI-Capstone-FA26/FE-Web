@@ -14,6 +14,7 @@ interface EcgEventsTableProps {
   onChangeFilter: (next: EcgAnomalyFilter) => void;
   selectedEventId: string | null;
   onSelectEvent: (event: EcgAnomalyEvent) => void;
+  pointAdjusted: boolean;
 }
 
 const SEVERITY_BADGE: Record<EcgSeverity, string> = {
@@ -25,13 +26,17 @@ const SEVERITY_BADGE: Record<EcgSeverity, string> = {
 
 function getSegmentRange(ev: EcgAnomalyEvent, sampleRateHz: number): [number, number] {
   const startIdx =
-    typeof ev.details?.startIndex === 'number'
-      ? ev.details.startIndex
+    typeof ev.details?.startStep === 'number'
+      ? ev.details.startStep
+      : typeof ev.details?.startIndex === 'number'
+        ? ev.details.startIndex
       : Math.round((ev.startOffsetMs / 1000) * sampleRateHz);
   const endIdx =
-    typeof ev.details?.endIndex === 'number'
-      ? ev.details.endIndex
-      : Math.round((ev.endOffsetMs / 1000) * sampleRateHz);
+    typeof ev.details?.endStep === 'number'
+      ? ev.details.endStep
+      : typeof ev.details?.endIndex === 'number'
+        ? ev.details.endIndex
+        : Math.max(startIdx, Math.ceil((ev.endOffsetMs / 1000) * sampleRateHz) - 1);
   return [startIdx, Math.max(startIdx, endIdx)];
 }
 
@@ -42,6 +47,7 @@ export const EcgEventsTable: React.FC<EcgEventsTableProps> = ({
   onChangeFilter,
   selectedEventId,
   onSelectEvent,
+  pointAdjusted,
 }) => {
   return (
     <section className="glass-card !rounded-[20px] p-4 space-y-3 flex flex-col">
@@ -51,6 +57,20 @@ export const EcgEventsTable: React.FC<EcgEventsTableProps> = ({
           <h3 className="text-[14px] font-semibold text-slate-900">
             Danh sách sự kiện bất thường ({events.length})
           </h3>
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+              pointAdjusted
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+            title={
+              pointAdjusted
+                ? 'Các step AI dự đoán trong đoạn ground truth được mở rộng theo Point Adjustment.'
+                : 'API chưa cung cấp groundTruth; đang hiển thị các đoạn inference gốc.'
+            }
+          >
+            {pointAdjusted ? 'Point Adjustment' : 'Chưa có ground truth'}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">

@@ -9,10 +9,14 @@ import { augmentSignalWithAnomalies } from './chart/data/augmentAnomalySignal';
 import { OVERLAY_LEAD_COLORS } from './chart/renderer/sweep';
 import { formatTimeMs, getAnomalyLabel, SEVERITY_LABEL_VI } from './ecgMeta';
 
+const EMPTY_ECG_ANOMALIES: EcgAnomalyEvent[] = [];
+
 interface EcgAnomalyChartCardProps {
   signalState: SignalState;
   analysis: EcgAnalysis | null;
   latestAnalysis?: EcgAnalysis | null;
+  anomalies?: EcgAnomalyEvent[];
+  pointAdjusted: boolean;
   leadName: string;
   leadNames?: string[];
   overlayLeads?: boolean;
@@ -38,6 +42,8 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   signalState,
   analysis,
   latestAnalysis,
+  anomalies: displayedAnomalies,
+  pointAdjusted,
   leadName,
   leadNames,
   overlayLeads = false,
@@ -65,7 +71,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   const [xAxisMode, setXAxisMode] = useState<'time' | 'sample'>('sample');
   const [revealProgress, setRevealProgress] = useState(1);
 
-  const anomalies = analysis?.anomalies ?? [];
+  const anomalies = displayedAnomalies ?? analysis?.anomalies ?? EMPTY_ECG_ANOMALIES;
   const statusSource = latestAnalysis ?? analysis;
   const status = statusSource?.status;
   const activeLeads = leadNames && leadNames.length > 0 ? leadNames : [leadName];
@@ -128,6 +134,20 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
           <h3 className="text-[14px] font-semibold text-slate-900">
             Anomaly Detection · Lead {leadTitle}
           </h3>
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+              pointAdjusted
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+            title={
+              pointAdjusted
+                ? 'Các step AI dự đoán trong đoạn ground truth được mở rộng theo Point Adjustment.'
+                : 'API chưa cung cấp groundTruth; đang hiển thị các đoạn inference gốc.'
+            }
+          >
+            {pointAdjusted ? 'Point Adjustment' : 'Chưa có ground truth'}
+          </span>
 
           {overlayLeads && activeLeads.length > 1 && (
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-slate-100/90 border border-slate-200/80 text-[11px] font-semibold">

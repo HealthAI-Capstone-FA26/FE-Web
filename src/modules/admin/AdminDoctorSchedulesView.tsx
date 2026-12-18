@@ -624,7 +624,7 @@ export const AdminDoctorSchedulesView: React.FC = () => {
                                       </div>
 
                                       <div className="text-[10px] text-slate-500 font-medium mt-1 truncate group-hover:text-blue-600 transition-colors">
-                                        {sch.roomLocation || 'Phòng khám Tim mạch'}
+                                        Phòng khám Tim mạch
                                       </div>
 
                                       <div className="flex items-center justify-between mt-1 pt-1 border-t border-slate-100 text-[10px]">

@@ -265,7 +265,7 @@ export const DoctorScheduleDetailModal: React.FC<DoctorScheduleDetailModalProps>
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400 font-medium">Địa điểm khám</div>
               <div className="font-bold text-slate-900 truncate">
-                {activeSchedule.roomLocation || 'Phòng khám Chuyên khoa Tim mạch'}
+                Phòng khám Chuyên khoa Tim mạch
               </div>
             </div>
           </div>
