@@ -368,23 +368,10 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
           ) : (safeEncounterDetail?.status
               ? safeEncounterDetail.status === 'in_progress'
               : currentAppointment?.status === 'in_progress') ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Đang khám</span>
-              </span>
-              {onNavigateToPrescription && canSkipToPrescription && (
-                <button
-                  type="button"
-                  onClick={onNavigateToPrescription}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold shadow-2xs transition-all cursor-pointer"
-                  title="Ca khám nhẹ không cần CLS, chuyển thẳng sang kê đơn thuốc (Tab 3)"
-                >
-                  <span>Bỏ qua CLS → Kê đơn ngay</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>Đang khám</span>
+            </span>
           ) : (safeEncounterDetail?.status
               ? safeEncounterDetail.status === 'finished'
               : currentAppointment?.status === 'completed') ? (
