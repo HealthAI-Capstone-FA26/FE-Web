@@ -103,8 +103,6 @@ export interface CheckInAppointmentPayload {
   counterNumber?: string;
   reasonForVisit?: string;
   symptoms?: string;
-  symptomOnsetDate?: string;
-  painLevel?: number;
   consentAccepted?: boolean;
   consentSignatureType?: 'checkbox_click' | 'electronic' | 'wet_ink' | 'verbal_witnessed';
 }

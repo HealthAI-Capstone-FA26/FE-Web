@@ -39,8 +39,7 @@ export const Footer = () => {
               </span>
             </Link>
             <p className="text-sm text-slate-400 leading-relaxed max-w-md font-sans">
-              Nền tảng quản lý khám chữa bệnh tích hợp AI dựa trên chuẩn FHIR R4.
-              Đồ án tốt nghiệp ứng dụng công nghệ hiện đại vào quy trình y tế thực tế tại Hệ thống Y tế 4AM.
+              Phòng khám ngoại trú chuyên khoa tim mạch, hỗ trợ thăm khám, theo dõi và thực hiện các dịch vụ xét nghiệm cần thiết.
             </p>
           </div>
 
@@ -63,33 +62,27 @@ export const Footer = () => {
             </ul>
           </div>
 
-          {/* Links */}
+          {/* Patient links */}
           <div className="lg:col-span-3">
-            <h3 className="font-sans font-bold text-white uppercase tracking-wider text-xs mb-6">Liên kết</h3>
+            <h3 className="font-sans font-bold text-white uppercase tracking-wider text-xs mb-6">Dành cho khách hàng</h3>
             <ul className="space-y-3 text-xs font-sans text-slate-400">
               <li>
-                <a href="#" className="hover:text-white transition-colors flex items-center gap-1 group">
-                  <span>Tài liệu FHIR R4 API</span>
+                <Link to="/chuyen-khoa" className="hover:text-white transition-colors flex items-center gap-1 group">
+                  <span>Dịch vụ xét nghiệm</span>
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#" className="hover:text-white transition-colors flex items-center gap-1 group">
-                  <span>Quy trình khám bệnh 9 bước</span>
+                <Link to="/chuyen-gia" className="hover:text-white transition-colors flex items-center gap-1 group">
+                  <span>Đội ngũ bác sĩ</span>
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </a>
+                </Link>
               </li>
               <li>
-                <a href="#" className="hover:text-white transition-colors flex items-center gap-1 group">
-                  <span>Mô hình AI & Dataset</span>
+                <Link to="/huong-dan" className="hover:text-white transition-colors flex items-center gap-1 group">
+                  <span>Hướng dẫn khám bệnh</span>
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </a>
-              </li>
-              <li>
-                <a href="#" className="hover:text-white transition-colors flex items-center gap-1 group">
-                  <span>Chính sách bảo mật</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
-                </a>
+                </Link>
               </li>
             </ul>
           </div>

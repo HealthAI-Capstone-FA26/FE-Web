@@ -28,6 +28,7 @@ import { EmrTimelineEvent } from './components/EmrTimelineEvent';
 import { buildIndexedEvents, type IndexedTimelineEvent } from './emrTimeline.utils';
 import { useAuth } from '../../context/AuthContext';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
+import { EcgWorkspacePage } from '../lab/ecg/EcgWorkspacePage';
 
 import { Mascot } from 'page-mascot';
 
@@ -123,6 +124,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
   const [isEmrTimelineCollapsed, setIsEmrTimelineCollapsed] = useState(false);
+  const [isEcgModalOpen, setIsEcgModalOpen] = useState(false);
   const [timelineLastUpdatedAt, setTimelineLastUpdatedAt] = useState<Date | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null);
@@ -870,6 +872,16 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {activeEncounterId && (
+                      <button
+                        type="button"
+                        onClick={() => setIsEcgModalOpen(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 border border-blue-600 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                      >
+                        <Activity className="w-3.5 h-3.5" />
+                        <span>Điện tâm đồ &amp; ECG Anomaly</span>
+                      </button>
+                    )}
                     {activeEncounterId && !isEmrTimelineCollapsed && (
                       <button
                         type="button"
@@ -1435,6 +1447,20 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
         }}
         onViewLabDetail={(ev) => setSelectedLabEvent(ev)}
       />
+
+      <Modal
+        isOpen={isEcgModalOpen}
+        onClose={() => setIsEcgModalOpen(false)}
+        title="Điện tâm đồ & ECG Anomaly"
+        subtitle="Kết quả cận lâm sàng chi tiết trong Tiến trình EMR"
+        maxWidth="6xl"
+      >
+        <EcgWorkspacePage
+          defaultMode="review"
+          dateFilterMode={dateFilterMode}
+          customDate={customDate}
+        />
+      </Modal>
 
       {/* Modal Chi tiết 1 Step trên EMR Timeline */}
       <Modal

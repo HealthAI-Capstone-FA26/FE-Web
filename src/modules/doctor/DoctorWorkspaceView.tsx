@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Stethoscope, FileText, Activity, Calendar, ArrowLeft } from 'lucide-react';
-import { EcgWorkspacePage } from '../lab/ecg/EcgWorkspacePage';
+import { Stethoscope, FileText, Calendar, ArrowLeft } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { Modal } from '../../components/common/Modal';
 import { ZaloBotQrPanel } from '../../components/common/ZaloBotQrPanel';
@@ -205,19 +204,6 @@ export const DoctorWorkspaceView: React.FC = () => {
       component: (
         <DoctorDiagnosisContainerView
           onNavigateTab={handleNavigateTab}
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
-        />
-      )
-    },
-    {
-      id: 'ecg-review',
-      label: 'Điện tâm đồ ECG & Review',
-      icon: Activity,
-      badge: 'AI',
-      component: (
-        <EcgWorkspacePage
-          defaultMode="review"
           dateFilterMode={dateFilterMode}
           customDate={customDate}
         />
