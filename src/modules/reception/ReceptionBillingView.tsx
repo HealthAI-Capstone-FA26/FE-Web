@@ -234,16 +234,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
           pendingInvoices.map((inv) => inv.encounterId).filter(Boolean)
         );
 
-        // Hiển thị các ca awaiting_diagnostics chưa có HĐ pending và còn dịch vụ CLS chưa lập hoá đơn
-        // (bao gồm cả trường hợp bác sĩ chỉ định thêm CLS lần 2 sau khi lần 1 đã thanh toán/có kết quả)
+        // Hiển thị các ca còn dịch vụ CLS chưa lập hoá đơn (kể cả khi đã có HĐ pending hoặc paid trước đó)
         setPendingLabEncounters(
           labEncounters.filter((e) => {
-            if (pendingEncounterIds.has(e.encounterId)) return false;
             const orders = (e as any).diagnosticOrders;
             if (Array.isArray(orders)) {
               return orders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
             }
-            return true;
+            return !pendingEncounterIds.has(e.encounterId);
           })
         );
       } else {
