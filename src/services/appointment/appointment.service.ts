@@ -60,7 +60,7 @@ export type PrepayQr =
       accountName: string;
       description: string;
       qrData: string;
-      qrImageDataUrl?: string;
+      qrImage?: string;
     };
 
 export type OnlineBookingResponse = AppointmentItem & {

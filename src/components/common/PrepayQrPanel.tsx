@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   CheckCircle2,
   ChevronDown,
+  Clock,
   ExternalLink,
   Loader2,
   QrCode,
@@ -30,6 +31,13 @@ interface PrepayQrPanelProps {
   enablePaymentPolling?: boolean;
   onPaymentSuccess?: () => void;
   onCancelSuccess?: () => void;
+  onPaymentUpdated?: (payment: PrepayQr) => void;
+}
+
+function formatCountdown(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
@@ -43,6 +51,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
   enablePaymentPolling = false,
   onPaymentSuccess,
   onCancelSuccess,
+  onPaymentUpdated,
 }) => {
   const [payment, setPayment] = useState<PrepayQr | null>(booking.payment ?? null);
   const [isPaid, setIsPaid] = useState(false);
@@ -53,6 +62,9 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [isInvoiceExpired, setIsInvoiceExpired] = useState(false);
+  const [hasCheckedUnpaid, setHasCheckedUnpaid] = useState(false);
 
   const [showProofForm, setShowProofForm] = useState(false);
   const [proofFile, setProofFile] = useState<File | null>(null);
@@ -72,6 +84,42 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
 
   const paymentId = payment?.type === 'payos' ? payment.paymentId : undefined;
   const canCheckPayment = (enablePaymentPolling && Boolean(paymentId)) || Boolean(booking.accessToken);
+  const isStaticQr = payment?.type === 'static';
+  const isQrExpired = payment?.type === 'payos' && remainingSeconds === 0;
+  const shouldShowProofSection =
+    Boolean(booking.accessToken) && !isInvoiceExpired && (isStaticQr || isQrExpired || hasCheckedUnpaid);
+
+  // Tự mở sẵn form upload chứng từ khi fallback sang VietQR tĩnh
+  useEffect(() => {
+    if (isStaticQr) {
+      setShowProofForm(true);
+    }
+  }, [isStaticQr]);
+
+  // Đếm ngược thời hạn mã QR PayOS (dựa trên payment.expiresAt)
+  useEffect(() => {
+    if (payment?.type !== 'payos' || !payment.expiresAt) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const expireMs = new Date(payment.expiresAt).getTime();
+    const calcRemaining = () => Math.max(0, Math.floor((expireMs - Date.now()) / 1000));
+
+    const initial = calcRemaining();
+    setRemainingSeconds(initial);
+    if (initial <= 0) return;
+
+    const timerId = setInterval(() => {
+      const next = calcRemaining();
+      setRemainingSeconds(next);
+      if (next <= 0) {
+        clearInterval(timerId);
+      }
+    }, 1000);
+
+    return () => clearInterval(timerId);
+  }, [payment]);
 
   // Kiểm tra thanh toán dùng chung cho cả Patient (GET /payments/:id) và Guest (POST /appointments/guest/payment-status)
   const checkIsPaidOnce = async (): Promise<boolean> => {
@@ -88,7 +136,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
 
   // Polling trạng thái thanh toán mỗi 5 giây (cho cả Patient đã đăng nhập và Guest)
   useEffect(() => {
-    if (!canCheckPayment || isPaid) return;
+    if (!canCheckPayment || isPaid || isQrExpired || isInvoiceExpired || isStaticQr) return;
 
     let cancelled = false;
     const intervalId = setInterval(async () => {
@@ -109,7 +157,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [canCheckPayment, enablePaymentPolling, isPaid, paymentId, booking.accessToken, onPaymentSuccess]);
+  }, [canCheckPayment, enablePaymentPolling, isPaid, isQrExpired, isInvoiceExpired, isStaticQr, paymentId, booking.accessToken, onPaymentSuccess]);
 
   const handleCheckPaymentNow = async () => {
     if (!canCheckPayment) return;
@@ -122,6 +170,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
         setIsPaid(true);
         onPaymentSuccess?.();
       } else {
+        setHasCheckedUnpaid(true);
         setCheckNotice('Chưa nhận được xác nhận từ PayOS. Vui lòng đợi vài giây rồi thử lại.');
       }
     } catch (err: any) {
@@ -236,8 +285,27 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
     try {
       const freshQr = await appointmentService.guestRegeneratePaymentQr(booking.accessToken);
       setPayment(freshQr);
+      onPaymentUpdated?.(freshQr);
+      setHasCheckedUnpaid(false);
+      setCheckNotice(null);
+      if (freshQr.type !== 'static') {
+        setShowProofForm(false);
+      }
     } catch (err: any) {
-      setQrError(err?.message || 'Không thể tạo lại mã QR thanh toán.');
+      const msg = String(err?.message || '');
+      const normalized = msg.toLowerCase();
+      if (
+        normalized.includes('30 phút') ||
+        normalized.includes('quá hạn') ||
+        normalized.includes('không tìm thấy lịch hẹn') ||
+        normalized.includes('không tìm thấy hoá đơn') ||
+        normalized.includes('không tìm thấy hóa đơn')
+      ) {
+        setIsInvoiceExpired(true);
+        setQrError(null);
+      } else {
+        setQrError(msg || 'Không thể tạo lại mã QR thanh toán.');
+      }
     } finally {
       setIsRegenerating(false);
     }
@@ -329,17 +397,102 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
           isDark ? 'bg-white text-slate-800 border-white/20' : 'bg-white border-slate-200'
         }`}
       >
+        {isInvoiceExpired ? (
+          <div className="py-5 px-3 space-y-3">
+            <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h5 className="text-sm font-bold text-rose-700 uppercase">
+                Đơn đặt lịch đã quá hạn thanh toán 30 phút
+              </h5>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Hoá đơn thanh toán của lịch hẹn này đã hết hiệu lực và không thể tạo lại mã QR mới. Vui lòng đặt lại lịch khám mới để tiếp tục.
+              </p>
+            </div>
+            {onReset && (
+              <button
+                type="button"
+                onClick={onReset}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+              >
+                <span>{resetLabel}</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+        {payment?.type === 'payos' && remainingSeconds !== null && (
+          <div className="space-y-1.5 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
+                  remainingSeconds <= 120
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-blue-50 text-blue-700 border-blue-200'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {isQrExpired
+                    ? 'Mã QR đã hết hạn'
+                    : `Mã QR hết hạn sau ${formatCountdown(remainingSeconds)}`}
+                </span>
+              </div>
+              {payment.checkoutUrl && !isQrExpired && (
+                <a
+                  href={payment.checkoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-bold transition-colors"
+                >
+                  <span>Mở cổng PayOS</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+            <p className="text-[10.5px] text-slate-500 text-center">
+              Mã QR có hiệu lực 10 phút. Bạn có thể tạo lại mã QR trong vòng 30 phút kể từ lúc đặt lịch.
+            </p>
+          </div>
+        )}
+
+        {isStaticQr && (
+          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800 text-left flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>
+              Cổng thanh toán PayOS đang gián đoạn. Vui lòng chuyển khoản đúng nội dung bên dưới và <strong>gửi ảnh chứng từ</strong> để lễ tân xác nhận lịch hẹn.
+            </span>
+          </div>
+        )}
+
         {qrValue ? (
           <div className="flex flex-col items-center gap-2">
-            <QRCodeSVG value={qrValue} size={176} includeMargin />
+            <div className="relative inline-flex items-center justify-center">
+              <div className={isQrExpired ? 'blur-sm opacity-40 select-none pointer-events-none' : ''}>
+                <QRCodeSVG value={qrValue} size={176} includeMargin />
+              </div>
+              {isQrExpired && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/75 rounded-xl px-3 text-center">
+                  <AlertCircle className="w-6 h-6 text-rose-600 mb-1" />
+                  <span className="text-xs font-bold text-rose-700 leading-snug">
+                    Mã QR đã hết hạn
+                    <br />
+                    Vui lòng tạo mã mới
+                  </span>
+                </div>
+              )}
+            </div>
             <p className="text-[11px] text-slate-600 font-medium">
               {payment?.type === 'payos'
-                ? 'Quét mã QR bằng app ngân hàng để thanh toán qua PayOS'
+                ? isQrExpired
+                  ? 'Hết thời gian thanh toán của mã QR này. Bấm "Tạo lại mã QR" bên dưới để tiếp tục.'
+                  : 'Quét mã QR bằng app ngân hàng để thanh toán qua PayOS'
                 : 'Quét mã VietQR bằng app ngân hàng (QR tĩnh)'}
             </p>
           </div>
-        ) : payment?.type === 'static' && payment.qrImageDataUrl ? (
-          <img src={payment.qrImageDataUrl} alt="VietQR" className="w-44 h-44 mx-auto object-contain" />
+        ) : payment?.type === 'static' && payment.qrImage ? (
+          <img src={payment.qrImage} alt="VietQR" className="w-44 h-44 mx-auto object-contain" />
         ) : (
           <div className="py-4 text-xs text-amber-700 bg-amber-50 rounded-xl px-3">
             Chưa tạo được mã QR ngay lúc này. Bạn có thể bấm "Tạo lại mã QR" bên dưới.
@@ -383,23 +536,16 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
               <span>{isCheckingPayment ? 'Đang kiểm tra...' : 'Kiểm tra thanh toán ngay'}</span>
             </button>
           )}
-          {payment?.type === 'payos' && payment.checkoutUrl && (
-            <a
-              href={payment.checkoutUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
-            >
-              <span>Mở cổng PayOS</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          )}
           {booking.accessToken && (
             <button
               type="button"
               onClick={handleRegenerateQr}
               disabled={isRegenerating}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50 border border-slate-200"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors ${
+                isQrExpired
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+              }`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
               <span>{isRegenerating ? 'Đang tạo QR...' : 'Tạo lại mã QR'}</span>
@@ -409,10 +555,12 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
 
         {qrError && <p className="text-xs text-rose-600 font-semibold">{qrError}</p>}
         {checkNotice && <p className="text-xs text-amber-700 font-semibold">{checkNotice}</p>}
+          </>
+        )}
       </div>
 
-      {/* Upload chứng từ khi thanh toán kẹt (thu gọn mặc định) */}
-      {booking.accessToken && (
+      {/* Upload chứng từ: mở sẵn cho VietQR tĩnh; ẩn ở PayOS khi QR còn hạn để tránh spam */}
+      {shouldShowProofSection && (
         <div
           className={`rounded-2xl border text-left overflow-hidden ${
             isDark ? 'bg-black/20 border-white/15' : 'bg-slate-50 border-slate-200'
@@ -425,7 +573,11 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
           >
             <span className="flex items-center gap-1.5">
               <Upload className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>Đã chuyển khoản nhưng chưa thấy xác nhận? Gửi ảnh chứng từ</span>
+              <span>
+                {isStaticQr
+                  ? 'Gửi ảnh chứng từ chuyển khoản để lễ tân xác nhận'
+                  : 'Đã bị trừ tiền nhưng chưa thấy xác nhận? Gửi ảnh chứng từ'}
+              </span>
             </span>
             <ChevronDown
               className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
@@ -436,6 +588,11 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
 
           {showProofForm && (
             <form onSubmit={handleUploadProof} className="px-3.5 pb-3.5 pt-1 space-y-2.5 border-t border-white/10">
+              {!isStaticQr && (
+                <p className={`text-[10.5px] ${isDark ? 'text-amber-200/90' : 'text-amber-700'}`}>
+                  Chỉ gửi ảnh chứng từ nếu tài khoản ngân hàng của bạn <strong>đã bị trừ tiền</strong>.
+                </p>
+              )}
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -493,7 +650,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
         </div>
       )}
 
-      {onReset && (
+      {onReset && !isInvoiceExpired && (
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           {enablePaymentPolling && (
             <button
