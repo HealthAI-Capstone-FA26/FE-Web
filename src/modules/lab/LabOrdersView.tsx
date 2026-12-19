@@ -6,7 +6,7 @@ import {
   Building2, RefreshCw, Search, AlertCircle, Eye,
   ChevronDown, MapPin, Pencil, AlertTriangle, ShieldAlert,
   ArrowUpRight, ArrowDownRight, Info, Check, ShieldCheck, X,
-  Calendar, Clock, CalendarDays, Image as ImageIcon, ExternalLink, Download, PauseCircle, Trash2, ScanLine
+  Calendar, Clock, CalendarDays, Image as ImageIcon, ExternalLink, Download, PauseCircle, Trash2, ScanLine, Activity
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
@@ -144,6 +144,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [selectedTask, setSelectedTask] = useState<LabTaskItem | null>(null);
   const [isInputModalOpen, setIsInputModalOpen] = useState<boolean>(false);
   const [ecgUploadTask, setEcgUploadTask] = useState<LabTaskItem | null>(null);
+  const [ecgViewTaskId, setEcgViewTaskId] = useState<string | null>(null);
   const [isEcgResultModalOpen, setIsEcgResultModalOpen] = useState(false);
   const [paramValues, setParamValues] = useState<Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>>({});
   const [findingsText, setFindingsText] = useState<string>('');
@@ -157,6 +158,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [isScanningOcr, setIsScanningOcr] = useState<boolean>(false);
   const [ocrScanResult, setOcrScanResult] = useState<LabOcrScanResult | null>(null);
   const [xrayScanResult, setXrayScanResult] = useState<LabXrayScanResult | null>(null);
+  const [xrayClassifyResult, setXrayClassifyResult] = useState<LabImageClassificationResult | null>(null);
   const [echoClassifyResult, setEchoClassifyResult] = useState<LabImageClassificationResult | null>(null);
   const [editingResultId, setEditingResultId] = useState<string | null>(null);
   const ocrAbortRef = useRef<AbortController | null>(null);
@@ -169,6 +171,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         ocrFile: File | null;
         ocrScanResult: LabOcrScanResult | null;
         xrayScanResult: LabXrayScanResult | null;
+        xrayClassifyResult: LabImageClassificationResult | null;
         echoClassifyResult: LabImageClassificationResult | null;
         paramValues: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }>;
         findingsText: string;
@@ -470,10 +473,18 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     return myAssignments.some((a) => a.labRoomId === task.labRoomId);
   };
 
+  const hasEcgRecording = (task: LabTaskItem): boolean =>
+    isEcgTask(task) && Array.isArray(task.ecgRecordings) && task.ecgRecordings.length > 0;
+
   // Thao tác: KTV mở form nhập kết quả (nếu ca đang 'ready' thì tự động gọi /receive trước)
   const handleStartOrOpenInput = async (task: LabTaskItem) => {
     if (isEcgTask(task)) {
       if (task.status !== 'ready' && task.status !== 'in_progress') return;
+      if (hasEcgRecording(task)) {
+        setEcgViewTaskId(task.labTaskId);
+        setIsEcgResultModalOpen(true);
+        return;
+      }
       setStartingTaskId(task.labTaskId);
       try {
         let activeTask = task;
@@ -489,7 +500,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         }
         await fetchTasks(true);
         window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
-        setEcgUploadTask(activeTask);
+        if (hasEcgRecording(activeTask)) {
+          setEcgViewTaskId(activeTask.labTaskId);
+          setIsEcgResultModalOpen(true);
+        } else {
+          setEcgUploadTask(activeTask);
+        }
       } catch (err: any) {
         setTaskError(err?.response?.data?.message || err?.message || 'Không thể tiếp nhận ca ECG.');
       } finally {
@@ -556,6 +572,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         ocrFile,
         ocrScanResult,
         xrayScanResult,
+        xrayClassifyResult,
         echoClassifyResult,
         paramValues,
         findingsText,
@@ -586,6 +603,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       });
       setOcrScanResult(draft.ocrScanResult);
       setXrayScanResult(draft.xrayScanResult);
+      setXrayClassifyResult(draft.xrayClassifyResult);
       setEchoClassifyResult(draft.echoClassifyResult);
       setParamValues(draft.paramValues);
       setFindingsText(draft.findingsText);
@@ -603,6 +621,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     });
     setOcrScanResult(null);
     setXrayScanResult(null);
+    setXrayClassifyResult(null);
     setEchoClassifyResult(null);
 
     const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
@@ -643,6 +662,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setModalError(null);
     setOcrScanResult(null);
     setXrayScanResult(null);
+    setXrayClassifyResult(null);
     setEchoClassifyResult(null);
     if (resetParams) setParamValues({});
 
@@ -725,7 +745,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       WRONG_BODY_PART: 'Chữ trên phim cho thấy bộ phận khác, không phải X-quang ngực.',
       WRONG_MODALITY: 'Ảnh không phải X-quang ngực thẳng (có thể là CT/MRI/siêu âm).',
       LATERAL_VIEW: 'Phim ở tư thế nghiêng (LAT). Dịch vụ này yêu cầu phim X-quang ngực thẳng (PA/AP).',
-      NOT_CHEST_STRUCTURE: 'Không nhận diện được cấu trúc phim ngực thẳng (2 phế trường kẹp trung thất).',
+      NOT_CHEST_STRUCTURE: 'Chưa đủ dấu hiệu xác nhận đây là X-quang ngực thẳng PA/AP. Kiểm tra ảnh gốc, vùng ngực và tư thế chụp.',
       STALE_STUDY: 'Ngày chụp trên phim trước thời điểm chỉ định (phim cũ).',
       FUTURE_STUDY: 'Ngày chụp trên phim ở tương lai. Vui lòng kiểm tra lại.',
       CLASSIFIER_REJECTED: 'Hệ thống phân loại xác định ảnh này không phải phim X-quang ngực thẳng.',
@@ -796,17 +816,56 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
     setIsScanningOcr(true);
     setModalError(null);
+    setXrayClassifyResult(null);
     try {
+      // 1. Phân loại ảnh trước để luôn nhận diện rõ CHEST_XRAY | ECHOCARDIOGRAM | INVALID + confidence
+      let classified: LabImageClassificationResult | null = null;
+      try {
+        const clsRes = await labResultService.classifyLabImage(ocrFile, controller.signal);
+        if (ocrRequestSeqRef.current !== seq) return;
+        const pct = Math.round((Number(clsRes.confidence) || 0) * 100);
+        const effectiveCategory: LabImageClassificationResult['category'] =
+          (clsRes.category === 'CHEST_XRAY' || clsRes.category === 'ECHOCARDIOGRAM') && pct < 50
+            ? 'INVALID'
+            : clsRes.category;
+        classified = { category: effectiveCategory, confidence: clsRes.confidence };
+        setXrayClassifyResult(classified);
+
+        if (effectiveCategory !== 'CHEST_XRAY') {
+          const msg = `Ảnh không phù hợp với X-quang ngực thẳng: hệ thống nhận diện là ${effectiveCategory} (${pct}%), cần ảnh CHEST_XRAY.`;
+          setXrayScanResult(null);
+          setParamValues({});
+          setModalError(msg);
+          showToast(msg, 'error');
+          return;
+        }
+      } catch (clsErr: any) {
+        if (ocrRequestSeqRef.current !== seq || clsErr?.name === 'AbortError') return;
+        // Nếu classifier tạm thời 503 thì vẫn tiếp tục kiểm tra bằng /xray-scan
+      }
+
+      // 2. Xác thực & lưu phim X-quang lên S3/MinIO để lấy scanId + khung nhập chỉ số
       const res = await labResultService.scanXrayImage(scanningTaskId, ocrFile, controller.signal);
       if (ocrRequestSeqRef.current !== seq) return;
 
       const modelType = res.validation.modelImageType;
-      const modelPct =
-        typeof res.validation.modelConfidence === 'number'
-          ? Math.round(res.validation.modelConfidence * 100)
-          : null;
-      if ((modelType && modelType !== 'CHEST_XRAY') || (modelPct !== null && modelPct < 50)) {
-        const msg = `Ảnh không hợp lệ: cần phim X-quang ngực thẳng (CHEST_XRAY), hệ thống nhận diện ${modelType || 'INVALID'}${modelPct !== null ? ` (${modelPct}%)` : ''}.`;
+      const effectivePct =
+        classified !== null
+          ? Math.round((Number(classified.confidence) || 0) * 100)
+          : typeof res.validation.modelConfidence === 'number'
+            ? Math.round(res.validation.modelConfidence * 100)
+            : (res.validation.score ?? 0);
+      const effectiveType: LabImageClassificationResult['category'] =
+        effectivePct < 50
+          ? 'INVALID'
+          : modelType === 'ECHOCARDIOGRAM' || modelType === 'INVALID'
+            ? modelType
+            : 'CHEST_XRAY';
+
+      setXrayClassifyResult({ category: effectiveType, confidence: effectivePct / 100 });
+
+      if (effectiveType !== 'CHEST_XRAY') {
+        const msg = `Ảnh không phù hợp với X-quang ngực thẳng: hệ thống nhận diện là ${effectiveType} (${effectivePct}%), cần ảnh CHEST_XRAY.`;
         setXrayScanResult(null);
         setParamValues({});
         setModalError(msg);
@@ -824,15 +883,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       }
       setXrayScanResult(res);
       setParamValues(nextParams);
-      const xrayConfidenceText = modelPct !== null ? `${modelPct}%` : `${res.validation.score}%`;
+      const xrayConfidenceText = `${effectivePct}%`;
       verifiedImageMetaRef.current.set(scanningTaskId, {
-        imageType: modelType || 'CHEST_XRAY',
+        imageType: 'CHEST_XRAY',
         confidenceLabel: xrayConfidenceText,
       });
-      showToast(
-        `Xác thực ảnh X-quang đạt (CHEST_XRAY • ${xrayConfidenceText}).`,
-        'success'
-      );
+      showToast(`Xác thực ảnh X-quang đạt (CHEST_XRAY • ${xrayConfidenceText}).`, 'success');
     } catch (err: any) {
       if (ocrRequestSeqRef.current !== seq || err?.name === 'AbortError') return;
       setXrayScanResult(null);
@@ -1188,53 +1244,53 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
     const valuesPayload = isBloodTest
       ? (() => {
-          const byParamId = new Map<
-            string,
-            { parameterId: string; valueNumeric: number; valueBoolean: undefined; valueText: undefined }
-          >();
-          // Lấy giá trị từ paramValues (đã điền sẵn từ OCR và cập nhật nếu KTV chỉnh sửa / nhập bù)
-          for (const p of parameters) {
-            const v = paramValues[p.parameterId]?.valueNumeric;
-            if (v !== undefined && Number.isFinite(Number(v))) {
-              byParamId.set(p.parameterId, {
-                parameterId: p.parameterId,
-                valueNumeric: Number(v),
-                valueBoolean: undefined,
-                valueText: undefined,
-              });
-            }
+        const byParamId = new Map<
+          string,
+          { parameterId: string; valueNumeric: number; valueBoolean: undefined; valueText: undefined }
+        >();
+        // Lấy giá trị từ paramValues (đã điền sẵn từ OCR và cập nhật nếu KTV chỉnh sửa / nhập bù)
+        for (const p of parameters) {
+          const v = paramValues[p.parameterId]?.valueNumeric;
+          if (v !== undefined && Number.isFinite(Number(v))) {
+            byParamId.set(p.parameterId, {
+              parameterId: p.parameterId,
+              valueNumeric: Number(v),
+              valueBoolean: undefined,
+              valueText: undefined,
+            });
           }
-          // Dự phòng trường hợp OCR có field không nằm trong list parameters cache
-          for (const f of ocrScanResult?.fields || []) {
-            if (byParamId.has(f.parameterId)) continue;
-            const v = paramValues[f.parameterId]?.valueNumeric;
-            if (v !== undefined && Number.isFinite(Number(v))) {
-              byParamId.set(f.parameterId, {
-                parameterId: f.parameterId,
-                valueNumeric: Number(v),
-                valueBoolean: undefined,
-                valueText: undefined,
-              });
-            }
+        }
+        // Dự phòng trường hợp OCR có field không nằm trong list parameters cache
+        for (const f of ocrScanResult?.fields || []) {
+          if (byParamId.has(f.parameterId)) continue;
+          const v = paramValues[f.parameterId]?.valueNumeric;
+          if (v !== undefined && Number.isFinite(Number(v))) {
+            byParamId.set(f.parameterId, {
+              parameterId: f.parameterId,
+              valueNumeric: Number(v),
+              valueBoolean: undefined,
+              valueText: undefined,
+            });
           }
-          return Array.from(byParamId.values());
-        })()
+        }
+        return Array.from(byParamId.values());
+      })()
       : (isXray ? xrayParams : parameters).map((p) => {
-          const val = paramValues[p.parameterId];
-          const dataType = p.dataType ?? 'numeric';
-          const isNumeric = dataType === 'numeric';
-          const isBoolean = dataType === 'boolean';
-          let valueText = val?.valueText?.trim();
-          if (!isNumeric && !isBoolean && !valueText && dataType === 'positive_negative') {
-            valueText = 'Âm tính (-)';
-          }
-          return {
-            parameterId: p.parameterId,
-            valueNumeric: isNumeric ? (val?.valueNumeric !== undefined ? Number(val.valueNumeric) : undefined) : undefined,
-            valueBoolean: isBoolean ? (typeof val?.valueBoolean === 'boolean' ? val.valueBoolean : undefined) : undefined,
-            valueText: !isNumeric && !isBoolean ? (valueText || undefined) : undefined,
-          };
-        });
+        const val = paramValues[p.parameterId];
+        const dataType = p.dataType ?? 'numeric';
+        const isNumeric = dataType === 'numeric';
+        const isBoolean = dataType === 'boolean';
+        let valueText = val?.valueText?.trim();
+        if (!isNumeric && !isBoolean && !valueText && dataType === 'positive_negative') {
+          valueText = 'Âm tính (-)';
+        }
+        return {
+          parameterId: p.parameterId,
+          valueNumeric: isNumeric ? (val?.valueNumeric !== undefined ? Number(val.valueNumeric) : undefined) : undefined,
+          valueBoolean: isBoolean ? (typeof val?.valueBoolean === 'boolean' ? val.valueBoolean : undefined) : undefined,
+          valueText: !isNumeric && !isBoolean ? (valueText || undefined) : undefined,
+        };
+      });
 
     if (
       !isXray &&
@@ -1262,7 +1318,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       if (existingResultId) {
         result = await labResultService.updateLabResult(existingResultId, {
-          values: filteredValues,
+          ...(filteredValues.length > 0 ? { values: filteredValues } : {}),
           ...findingsPayload,
           overallConclusion: overallConclusion.trim() || undefined,
           resultStatus: 'preliminary',
@@ -1282,7 +1338,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           const existing = await labResultService.getLabResultByTaskId(selectedTask.labTaskId).catch(() => null);
           if (existing?.labResultId) {
             result = await labResultService.updateLabResult(existing.labResultId, {
-              values: filteredValues,
+              ...(filteredValues.length > 0 ? { values: filteredValues } : {}),
               ...findingsPayload,
               overallConclusion: overallConclusion.trim() || undefined,
               resultStatus: 'preliminary',
@@ -1385,8 +1441,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       inputDraftsRef.current.delete(selectedTask.labTaskId);
       setIsInputModalOpen(false);
-      setAlertSummary(summaryPayload);
-      setIsAlertSummaryModalOpen(true);
+      if (summaryPayload.totalParameters > 0) {
+        setAlertSummary(summaryPayload);
+        setIsAlertSummaryModalOpen(true);
+      }
       showToast(
         `Đã lưu kết quả tạm cho ca ${selectedTask.orderItem?.testType?.testName || ''}. Bạn có thể chỉnh sửa lại hoặc bấm "Hoàn tất & Ký số" để chốt EMR.`,
         'success'
@@ -1470,7 +1528,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       setSignPassword('');
       setIsViewResultModalOpen(false);
       setIsEditingInViewModal(false);
-      if (summary) {
+      if (summary && summary.totalParameters > 0) {
         setAlertSummary(summary);
         setIsAlertSummaryModalOpen(true);
       }
@@ -1626,7 +1684,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         // 2. Đã thanh toán (ready) & Đang thực hiện (in_progress)
         if (row.status === 'ready' || row.status === 'in_progress') {
           const isTaskExecutable = isTaskInAssignedRoom(row);
-          const hasSavedDraftResult = Boolean(row.status === 'in_progress' && (row.labResult?.labResultId || row.labResult?.resultId));
+          const alreadyUploadedEcg = hasEcgRecording(row);
+          const hasSavedDraftResult = Boolean(
+            row.status === 'in_progress' && !alreadyUploadedEcg && (row.labResult?.labResultId || row.labResult?.resultId)
+          );
           const isPreparingSign = preparingSignTaskId === row.labTaskId;
 
           if (hasSavedDraftResult) {
@@ -1662,19 +1723,32 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               </div>
             );
           }
-
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
                 onClick={() => handleStartOrOpenInput(row)}
                 disabled={isStarting || !isTaskExecutable}
-                title={!isTaskExecutable ? 'Bạn không được phân công phụ trách phòng xét nghiệm này' : 'Thực hiện xét nghiệm và nhập kết quả'}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                title={
+                  !isTaskExecutable
+                    ? 'Bạn không được phân công phụ trách phòng xét nghiệm này'
+                    : alreadyUploadedEcg
+                      ? 'Xem kết quả ECG đã tải lên & tải lại bản ghi nếu cần'
+                      : 'Thực hiện xét nghiệm và nhập kết quả'
+                }
+                className={`px-3.5 py-1.5 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${alreadyUploadedEcg
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'
+                    : 'bg-blue-600 hover:bg-blue-700 text-white border-none'
+                  }`}
               >
                 {isStarting ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                     <span>Đang mở...</span>
+                  </>
+                ) : alreadyUploadedEcg ? (
+                  <>
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <span>Xem sóng ECG</span>
                   </>
                 ) : (
                   <>
@@ -1683,20 +1757,48 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   </>
                 )}
               </button>
+              {alreadyUploadedEcg && isTaskExecutable && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenInputModal(row)}
+                  disabled={isStarting}
+                  title="Nhập kết luận chuyên môn, hoàn tất & ký số kết quả EMR"
+                  className="px-3 py-1.5 font-bold text-xs rounded-xl bg-blue-600 hover:bg-blue-700 text-white border-none shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hoàn tất KQ</span>
+                </button>
+              )}
             </div>
           );
         }
 
-        // 4. Đã hoàn tất (completed) -> Nút Xem kết quả EMR
+        // 4. Đã hoàn tất (completed) -> Chỉ được phép xem (Read-only)
         if (row.status === 'completed') {
           return (
-            <button
-              onClick={() => handleViewResult(row, false)}
-              className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Eye className="w-3.5 h-3.5 shrink-0" />
-              <span>Xem kết quả EMR</span>
-            </button>
+            <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              {isEcgTask(row) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEcgViewTaskId(row.labTaskId);
+                    setIsEcgResultModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 font-bold text-xs rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  title="Xem lại sóng ECG đã hoàn tất (Chỉ xem)"
+                >
+                  <Activity className="w-3.5 h-3.5 shrink-0" />
+                  <span>Xem ECG</span>
+                </button>
+              )}
+              <button
+                onClick={() => handleViewResult(row, false)}
+                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>Xem kết quả EMR</span>
+              </button>
+            </div>
           );
         }
 
@@ -2115,13 +2217,21 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     <span>{submitDisabledReason}</span>
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={handleCloseInputModal}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 font-bold rounded-xl text-xs hover:bg-slate-50 cursor-pointer"
-                >
-                  Đóng lại
-                </button>
+                {selectedTask && isEcgTask(selectedTask) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const taskId = selectedTask.labTaskId;
+                      setIsInputModalOpen(false);
+                      setEcgViewTaskId(taskId);
+                      setIsEcgResultModalOpen(true);
+                    }}
+                    className="px-4 py-2 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl text-xs cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>Quay lại</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSubmitResult}
@@ -2176,11 +2286,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     const gLabel = g === 'male' ? 'Nam' : g === 'female' ? 'Nữ' : 'Chung';
                     return (
                       <span
-                        className={`px-2 py-0.5 rounded-md border font-bold ${
-                          age === null
+                        className={`px-2 py-0.5 rounded-md border font-bold ${age === null
                             ? 'bg-amber-50 border-amber-200 text-amber-800'
                             : 'bg-white border-blue-200 text-blue-800'
-                        }`}
+                          }`}
                       >
                         Hệ quy chiếu ngưỡng: {gLabel}
                         {age !== null ? ` • ${age} tuổi` : ' • ⚠ Thiếu ngày sinh'}
@@ -2324,11 +2433,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               </div>
                               {ocrScanResult && (
                                 <span
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
-                                    totalMissingCount > 0
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${totalMissingCount > 0
                                       ? 'bg-amber-50 border-amber-200 text-amber-800'
                                       : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                  }`}
+                                    }`}
                                 >
                                   {totalMissingCount > 0 ? (
                                     <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
@@ -2511,15 +2619,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     }));
                                                   }}
                                                   placeholder="Nhập số..."
-                                                  className={`w-full px-2.5 py-1 text-xs font-mono font-bold rounded-lg border outline-none focus:border-blue-600 ${
-                                                    isCleared
+                                                  className={`w-full px-2.5 py-1 text-xs font-mono font-bold rounded-lg border outline-none focus:border-blue-600 ${isCleared
                                                       ? 'border-amber-400 bg-amber-50/40 text-slate-900'
                                                       : isOutOfRange
                                                         ? 'border-rose-300 bg-rose-50 text-rose-700'
                                                         : isEdited
                                                           ? 'border-blue-400 bg-blue-50/30 text-slate-900'
                                                           : 'border-slate-300 bg-white text-slate-900'
-                                                  }`}
+                                                    }`}
                                                 />
                                                 {field.sheetFlag && !isEdited && !isCleared && (
                                                   <span
@@ -2554,9 +2661,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                 renderThresholdGapBadge()
                                               ) : (
                                                 <span
-                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                                    RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                                  }`}
+                                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                                    }`}
                                                 >
                                                   {currentRisk === 'normal' ? (
                                                     <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -2578,11 +2684,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
                                 {missingItems.length > 0 && (
                                   <div
-                                    className={`p-3.5 rounded-xl border space-y-2.5 ${
-                                      remainingMissingCount > 0
+                                    className={`p-3.5 rounded-xl border space-y-2.5 ${remainingMissingCount > 0
                                         ? 'bg-amber-50/80 border-amber-200 text-amber-900'
                                         : 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
-                                    }`}
+                                      }`}
                                   >
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="flex items-start gap-2">
@@ -2653,13 +2758,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                       }));
                                                     }}
                                                     placeholder="Nhập số bù..."
-                                                    className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${
-                                                      numVal === undefined
+                                                    className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${numVal === undefined
                                                         ? 'border-amber-400 bg-amber-50/40 text-slate-900'
                                                         : isOutOfRange
                                                           ? 'border-rose-400 bg-rose-50 text-rose-700'
                                                           : 'border-emerald-400 bg-white text-slate-900'
-                                                    }`}
+                                                      }`}
                                                   />
                                                 </td>
                                                 <td className="p-2.5 text-slate-500 font-mono text-[11px]">
@@ -2685,9 +2789,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     renderThresholdGapBadge()
                                                   ) : (
                                                     <span
-                                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                                        RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                                      }`}
+                                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                                        }`}
                                                     >
                                                       {currentRisk === 'normal' ? (
                                                         <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -2745,22 +2848,23 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             displayOrder: 0,
                           }));
                       const rawConfidencePct =
-                        typeof xrayScanResult?.validation.modelConfidence === 'number'
-                          ? Math.round(xrayScanResult.validation.modelConfidence * 100)
-                          : (xrayScanResult?.validation.score ?? 0);
-                      const rawImageType = xrayScanResult?.validation.modelImageType || 'CHEST_XRAY';
+                        xrayClassifyResult !== null
+                          ? Math.round((Number(xrayClassifyResult.confidence) || 0) * 100)
+                          : typeof xrayScanResult?.validation.modelConfidence === 'number'
+                            ? Math.round(xrayScanResult.validation.modelConfidence * 100)
+                            : (xrayScanResult?.validation.score ?? 0);
+                      const rawImageType =
+                        xrayClassifyResult?.category ??
+                        xrayScanResult?.validation.modelImageType ??
+                        'CHEST_XRAY';
                       const xrayImageType =
                         (rawImageType === 'CHEST_XRAY' || rawImageType === 'ECHOCARDIOGRAM') && rawConfidencePct < 50
                           ? 'INVALID'
                           : rawImageType;
-                      const confidenceLabel =
-                        typeof xrayScanResult?.validation.modelConfidence === 'number'
-                          ? `${rawConfidencePct}%`
-                          : xrayScanResult?.validation.confidence === 'high'
-                            ? `Cao (${rawConfidencePct}%)`
-                            : xrayScanResult?.validation.confidence === 'medium'
-                              ? `Trung bình (${rawConfidencePct}%)`
-                              : `Thấp (${rawConfidencePct}%)`;
+                      const confidenceLabel = `${rawConfidencePct}%`;
+                      const hasXrayOutput = Boolean(xrayScanResult || xrayClassifyResult);
+                      const isValidXray = xrayImageType === 'CHEST_XRAY' && Boolean(xrayScanResult);
+                      const xrayPreviewSrc = xrayScanResult?.image.url || ocrPreviewUrl;
 
                       return (
                         <div className="space-y-4">
@@ -2772,12 +2876,22 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   Bước 1: Tải ảnh phim X-quang ngực thẳng &amp; Xác thực (*)
                                 </div>
                                 <p className="text-[11px] text-slate-500 mt-0.5">
-                                  Hệ thống kiểm tra ảnh xám, cấu trúc 2 phế trường và OCR chữ cháy trên phim trước khi lưu kho. Định dạng JPEG, PNG, WebP ≤ 20MB.
+                                  Hệ thống phân loại ảnh X-quang ngực thẳng (CHEST_XRAY). Định dạng JPEG, PNG, WebP ≤ 20MB.
                                 </p>
                               </div>
-                              {xrayScanResult && (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                              {hasXrayOutput && (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                                    isValidXray
+                                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                                  }`}
+                                >
+                                  {isValidXray ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <AlertTriangle className="w-3.5 h-3.5" />
+                                  )}
                                   {xrayImageType} • {confidenceLabel}
                                 </span>
                               )}
@@ -2833,47 +2947,61 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 ) : (
                                   <>
                                     <ScanLine className="w-4 h-4" />
-                                    <span>{xrayScanResult ? 'Xác thực lại' : 'Xác thực X-quang'}</span>
+                                    <span>{hasXrayOutput ? 'Xác thực lại' : 'Xác thực X-quang'}</span>
                                   </>
                                 )}
                               </button>
                             </div>
                           </div>
 
-                          {/* Bước 2 & 3: Hiện sau khi xác thực ảnh X-quang, hoặc khi đang sửa bản tạm chưa đổi ảnh */}
-                          {(xrayScanResult || (Boolean(editingResultId) && !ocrFile)) && (
-                            <>
-                              {/* Ảnh phim đã lưu S3 + thông tin xác thực */}
-                              {xrayScanResult && (
-                              <div className="p-3.5 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-4">
+                          {/* Kết quả phân loại Bước 1 (chỉ hiện image_type & confidence; nếu sai loại vẫn hiện output nhưng không mở Bước 2 & 3) */}
+                          {hasXrayOutput && (
+                            <div className="p-3.5 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-4">
+                              {xrayPreviewSrc && (
                                 <button
                                   type="button"
-                                  onClick={() => setPreviewModalUrl(xrayScanResult.image.url)}
+                                  onClick={() => setPreviewModalUrl(xrayPreviewSrc)}
                                   className="relative group w-full sm:w-44 h-44 rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shrink-0 cursor-pointer p-0"
-                                  title="Bấm để xem ảnh phim cỡ lớn"
+                                  title="Bấm để xem ảnh cỡ lớn"
                                 >
                                   <img
-                                    src={xrayScanResult.image.url}
-                                    alt="Phim X-quang ngực đã xác thực"
+                                    src={xrayPreviewSrc}
+                                    alt="Ảnh đã xác thực"
                                     className="w-full h-full object-contain"
                                   />
                                   <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-semibold flex items-center gap-1">
                                     <Eye className="w-3 h-3" /> Phóng to
                                   </span>
                                 </button>
-
-                                <div className="flex-1 flex flex-col justify-center gap-2 min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">
-                                      Loại ảnh: {xrayImageType}
-                                    </span>
-                                    <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold">
-                                      Độ tin cậy: {confidenceLabel}
-                                    </span>
-                                  </div>
-                                </div>
-                              </div>
                               )}
+
+                              <div className="flex-1 flex flex-col justify-center gap-2 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span
+                                    className={`px-2.5 py-1 rounded-lg border font-bold ${
+                                      isValidXray
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                                    }`}
+                                  >
+                                    Loại ảnh: {xrayImageType}
+                                  </span>
+                                  <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold">
+                                    Độ tin cậy: {confidenceLabel}
+                                  </span>
+                                </div>
+                                {!isValidXray && (
+                                  <p className="text-[11px] font-semibold text-rose-600">
+                                    Ảnh không phù hợp với X-quang ngực thẳng (cần CHEST_XRAY) — không thể lưu kết quả.
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Bước 2 & 3: Chỉ hiện khi xác thực đạt CHEST_XRAY, hoặc khi đang sửa bản tạm chưa đổi ảnh */}
+                          {(isValidXray || (Boolean(editingResultId) && !ocrFile)) && (
+                            <>
 
                               {/* Bước 2: Khung nhập tham số X-quang (CTR, ...) */}
                               {xrayFields.length > 0 && (
@@ -2965,9 +3093,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                       }));
                                                     }}
                                                     placeholder="Nhập số..."
-                                                    className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${
-                                                      isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
-                                                    }`}
+                                                    className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
+                                                      }`}
                                                   />
                                                 )}
                                               </td>
@@ -2991,9 +3118,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                                     renderThresholdGapBadge()
                                                   ) : (
                                                     <span
-                                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                                        RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                                      }`}
+                                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                                        }`}
                                                     >
                                                       {currentRisk === 'normal' ? (
                                                         <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -3207,257 +3333,331 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       Danh mục chỉ số đo đạc kỹ thuật (*):
                     </label>
 
-                    {selectedTask.orderItem?.testType?.labResultParameters &&
-                      selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
-                      <div className="border border-slate-200 rounded-xl overflow-hidden">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                            <tr>
-                              <th className="p-2.5">Chỉ số</th>
-                              <th className="p-2.5 w-36">Giá trị đo</th>
-                              <th className="p-2.5 w-20">Đơn vị</th>
-                              <th className="p-2.5 w-36">Khoảng chuẩn</th>
-                              <th className="p-2.5 w-48">Đánh giá tức thời</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 font-medium">
-                            {selectedTask.orderItem.testType.labResultParameters.map((param) => {
-                              const val = paramValues[param.parameterId];
-                              const patient = selectedTask.orderItem?.order?.encounter?.patient;
-                              const bands = resolveApplicableThresholdBands(param.labParameterThresholds, patient);
-                              const dataType = param.dataType || 'numeric';
-
-                              const numVal = val?.valueNumeric;
-                              const textVal = val?.valueText ?? (dataType === 'positive_negative' ? 'Âm tính (-)' : '');
-                              const boolVal = val?.valueBoolean;
-
-                              const isPositiveNegative = dataType === 'positive_negative';
-                              const isEnum = dataType === 'enum';
-                              const isBoolean = dataType === 'boolean';
-                              const isText = dataType === 'text';
-                              const isNumeric = !isPositiveNegative && !isEnum && !isBoolean && !isText;
-                              const enumOptions = isEnum ? normalizeAllowedOptions(param.allowedValues) : [];
-
-                              const isPositive = isPositiveNegative && (
-                                textVal.toLowerCase().includes('dương tính') ||
-                                textVal.toLowerCase().includes('positive') ||
-                                textVal.includes('+')
-                              );
-
-                              const evalRes = evaluateNumericAgainstBands(numVal, bands);
-                              const isOutOfRange = isNumeric ? evalRes.isAbnormal : isBoolean ? boolVal === true : isPositive;
-                              const currentRisk: RiskLevelKey = isNumeric
-                                ? evalRes.riskLevel
-                                : isBoolean
-                                  ? boolVal === true
-                                    ? 'high'
-                                    : 'normal'
-                                  : isPositive
-                                    ? 'high'
-                                    : 'normal';
-
-                              return (
-                                <tr key={param.parameterId} className={isOutOfRange ? 'bg-rose-50/40' : ''}>
-                                  <td className="p-2.5">
-                                    <div className="font-bold text-slate-900">{param.parameterName || param.parameterCode}</div>
-                                    <div className="text-[10px] text-slate-400 font-mono">
-                                      {param.parameterCode}{' '}
-                                      {isPositiveNegative
-                                        ? '• (Âm/Dương)'
-                                        : isEnum
-                                          ? '• (Lựa chọn)'
-                                          : isBoolean
-                                            ? '• (Có/Không)'
-                                            : isText
-                                              ? '• (Chữ)'
-                                              : ''}
-                                    </div>
-                                  </td>
-                                  <td className="p-2.5">
-                                    {isPositiveNegative ? (
-                                      <select
-                                        value={textVal}
-                                        onChange={(e) => {
-                                          setModalError(null);
-                                          setParamValues((prev) => ({
-                                            ...prev,
-                                            [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
-                                          }));
-                                        }}
-                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${isPositive ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
-                                          }`}
-                                      >
-                                        <option value="Âm tính (-)">Âm tính (-)</option>
-                                        <option value="Vết (Trace)">Vết (Trace)</option>
-                                        <option value="Dương tính 1+ (+)">Dương tính 1+ (+)</option>
-                                        <option value="Dương tính 2+ (++)">Dương tính 2+ (++)</option>
-                                        <option value="Dương tính 3+ (+++)">Dương tính 3+ (+++)</option>
-                                        <option value="Dương tính 4+ (++++)">Dương tính 4+ (++++)</option>
-                                      </select>
-                                    ) : isEnum ? (
-                                      <select
-                                        value={textVal}
-                                        onChange={(e) => {
-                                          setModalError(null);
-                                          setParamValues((prev) => ({
-                                            ...prev,
-                                            [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
-                                          }));
-                                        }}
-                                        className="w-full px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-900 outline-none focus:border-blue-600 cursor-pointer"
-                                      >
-                                        <option value="">— Chọn kết quả —</option>
-                                        {enumOptions.map((opt) => (
-                                          <option key={opt.value} value={opt.value}>
-                                            {opt.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    ) : isBoolean ? (
-                                      <select
-                                        value={boolVal === undefined ? '' : String(boolVal)}
-                                        onChange={(e) => {
-                                          setModalError(null);
-                                          const rawVal = e.target.value;
-                                          setParamValues((prev) => ({
-                                            ...prev,
-                                            [param.parameterId]: {
-                                              ...prev[param.parameterId],
-                                              valueBoolean: rawVal === '' ? undefined : rawVal === 'true',
-                                            },
-                                          }));
-                                        }}
-                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
-                                          }`}
-                                      >
-                                        <option value="">— Chọn kết quả —</option>
-                                        <option value="false">Không</option>
-                                        <option value="true">Có</option>
-                                      </select>
-                                    ) : isText ? (
-                                      <input
-                                        type="text"
-                                        value={textVal}
-                                        onChange={(e) => {
-                                          setModalError(null);
-                                          setParamValues((prev) => ({
-                                            ...prev,
-                                            [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
-                                          }));
-                                        }}
-                                        placeholder="Nhập kết quả..."
-                                        className="w-full px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-900 outline-none focus:border-blue-600"
-                                      />
-                                    ) : (
-                                      <input
-                                        type="number"
-                                        step="any"
-                                        value={val?.valueNumeric !== undefined ? val.valueNumeric : ''}
-                                        onChange={(e) => {
-                                          setModalError(null);
-                                          const v = e.target.value === '' ? undefined : Number(e.target.value);
-                                          setParamValues((prev) => ({
-                                            ...prev,
-                                            [param.parameterId]: { ...prev[param.parameterId], valueNumeric: v },
-                                          }));
-                                        }}
-                                        placeholder="Nhập số..."
-                                        className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
-                                          }`}
-                                      />
-                                    )}
-                                  </td>
-                                  <td className="p-2.5 text-slate-500 font-mono text-[11px]">{param.unit || '-'}</td>
-                                  <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
-                                    {isPositiveNegative ? (
-                                      <span className="text-emerald-700">Âm tính (-)</span>
-                                    ) : isBoolean ? (
-                                      <span className="text-emerald-700 font-sans">Không</span>
-                                    ) : isEnum || isText ? (
-                                      <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
-                                    ) : evalRes.normalBand ? (
-                                      <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
-                                        {formatBandRange(evalRes.normalBand)}
-                                      </span>
-                                    ) : (
-                                      <span className="text-slate-400 italic font-sans font-normal">Chưa có thông tin</span>
-                                    )}
-                                  </td>
-                                  <td className="p-2.5">
-                                    {isNumeric ? (
-                                      bands.length === 0 ? (
-                                        <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
-                                      ) : numVal === undefined ? (
-                                        <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
-                                      ) : evalRes.noMatchingBand ? (
-                                        renderThresholdGapBadge()
-                                      ) : (
-                                        <span
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
-                                            }`}
-                                        >
-                                          {currentRisk === 'normal' ? (
-                                            <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                          ) : currentRisk === 'critical' ? (
-                                            <ShieldAlert className="w-3 h-3 shrink-0" />
-                                          ) : (
-                                            <AlertTriangle className="w-3 h-3 shrink-0" />
-                                          )}
-                                          <span>{RISK_LEVEL_META[currentRisk]?.label || 'Bình thường'}</span>
-                                        </span>
-                                      )
-                                    ) : isPositiveNegative ? (
-                                      <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPositive
-                                          ? RISK_LEVEL_META.high.badgeCls
-                                          : RISK_LEVEL_META.normal.badgeCls
-                                          }`}
-                                      >
-                                        <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
-                                      </span>
-                                    ) : isBoolean ? (
-                                      boolVal === undefined ? (
-                                        <span className="text-[11px] text-slate-400 italic">Chưa chọn</span>
-                                      ) : (
-                                        <span
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${boolVal
-                                            ? RISK_LEVEL_META.high.badgeCls
-                                            : RISK_LEVEL_META.normal.badgeCls
-                                            }`}
-                                        >
-                                          <span>{boolVal ? '⚠️ Có (Bất thường)' : '✓ Không (Bình thường)'}</span>
-                                        </span>
-                                      )
-                                    ) : (
-                                      <span className="text-[10px] text-slate-400">Định tính</span>
-                                    )}
-                                  </td>
+                        {selectedTask.orderItem?.testType?.labResultParameters &&
+                          selectedTask.orderItem.testType.labResultParameters.length > 0 ? (
+                          <div className="border border-slate-200 rounded-xl overflow-hidden">
+                            <table className="w-full text-left text-xs">
+                              <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                                <tr>
+                                  <th className="p-2.5">Chỉ số</th>
+                                  <th className="p-2.5 w-36">Giá trị đo</th>
+                                  <th className="p-2.5 w-20">Đơn vị</th>
+                                  <th className="p-2.5 w-36">Khoảng chuẩn</th>
+                                  <th className="p-2.5 w-48">Đánh giá tức thời</th>
                                 </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <p className="text-[11px] text-slate-400 italic">
-                        Xét nghiệm này không có danh mục chỉ số cố định. Hãy ghi kết luận mô tả vào ô bên dưới.
-                      </p>
-                    )}
-                  </div>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 font-medium">
+                                {selectedTask.orderItem.testType.labResultParameters.map((param) => {
+                                  const val = paramValues[param.parameterId];
+                                  const patient = selectedTask.orderItem?.order?.encounter?.patient;
+                                  const bands = resolveApplicableThresholdBands(param.labParameterThresholds, patient);
+                                  const dataType = param.dataType || 'numeric';
 
-                  {/* Ô kết luận tổng quát */}
-                  <div className="space-y-1.5">
-                    <label className="block font-extrabold text-slate-800 text-xs">
-                      Kết luận tổng quát / Nhận xét của KTV:
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={overallConclusion}
-                      onChange={(e) => setOverallConclusion(e.target.value)}
-                      placeholder="Ghi chú kết luận hoặc nhận xét chuyên môn của kỹ thuật viên..."
-                      className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 bg-white"
-                    />
-                  </div>
+                                  const numVal = val?.valueNumeric;
+                                  const textVal = val?.valueText ?? (dataType === 'positive_negative' ? 'Âm tính (-)' : '');
+                                  const boolVal = val?.valueBoolean;
+
+                                  const isPositiveNegative = dataType === 'positive_negative';
+                                  const isEnum = dataType === 'enum';
+                                  const isBoolean = dataType === 'boolean';
+                                  const isText = dataType === 'text';
+                                  const isNumeric = !isPositiveNegative && !isEnum && !isBoolean && !isText;
+                                  const enumOptions = isEnum ? normalizeAllowedOptions(param.allowedValues) : [];
+
+                                  const isPositive = isPositiveNegative && (
+                                    textVal.toLowerCase().includes('dương tính') ||
+                                    textVal.toLowerCase().includes('positive') ||
+                                    textVal.includes('+')
+                                  );
+
+                                  const evalRes = evaluateNumericAgainstBands(numVal, bands);
+                                  const isOutOfRange = isNumeric ? evalRes.isAbnormal : isBoolean ? boolVal === true : isPositive;
+                                  const currentRisk: RiskLevelKey = isNumeric
+                                    ? evalRes.riskLevel
+                                    : isBoolean
+                                      ? boolVal === true
+                                        ? 'high'
+                                        : 'normal'
+                                      : isPositive
+                                        ? 'high'
+                                        : 'normal';
+
+                                  return (
+                                    <tr key={param.parameterId} className={isOutOfRange ? 'bg-rose-50/40' : ''}>
+                                      <td className="p-2.5">
+                                        <div className="font-bold text-slate-900">{param.parameterName || param.parameterCode}</div>
+                                        <div className="text-[10px] text-slate-400 font-mono">
+                                          {param.parameterCode}{' '}
+                                          {isPositiveNegative
+                                            ? '• (Âm/Dương)'
+                                            : isEnum
+                                              ? '• (Lựa chọn)'
+                                              : isBoolean
+                                                ? '• (Có/Không)'
+                                                : isText
+                                                  ? '• (Chữ)'
+                                                  : ''}
+                                        </div>
+                                      </td>
+                                      <td className="p-2.5">
+                                        {isPositiveNegative ? (
+                                          <select
+                                            value={textVal}
+                                            onChange={(e) => {
+                                              setModalError(null);
+                                              setParamValues((prev) => ({
+                                                ...prev,
+                                                [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
+                                              }));
+                                            }}
+                                            className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${isPositive ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                              }`}
+                                          >
+                                            <option value="Âm tính (-)">Âm tính (-)</option>
+                                            <option value="Vết (Trace)">Vết (Trace)</option>
+                                            <option value="Dương tính 1+ (+)">Dương tính 1+ (+)</option>
+                                            <option value="Dương tính 2+ (++)">Dương tính 2+ (++)</option>
+                                            <option value="Dương tính 3+ (+++)">Dương tính 3+ (+++)</option>
+                                            <option value="Dương tính 4+ (++++)">Dương tính 4+ (++++)</option>
+                                          </select>
+                                        ) : isEnum ? (
+                                          <select
+                                            value={textVal}
+                                            onChange={(e) => {
+                                              setModalError(null);
+                                              setParamValues((prev) => ({
+                                                ...prev,
+                                                [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
+                                              }));
+                                            }}
+                                            className="w-full px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-900 outline-none focus:border-blue-600 cursor-pointer"
+                                          >
+                                            <option value="">— Chọn kết quả —</option>
+                                            {enumOptions.map((opt) => (
+                                              <option key={opt.value} value={opt.value}>
+                                                {opt.label}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        ) : isBoolean ? (
+                                          <select
+                                            value={boolVal === undefined ? '' : String(boolVal)}
+                                            onChange={(e) => {
+                                              setModalError(null);
+                                              const rawVal = e.target.value;
+                                              setParamValues((prev) => ({
+                                                ...prev,
+                                                [param.parameterId]: {
+                                                  ...prev[param.parameterId],
+                                                  valueBoolean: rawVal === '' ? undefined : rawVal === 'true',
+                                                },
+                                              }));
+                                            }}
+                                            className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 bg-white cursor-pointer ${boolVal === true ? 'border-rose-400 bg-rose-50 text-rose-700 font-extrabold' : 'border-slate-300 text-slate-900'
+                                              }`}
+                                          >
+                                            <option value="">— Chọn kết quả —</option>
+                                            <option value="false">Không</option>
+                                            <option value="true">Có</option>
+                                          </select>
+                                        ) : isText ? (
+                                          <input
+                                            type="text"
+                                            value={textVal}
+                                            onChange={(e) => {
+                                              setModalError(null);
+                                              setParamValues((prev) => ({
+                                                ...prev,
+                                                [param.parameterId]: { ...prev[param.parameterId], valueText: e.target.value },
+                                              }));
+                                            }}
+                                            placeholder="Nhập kết quả..."
+                                            className="w-full px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white text-slate-900 outline-none focus:border-blue-600"
+                                          />
+                                        ) : (
+                                          <input
+                                            type="number"
+                                            step="any"
+                                            value={val?.valueNumeric !== undefined ? val.valueNumeric : ''}
+                                            onChange={(e) => {
+                                              setModalError(null);
+                                              const v = e.target.value === '' ? undefined : Number(e.target.value);
+                                              setParamValues((prev) => ({
+                                                ...prev,
+                                                [param.parameterId]: { ...prev[param.parameterId], valueNumeric: v },
+                                              }));
+                                            }}
+                                            placeholder="Nhập số..."
+                                            className={`w-full px-2.5 py-1 text-xs font-bold rounded-lg border outline-none focus:border-blue-600 ${isOutOfRange ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300 bg-white text-slate-900'
+                                              }`}
+                                          />
+                                        )}
+                                      </td>
+                                      <td className="p-2.5 text-slate-500 font-mono text-[11px]">{param.unit || '-'}</td>
+                                      <td className="p-2.5 text-slate-700 font-mono font-semibold text-[11px]">
+                                        {isPositiveNegative ? (
+                                          <span className="text-emerald-700">Âm tính (-)</span>
+                                        ) : isBoolean ? (
+                                          <span className="text-emerald-700 font-sans">Không</span>
+                                        ) : isEnum || isText ? (
+                                          <span className="text-slate-400 italic font-sans font-normal">Định tính</span>
+                                        ) : evalRes.normalBand ? (
+                                          <span className="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
+                                            {formatBandRange(evalRes.normalBand)}
+                                          </span>
+                                        ) : (
+                                          <span className="text-slate-400 italic font-sans font-normal">Chưa có thông tin</span>
+                                        )}
+                                      </td>
+                                      <td className="p-2.5">
+                                        {isNumeric ? (
+                                          bands.length === 0 ? (
+                                            <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                          ) : numVal === undefined ? (
+                                            <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
+                                          ) : evalRes.noMatchingBand ? (
+                                            renderThresholdGapBadge()
+                                          ) : (
+                                            <span
+                                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
+                                                }`}
+                                            >
+                                              {currentRisk === 'normal' ? (
+                                                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                              ) : currentRisk === 'critical' ? (
+                                                <ShieldAlert className="w-3 h-3 shrink-0" />
+                                              ) : (
+                                                <AlertTriangle className="w-3 h-3 shrink-0" />
+                                              )}
+                                              <span>{RISK_LEVEL_META[currentRisk]?.label || 'Bình thường'}</span>
+                                            </span>
+                                          )
+                                        ) : isPositiveNegative ? (
+                                          <span
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${isPositive
+                                              ? RISK_LEVEL_META.high.badgeCls
+                                              : RISK_LEVEL_META.normal.badgeCls
+                                              }`}
+                                          >
+                                            <span>{isPositive ? '⚠️ Dương tính (Vượt ngưỡng)' : '✓ Âm tính (Bình thường)'}</span>
+                                          </span>
+                                        ) : isBoolean ? (
+                                          boolVal === undefined ? (
+                                            <span className="text-[11px] text-slate-400 italic">Chưa chọn</span>
+                                          ) : (
+                                            <span
+                                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${boolVal
+                                                ? RISK_LEVEL_META.high.badgeCls
+                                                : RISK_LEVEL_META.normal.badgeCls
+                                                }`}
+                                            >
+                                              <span>{boolVal ? '⚠️ Có (Bất thường)' : '✓ Không (Bình thường)'}</span>
+                                            </span>
+                                          )
+                                        ) : (
+                                          <span className="text-[10px] text-slate-400">Định tính</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-slate-400 italic">
+                            Xét nghiệm này không có danh mục chỉ số cố định. Hãy ghi kết luận mô tả vào ô bên dưới.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Ô kết luận tổng quát */}
+                      <div className="space-y-1.5">
+                        <label className="block font-extrabold text-slate-800 text-xs">
+                          Kết luận tổng quát / Nhận xét của KTV:
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={overallConclusion}
+                          onChange={(e) => setOverallConclusion(e.target.value)}
+                          placeholder="Ghi chú kết luận hoặc nhận xét chuyên môn của kỹ thuật viên..."
+                          className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 bg-white"
+                        />
+                      </div>
+
+                      {/* Tải tệp hình ảnh đính kèm (riêng ECG tự động tạo 3 ảnh Lead I, II, I+II khi ký số) */}
+                      {isEcgTask(selectedTask) ? (
+                        <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900 flex items-start gap-2.5">
+                          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                          <div>
+                            <div className="font-bold">Ảnh sóng ECG đính kèm tự động</div>
+                            <div className="text-[11px] text-blue-700 mt-0.5">
+                              Hệ thống sẽ tự động tạo và đính kèm 3 ảnh sóng ECG (Lead I, Lead II, Lead I + II) từ bản ghi của ca này ngay khi hoàn tất &amp; ký số.
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <label className="block font-extrabold text-slate-800 text-xs">
+                            {selectedTask.orderItem?.testType?.category === 'imaging'
+                              ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
+                              : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
+                          </label>
+                          <span className="text-[11px] font-bold text-slate-500">
+                            {selectedFiles.length}/{MAX_LAB_ATTACHMENTS} tệp
+                          </span>
+                        </div>
+                        <label
+                          className={`border-2 border-dashed rounded-xl p-4 text-center transition-all flex flex-col items-center justify-center gap-1 block ${selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                            ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
+                            : 'border-slate-300 hover:border-blue-500 bg-slate-50 cursor-pointer'
+                            }`}
+                        >
+                          <input
+                            type="file"
+                            multiple
+                            disabled={selectedFiles.length >= MAX_LAB_ATTACHMENTS}
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={(e) => {
+                              const files = Array.from(e.target.files || []);
+                              e.target.value = '';
+                              if (files.length > 0) {
+                                setSelectedFiles((prev) => appendFilesWithLimit(prev, files, 0));
+                              }
+                            }}
+                          />
+                          <Upload className="w-5 h-5 text-slate-400" />
+                          <span className="font-bold text-slate-700 text-xs">
+                            {selectedFiles.length >= MAX_LAB_ATTACHMENTS
+                              ? `Đã chọn đủ tối đa ${MAX_LAB_ATTACHMENTS} tệp`
+                              : 'Nhấp để chọn tối đa 3 ảnh / tệp tin tải lên'}
+                          </span>
+                          <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
+                        </label>
+                        {selectedFiles.length > 0 && (
+                          <div className="space-y-1.5 pt-1">
+                            {selectedFiles.map((file, idx) => (
+                              <div
+                                key={`${file.name}-${file.size}-${idx}`}
+                                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs"
+                              >
+                                <span className="truncate font-semibold text-slate-700">{file.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                  className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
+                                  title="Xóa tệp này"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        </div>
+                      )}
                         </>
                       )}
                     </>
@@ -3522,15 +3722,30 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             const isResultSigned = Boolean(
               viewingResult?.signedAt ||
               viewingResult?.resultStatus === 'final' ||
+              viewingResult?.resultStatus === 'corrected' ||
               selectedTask?.status === 'completed'
             );
             const isPreparingSign = Boolean(selectedTask && preparingSignTaskId === selectedTask.labTaskId);
             return (
               <div className="flex items-center justify-between w-full gap-2">
-                <div className="text-slate-400 text-[11px] italic">
-                  {isResultSigned
-                    ? 'Hồ sơ đã ký số chính thức (FINAL) — chỉ xem, không thể chỉnh sửa.'
-                    : 'Kết quả tạm đã lưu — có thể chỉnh sửa trước khi hoàn tất & ký số.'}
+                <div className="text-slate-400 text-[11px] italic flex items-center gap-1.5">
+                  {viewingResult?.resultStatus === 'corrected' ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-emerald-700 font-semibold not-italic">
+                        Hồ sơ đã đính chính — Chỉ được phép xem (CORRECTED)
+                      </span>
+                    </>
+                  ) : isResultSigned ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="text-emerald-700 font-semibold not-italic">
+                        Đã hoàn tất &amp; ký số — Chỉ được phép xem (FINAL)
+                      </span>
+                    </>
+                  ) : (
+                    <span>Kết quả tạm đã lưu — có thể chỉnh sửa trước khi hoàn tất &amp; ký số.</span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
@@ -4734,7 +4949,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           onClose={() => setEcgUploadTask(null)}
           taskId={ecgUploadTask.labTaskId}
           onUploaded={() => {
+            const uploadedTaskId = ecgUploadTask.labTaskId;
             setEcgUploadTask(null);
+            setEcgViewTaskId(uploadedTaskId);
             setIsEcgResultModalOpen(true);
             fetchTasks(true);
             window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
@@ -4742,19 +4959,78 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         />
       )}
 
-      <Modal
-        isOpen={isEcgResultModalOpen}
-        onClose={() => setIsEcgResultModalOpen(false)}
-        title="Điện tâm đồ & ECG Anomaly"
-        subtitle="Xem và hoàn tất kết quả ECG"
-        maxWidth="6xl"
-      >
-        <EcgWorkspacePage
-          defaultMode="review"
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
-        />
-      </Modal>
+      {(() => {
+        const ecgViewTask = ecgViewTaskId ? allTasks.find((t) => t.labTaskId === ecgViewTaskId) : undefined;
+        const isEcgCompleted = ecgViewTask?.status === 'completed';
+        const canCompleteEcg = Boolean(
+          ecgViewTask &&
+          !isEcgCompleted &&
+          isTaskInAssignedRoom(ecgViewTask)
+        );
+        return (
+          <Modal
+            isOpen={isEcgResultModalOpen}
+            onClose={() => {
+              setIsEcgResultModalOpen(false);
+              setEcgViewTaskId(null);
+              fetchTasks(true);
+            }}
+            title="Điện tâm đồ & ECG Anomaly"
+            subtitle={
+              isEcgCompleted
+                ? 'Hồ sơ đã hoàn tất & ký số (Chỉ xem)'
+                : 'Xem kết quả, tải lên bản ghi mới nếu cần thay đổi hoặc bấm Hoàn tất để chốt EMR'
+            }
+            maxWidth="6xl"
+            footer={
+              <div className="flex items-center justify-between w-full">
+                <div className="text-[11px] text-slate-500">
+                  {isEcgCompleted
+                    ? 'Ca ECG đã hoàn tất & ký số — không thể chỉnh sửa.'
+                    : 'Sau khi kiểm tra sóng ECG, bấm "Nhập kết luận & Hoàn tất EMR" để chốt và ký số.'}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEcgResultModalOpen(false);
+                      setEcgViewTaskId(null);
+                      fetchTasks(true);
+                    }}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer border-none"
+                  >
+                    Đóng
+                  </button>
+                  {canCompleteEcg && ecgViewTask && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsEcgResultModalOpen(false);
+                        setEcgViewTaskId(null);
+                        handleOpenInputModal(ecgViewTask);
+                      }}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Nhập kết luận &amp; Hoàn tất EMR</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            }
+          >
+            <EcgWorkspacePage
+              key={ecgViewTaskId || 'ecg-workspace'}
+              defaultMode="review"
+              initialTaskId={ecgViewTaskId ?? undefined}
+              initialTasks={allTasks}
+              dateFilterMode={dateFilterMode}
+              customDate={customDate}
+              readOnly={isEcgCompleted}
+            />
+          </Modal>
+        );
+      })()}
 
     </div>
   );

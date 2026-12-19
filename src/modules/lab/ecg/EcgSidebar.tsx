@@ -3,7 +3,7 @@ import { Check, Plus, Trash2, Layers } from 'lucide-react';
 import type { EcgAnomalyEvent, EcgRecording, EcgRecordingType } from '../../../types/ecg';
 import { STANDARD_12_LEADS } from '../../../types/ecg';
 
-export type EcgViewMode = 'live' | 'anomaly' | 'review';
+export type EcgViewMode = 'anomaly' | 'review';
 
 interface EcgSidebarProps {
   viewMode: EcgViewMode;
@@ -70,10 +70,9 @@ export const EcgSidebar: React.FC<EcgSidebarProps> = ({
         <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           Chế độ hiển thị
         </div>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70">
           {(
             [
-              { id: 'live', label: 'Live' },
               { id: 'anomaly', label: 'AI Anomaly' },
               { id: 'review', label: 'Review' },
             ] as const
@@ -170,15 +169,15 @@ export const EcgSidebar: React.FC<EcgSidebarProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {canUpload && onCancelRecording && (
+                    {onCancelRecording && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onCancelRecording(rec.id);
                         }}
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                        title="Huỷ bản ghi"
+                        className="opacity-70 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        title="Xóa bản ghi này để tải lại bản mới"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

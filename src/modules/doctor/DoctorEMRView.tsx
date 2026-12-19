@@ -100,7 +100,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   );
 
   const [selectedPatientId, setSelectedPatientId] = useState<string>(() => {
-    return globalLastSelectedPatientId || localStorage.getItem('doctor_selected_patient_id') || '';
+    return localStorage.getItem('doctor_selected_patient_id') || globalLastSelectedPatientId || '';
   });
 
   const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
@@ -523,7 +523,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   }, [combinedPatientsMap, selectedPatientId]);
 
   // Kiểm tra cache hiện có cho bệnh nhân đang chọn
-  const initPatientId = globalLastSelectedPatientId || localStorage.getItem('doctor_selected_patient_id') || '';
+  const initPatientId = localStorage.getItem('doctor_selected_patient_id') || globalLastSelectedPatientId || '';
   const initCached = initPatientId
     ? (globalEncounterCache[initPatientId] ||
       Object.values(globalEncounterCache).find(
@@ -1116,8 +1116,39 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   const isClinicalExamCompleted =
     cachedExamForActive?.status === 'completed' ||
     verifiedCaseOverview?.clinicalExamination?.status === 'completed';
+  const hasUnpaidOrder = useMemo(() => {
+    return existingTestOrders.some((order) => {
+      if (order.status === 'cancelled' || order.status === 'completed') return false;
+      const activeItems = (order.items || []).filter((i) => i.status === 'ordered');
+      if (activeItems.length === 0) return false;
+      return activeItems.every((i) => {
+        const task = i.task || i.labTask;
+        return (
+          i.invoiceItem?.invoice?.status !== 'paid' &&
+          !task?.paymentVerified &&
+          !['ready', 'sample_collected', 'in_progress', 'completed'].includes(task?.status || '')
+        );
+      });
+    });
+  }, [existingTestOrders]);
+
+  const existingActiveServiceIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const order of existingTestOrders) {
+      if (order.status === 'cancelled') continue;
+      for (const item of order.items || []) {
+        if (item.status !== 'cancelled') {
+          const sid = item.service?.serviceId || item.serviceId || item.testTypeId;
+          if (sid) ids.add(sid);
+        }
+      }
+    }
+    return ids;
+  }, [existingTestOrders]);
+
   const canOrderAdditionalTests =
     !isEncounterClosed &&
+    hasUnpaidOrder &&
     (activeEncounterStatus === 'in_progress' ||
       activeEncounterStatus === 'awaiting_diagnostics' ||
       activeEncounterStatus === 'diagnostics_in_progress' ||
@@ -1307,6 +1338,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
       setCancelModalItem(null);
       if (activeEncounterId) {
         await fetchEncounterTestOrders(activeEncounterId);
+        await fetchCaseOverview(activeEncounterId);
       }
     } catch (err: any) {
       const errMsg = err?.data?.message || err?.message || 'Không thể hủy chỉ định.';
@@ -1675,7 +1707,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                                 : 'Đã xác nhận Chỉ định Cận lâm sàng'}
                             </p>
                             <p className="text-xs text-emerald-700 mt-0.5">
-                              Phiếu chỉ định đã được xác nhận cho ca khám này. Chi tiết các dịch vụ đã chỉ định hiển thị ở danh sách bên dưới.
+                              {hasUnpaidOrder
+                                ? 'Phiếu chỉ định chưa thanh toán — bác sĩ có thể thêm hoặc xóa bớt xét nghiệm trực tiếp trên phiếu hiện tại.'
+                                : 'Phiếu chỉ định đã thanh toán. Nếu cần chỉ định thêm CLS sau khi có kết quả, vui lòng thực hiện ở tab Chẩn đoán bệnh.'}
                             </p>
                           </div>
                         </div>
@@ -1686,7 +1720,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                               onClick={() => setShowAdditionalOrderForm((prev) => !prev)}
                               className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
                             >
-                              {showAdditionalOrderForm ? 'Ẩn form chỉ định' : '+ Chỉ định thêm CLS'}
+                              {showAdditionalOrderForm ? 'Ẩn form chỉ định' : '+ Thêm xét nghiệm vào phiếu'}
                             </button>
                           )}
                           {currentWorkflowState === 'completed' && (
@@ -1714,6 +1748,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                           submitSuccessMsg={submitSuccessMsg}
                           submitErrorMsg={submitErrorMsg}
                           onSubmitOrder={handleConfirmDiagnosis}
+                          disabledServiceIds={existingActiveServiceIds}
+                          titleOverride="Thêm xét nghiệm vào phiếu hiện tại"
+                          submitButtonLabel="Thêm vào phiếu hiện tại"
                         />
                       )}
                     </>
@@ -1823,10 +1860,13 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
             <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-bold text-rose-900">
-                Xác nhận hủy chỉ định dịch vụ này?
+                Xác nhận xóa chỉ định dịch vụ này khỏi phiếu?
               </p>
               <p className="text-rose-800 font-medium">
                 Dịch vụ: <strong>{cancelModalItem?.testName}</strong>
+              </p>
+              <p className="text-[11px] text-rose-700">
+                Nếu đã lập hóa đơn chờ thanh toán, hệ thống sẽ tự động hủy hóa đơn cũ và tạo lại hóa đơn mới theo danh sách dịch vụ còn lại.
               </p>
             </div>
           </div>
@@ -1869,12 +1909,12 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
               {cancellingItemId ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Đang hủy...</span>
+                  <span>Đang xóa...</span>
                 </>
               ) : (
                 <>
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Xác nhận hủy</span>
+                  <span>Xác nhận xóa</span>
                 </>
               )}
             </button>

@@ -236,6 +236,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
               activeOrderItems.every((i) => {
                 const task = i.task || i.labTask;
                 return (
+                  i.invoiceItem?.invoice?.status === 'paid' ||
                   task?.paymentVerified === true ||
                   task?.status === 'ready' ||
                   task?.status === 'sample_collected' ||
@@ -311,6 +312,7 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
                     const isCompleted = item.status === 'completed' || task?.status === 'completed';
                     const isOnHold = item.status === 'on_hold' || task?.status === 'on_hold';
                     const isPaid = Boolean(
+                      item.invoiceItem?.invoice?.status === 'paid' ||
                       task?.paymentVerified ||
                       task?.status === 'ready' ||
                       task?.status === 'sample_collected' ||
@@ -404,14 +406,14 @@ export const TestOrderHistoryList: React.FC<TestOrderHistoryListProps> = ({
                                 disabled={isCancelling}
                                 onClick={() => onCancelItem(item.orderItemId, testName)}
                                 className="px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                                title="Hủy chỉ định xét nghiệm này"
+                                title="Xóa chỉ định xét nghiệm này khỏi phiếu (chưa thanh toán)"
                               >
                                 {isCancelling ? (
                                   <Loader2 className="w-3 h-3 animate-spin shrink-0" />
                                 ) : (
                                   <Trash2 className="w-3 h-3 shrink-0" />
                                 )}
-                                <span>Hủy</span>
+                                <span>Xóa</span>
                               </button>
                             ) : (
                               <span className="text-slate-300 font-mono text-xs select-none hidden sm:inline">

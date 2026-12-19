@@ -27,11 +27,53 @@ import {
   appointmentService,
   type AppointmentSlotResponse,
   type OnlineBookingResponse,
+  type PrepayQr,
 } from '../../services/appointment/appointment.service';
 import { PrepayQrPanel } from '../common/PrepayQrPanel';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalDateString, isSlotPassed } from '../../utils/booking.utils';
+
+const PENDING_BOOKING_STORAGE_KEY = 'guest_pending_booking';
+const PENDING_BOOKING_TTL_MS = 30 * 60 * 1000;
+
+interface SavedPendingBooking {
+  booking: OnlineBookingResponse;
+  createdAt: number;
+  labels: {
+    patientLabel: string;
+    doctorLabel: string;
+    slotLabel: string;
+  };
+}
+
+function readSavedPendingBooking(): SavedPendingBooking | null {
+  try {
+    const raw = localStorage.getItem(PENDING_BOOKING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedPendingBooking;
+    if (!parsed?.booking?.appointmentId || !parsed?.createdAt) {
+      localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+      return null;
+    }
+    if (Date.now() - parsed.createdAt >= PENDING_BOOKING_TTL_MS) {
+      localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+    return null;
+  }
+}
+
+function clearSavedPendingBooking(): void {
+  try {
+    localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+  } catch {
+    // Bỏ qua lỗi storage (vd: private mode)
+  }
+}
 
 export const BookingForm = () => {
   const location = useLocation();
@@ -72,6 +114,17 @@ export const BookingForm = () => {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [createdBooking, setCreatedBooking] = useState<OnlineBookingResponse | null>(null);
+  const [savedLabels, setSavedLabels] = useState<SavedPendingBooking['labels'] | null>(null);
+
+  // Khôi phục phiên thanh toán Guest nếu lỡ F5 hoặc đóng tab mở lại trong vòng 30 phút
+  useEffect(() => {
+    const saved = readSavedPendingBooking();
+    if (saved) {
+      setCreatedBooking(saved.booking);
+      setSavedLabels(saved.labels);
+      setStep('payment');
+    }
+  }, []);
 
 
 
@@ -211,6 +264,25 @@ export const BookingForm = () => {
         priority: 'normal',
       });
 
+      const doctorObj = filteredDoctors.find((d) => d.doctorId === selectedDoctorId);
+      const slotObj = slots.find((s) => s.slotId === selectedSlotId);
+      const labels: SavedPendingBooking['labels'] = {
+        patientLabel: `${fullName.trim()} (${phoneNumber.trim()})`,
+        doctorLabel: doctorObj ? doctorObj.fullName : 'Bác sĩ trực khoa',
+        slotLabel: slotObj
+          ? `${new Date(slotObj.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(slotObj.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
+          : selectedDate,
+      };
+      try {
+        localStorage.setItem(
+          PENDING_BOOKING_STORAGE_KEY,
+          JSON.stringify({ booking: res, createdAt: Date.now(), labels } satisfies SavedPendingBooking),
+        );
+      } catch {
+        // Bỏ qua nếu trình duyệt chặn storage
+      }
+
+      setSavedLabels(labels);
       setCreatedBooking(res);
       setStep('payment');
     } catch (err: any) {
@@ -232,12 +304,29 @@ export const BookingForm = () => {
   };
 
   const handleReset = () => {
+    clearSavedPendingBooking();
+    setSavedLabels(null);
     setStep('form');
     setCreatedBooking(null);
     setErrors({});
     setReasonForVisit('');
     setSelectedSlotId('');
   };
+
+  const handlePaymentUpdated = useCallback((freshQr: PrepayQr) => {
+    const saved = readSavedPendingBooking();
+    if (!saved) return;
+    const updatedBooking = { ...saved.booking, payment: freshQr };
+    try {
+      localStorage.setItem(
+        PENDING_BOOKING_STORAGE_KEY,
+        JSON.stringify({ ...saved, booking: updatedBooking } satisfies SavedPendingBooking),
+      );
+    } catch {
+      // Bỏ qua lỗi storage
+    }
+    setCreatedBooking(updatedBooking);
+  }, []);
 
   const currentDept = departments.find((d) => d.departmentId === selectedDeptId);
   const currentDoctor = filteredDoctors.find((d) => d.doctorId === selectedDoctorId);
@@ -541,13 +630,16 @@ export const BookingForm = () => {
               >
                 <PrepayQrPanel
                   booking={createdBooking}
-                  patientLabel={`${fullName} (${phoneNumber})`}
-                  doctorLabel={currentDoctor ? currentDoctor.fullName : 'Bác sĩ trực khoa'}
+                  patientLabel={savedLabels?.patientLabel ?? `${fullName} (${phoneNumber})`}
+                  doctorLabel={savedLabels?.doctorLabel ?? (currentDoctor ? currentDoctor.fullName : 'Bác sĩ trực khoa')}
                   slotLabel={
-                    currentSlot
+                    savedLabels?.slotLabel ??
+                    (currentSlot
                       ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
-                      : selectedDate
+                      : selectedDate)
                   }
+                  onPaymentSuccess={clearSavedPendingBooking}
+                  onPaymentUpdated={handlePaymentUpdated}
                   onReset={handleReset}
                   resetLabel="Đăng ký lịch khám mới"
                   variant="dark"

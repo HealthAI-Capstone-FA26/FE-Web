@@ -26,6 +26,9 @@ export interface DoctorPatientQueueViewProps {
   onCountChange?: (count: number) => void;
 }
 
+// Cache danh sách hàng chờ theo bộ lọc để khi quay lại từ màn khám không bị hiện loading spinner từ đầu
+const globalQueueCache: Record<string, EncounterItem[]> = {};
+
 export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
   dateFilterMode = 'today',
   customDate,
@@ -34,12 +37,6 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
   onCountChange,
 }) => {
   const { user } = useAuth();
-  const [encounters, setEncounters] = useState<EncounterItem[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<QueueStatusKey>('all');
-  const fetchReqRef = useRef<number>(0);
-
   const effectiveCustomDate = useMemo(() => {
     if (customDate) return customDate;
     const today = new Date();
@@ -49,9 +46,22 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
     return `${year}-${month}-${day}`;
   }, [customDate]);
 
-  const fetchEncounters = useCallback(async () => {
+  const cacheKey = `${user?.doctorId || ''}|${dateFilterMode}|${effectiveCustomDate}`;
+  const [encounters, setEncounters] = useState<EncounterItem[]>(() => globalQueueCache[cacheKey] || []);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !globalQueueCache[cacheKey]);
+  const [searchTerm, setSearchTerm] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<QueueStatusKey>('all');
+  const fetchReqRef = useRef<number>(0);
+
+  const fetchEncounters = useCallback(async (forceShowLoading = false) => {
     const reqId = ++fetchReqRef.current;
-    setIsLoading(true);
+    const hasCached = Boolean(globalQueueCache[cacheKey]);
+    if (forceShowLoading || !hasCached) {
+      setIsLoading(true);
+    } else {
+      setEncounters(globalQueueCache[cacheKey]);
+      setIsLoading(false);
+    }
     try {
       const doctorId = user?.doctorId;
       let dateParams: { date?: string; from?: string; to?: string } = {};
@@ -80,10 +90,11 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
       });
       if (reqId !== fetchReqRef.current) return;
       const list = Array.isArray(data) ? data : [];
+      globalQueueCache[cacheKey] = list;
       setEncounters(list);
       onCountChange?.(list.length);
     } catch {
-      if (reqId === fetchReqRef.current) {
+      if (reqId === fetchReqRef.current && !globalQueueCache[cacheKey]) {
         setEncounters([]);
       }
     } finally {
@@ -91,14 +102,14 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
         setIsLoading(false);
       }
     }
-  }, [user?.doctorId, dateFilterMode, effectiveCustomDate, onCountChange]);
+  }, [user?.doctorId, dateFilterMode, effectiveCustomDate, cacheKey, onCountChange]);
 
   useEffect(() => {
-    void fetchEncounters();
+    void fetchEncounters(false);
   }, [fetchEncounters]);
 
   useWorkspaceRefresh(() => {
-    void fetchEncounters();
+    void fetchEncounters(true);
   });
 
   const counts = useMemo(() => {
