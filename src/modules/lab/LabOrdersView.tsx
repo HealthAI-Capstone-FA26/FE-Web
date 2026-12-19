@@ -86,7 +86,7 @@ function renderThresholdGapBadge() {
       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-700 border-slate-300"
     >
       <Info className="w-3 h-3 shrink-0 text-amber-600" />
-      <span>Khe hở ngưỡng (BS tự đánh giá)</span>
+      <span>Nằm ngoài khoảng bình thường</span>
     </span>
   );
 }
@@ -158,8 +158,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [ocrScanResult, setOcrScanResult] = useState<LabOcrScanResult | null>(null);
   const [xrayScanResult, setXrayScanResult] = useState<LabXrayScanResult | null>(null);
   const [echoClassifyResult, setEchoClassifyResult] = useState<LabImageClassificationResult | null>(null);
+  const [editingResultId, setEditingResultId] = useState<string | null>(null);
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrRequestSeqRef = useRef<number>(0);
+  const verifiedImageMetaRef = useRef<Map<string, { imageType: string; confidenceLabel: string }>>(new Map());
   const inputDraftsRef = useRef<
     Map<
       string,
@@ -242,8 +244,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [pendingSign, setPendingSign] = useState<{
     labResultId: string;
     task: LabTaskItem;
-    summary: ThresholdAlertSummary;
+    summary?: ThresholdAlertSummary | null;
   } | null>(null);
+  const [preparingSignTaskId, setPreparingSignTaskId] = useState<string | null>(null);
   const [signPassword, setSignPassword] = useState<string>('');
   const [signError, setSignError] = useState<string | null>(null);
   const [isSigningResult, setIsSigningResult] = useState<boolean>(false);
@@ -564,13 +567,17 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setIsInputModalOpen(false);
   };
 
-  // Mở modal nhập kết quả ban đầu (khi ca đang in_progress)
-  const handleOpenInputModal = (task: LabTaskItem) => {
+  // Mở modal nhập / chỉnh sửa kết quả (khi ca đang in_progress — hỗ trợ upload lại OCR / X-quang / Siêu âm tim)
+  const handleOpenInputModal = (task: LabTaskItem, existingOverride?: LabResultDetail | null) => {
     cancelPendingOcr();
     setSelectedTask(task);
     setModalError(null);
 
-    const draft = inputDraftsRef.current.get(task.labTaskId);
+    const existingResult = existingOverride ?? task.labResult;
+    const existingId = existingResult?.labResultId || (existingResult as any)?.resultId || null;
+    setEditingResultId(existingId);
+
+    const draft = existingOverride ? undefined : inputDraftsRef.current.get(task.labTaskId);
     if (draft) {
       setOcrFile(draft.ocrFile);
       setOcrPreviewUrl((prev) => {
@@ -598,9 +605,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setXrayScanResult(null);
     setEchoClassifyResult(null);
 
-    const existingResult = task.labResult;
     const initialParams: Record<string, { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }> = {};
-    if (!isBloodTestTask(task) && !isXrayTask(task)) {
+    if (existingId || (!isBloodTestTask(task) && !isXrayTask(task))) {
       const parameters = task.orderItem?.testType?.labResultParameters || [];
       parameters.forEach((p) => {
         const isPositiveNegative = p.dataType === 'positive_negative';
@@ -818,8 +824,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       }
       setXrayScanResult(res);
       setParamValues(nextParams);
+      const xrayConfidenceText = modelPct !== null ? `${modelPct}%` : `${res.validation.score}%`;
+      verifiedImageMetaRef.current.set(scanningTaskId, {
+        imageType: modelType || 'CHEST_XRAY',
+        confidenceLabel: xrayConfidenceText,
+      });
       showToast(
-        `Xác thực ảnh X-quang đạt (CHEST_XRAY • ${modelPct !== null ? `${modelPct}%` : `${res.validation.score}%`}).`,
+        `Xác thực ảnh X-quang đạt (CHEST_XRAY • ${xrayConfidenceText}).`,
         'success'
       );
     } catch (err: any) {
@@ -863,6 +874,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       if (effectiveCategory === 'ECHOCARDIOGRAM') {
         setModalError(null);
+        verifiedImageMetaRef.current.set(selectedTask.labTaskId, {
+          imageType: effectiveCategory,
+          confidenceLabel: `${pct}%`,
+        });
         showToast(`Xác thực ảnh siêu âm tim đạt (${effectiveCategory} • ${pct}%).`, 'success');
         setSelectedFiles((prev) => {
           const exists = prev.some((f) => f.name === ocrFile.name && f.size === ocrFile.size);
@@ -993,19 +1008,23 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const uploadLabAttachments = async (
     labResultId: string,
     files: File[],
-    isAdditional = false
+    isAdditional = false,
+    customDescription?: string
   ) => {
     const failedFiles: string[] = [];
     const uploadedList = await Promise.all(
       files.map(async (file) => {
         const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-        const description = isAdditional
-          ? isPdf
-            ? 'Phiếu kết quả PDF bổ sung'
-            : 'Phiếu in kết quả máy bổ sung'
-          : isPdf
-            ? 'Phiếu kết quả PDF đính kèm'
-            : 'Hình ảnh xét nghiệm đính kèm';
+        const description =
+          customDescription && !isPdf
+            ? customDescription
+            : isAdditional
+              ? isPdf
+                ? 'Phiếu kết quả PDF bổ sung'
+                : 'Phiếu in kết quả máy bổ sung'
+              : isPdf
+                ? 'Phiếu kết quả PDF đính kèm'
+                : 'Hình ảnh xét nghiệm đính kèm';
 
         try {
           return await labResultService.uploadAttachment(
@@ -1079,6 +1098,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         updated = await labResultService.updateLabResult(viewingResult.labResultId, {
           values: filteredValues,
           overallConclusion: editConclusion.trim() || undefined,
+          resultStatus: 'preliminary',
         });
       }
 
@@ -1121,12 +1141,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     const isBloodTest = isBloodTestTask(selectedTask);
     const isXray = isXrayTask(selectedTask);
     const parameters = selectedTask.orderItem?.testType?.labResultParameters || [];
+    const existingResultId = editingResultId || selectedTask.labResult?.labResultId || selectedTask.labResult?.resultId;
+    const mustRequireFreshScan = !existingResultId || Boolean(ocrFile);
 
     if (isBloodTest) {
       const scannedFields = (ocrScanResult?.fields || []).filter(
         (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
       );
-      if (!ocrScanResult?.scanId || scannedFields.length === 0) {
+      if (mustRequireFreshScan && (!ocrScanResult?.scanId || scannedFields.length === 0)) {
         const err = 'Vui lòng tải ảnh phiếu xét nghiệm máu và quét OCR thành công trước khi lưu kết quả.';
         setModalError(err);
         showToast(err, 'error');
@@ -1146,7 +1168,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     }
 
     if (isXray) {
-      if (!xrayScanResult?.scanId) {
+      if (mustRequireFreshScan && !xrayScanResult?.scanId) {
         const err = 'Vui lòng tải ảnh phim X-quang ngực thẳng và xác thực thành công trước khi lưu kết quả.';
         setModalError(err);
         showToast(err, 'error');
@@ -1227,7 +1249,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
     setIsSubmittingResult(true);
     try {
-      const existingResultId = selectedTask.labResult?.labResultId || selectedTask.labResult?.resultId;
       let result: LabResultDetail;
       const filteredValues = valuesPayload.filter(
         (v) => v.valueNumeric !== undefined || v.valueBoolean !== undefined || (v.valueText && v.valueText.trim() !== '')
@@ -1273,37 +1294,26 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         }
       }
 
-      // Nếu có đính kèm file, upload từng file lên (tối đa 3 tệp)
-      let hasUploadedAttachment = Boolean((result.attachments && result.attachments.length > 0) || (isXray && xrayScanResult?.scanId));
+      // Nếu có đính kèm file mới, upload lên và (nếu đang sửa bản tạm) dọn ảnh cũ để chỉ giữ ảnh lần cuối
       if (selectedFiles.length > 0 && result.labResultId) {
-        const uploadedList = await uploadLabAttachments(result.labResultId, selectedFiles, false);
-        if (uploadedList.length > 0) hasUploadedAttachment = true;
-      }
-
-      // Bước Complete: đóng dấu completedAt (máu: kiểm đủ panel; hình ảnh: có ảnh/noImageReason) -> chờ Ký số
-      let completedResult: LabResultDetail = result;
-      if (result.labResultId) {
-        try {
-          completedResult = await labResultService.completeLabResult(
-            result.labResultId,
-            hasUploadedAttachment
-              ? {}
-              : {
-                noImageReason:
-                  overallConclusion.trim().length >= 10
-                    ? overallConclusion.trim().slice(0, 200)
-                    : 'Hoàn tất nhập chỉ số và kết luận chuyên môn trên hệ thống EMR',
-              }
+        const oldImageAttachmentIds = existingResultId
+          ? (result.attachments || [])
+              .filter((att) => att.fileType === 'image' || /\.(jpg|jpeg|png|webp|gif|svg)/i.test(att.fileUrl))
+              .map((att) => att.attachmentId)
+          : [];
+        const echoDesc =
+          isEchoTask(selectedTask) && echoClassifyResult
+            ? `Loại ảnh: ${echoClassifyResult.category} • Độ tin cậy: ${Math.round((Number(echoClassifyResult.confidence) || 0) * 100)}%`
+            : undefined;
+        const uploaded = await uploadLabAttachments(result.labResultId, selectedFiles, false, echoDesc);
+        if (uploaded.length > 0 && oldImageAttachmentIds.length > 0) {
+          await Promise.all(
+            oldImageAttachmentIds.map((attId) => labResultService.deleteAttachment(attId).catch(() => null))
           );
-        } catch (completeErr: any) {
-          const msg = String(completeErr?.message || '');
-          if (!msg.includes('báo cáo hình ảnh') && !msg.includes('đã được hoàn tất')) {
-            throw completeErr;
-          }
         }
       }
 
-      // Kích hoạt phát hiện bất thường từ backend để lấy phân loại nguy cơ chuẩn y tế
+      // Kích hoạt phát hiện bất thường từ backend (không complete / không ký số ở bước Lưu)
       let alertData: any = null;
       if (result.labResultId) {
         alertData = await labResultService.detectAlerts(result.labResultId).catch(() => null);
@@ -1347,7 +1357,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         if (isPositiveNegative) {
           deviationText = isPositive ? 'Dương tính (Bất thường)' : 'Âm tính (Bình thường)';
         } else if (isNumeric && !isServerAbnormal && evalRes.noMatchingBand) {
-          deviationText = 'Khe hở ngưỡng (BS tự đánh giá)';
+          deviationText = 'Nằm ngoài khoảng bình thường';
         }
 
         return {
@@ -1375,29 +1385,70 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
       inputDraftsRef.current.delete(selectedTask.labTaskId);
       setIsInputModalOpen(false);
-      // Nếu BE yêu cầu ký số (chưa signedAt & vẫn preliminary), mở modal nhập mật khẩu ký số
-      if (completedResult.resultStatus !== 'final' && !completedResult.signedAt) {
-        setPendingSign({
-          labResultId: result.labResultId,
-          task: selectedTask,
-          summary: summaryPayload,
-        });
-        setSignPassword('');
-        setSignError(null);
-        showToast('Đã lưu & hoàn tất kết quả. Vui lòng nhập mật khẩu để ký số chốt EMR.', 'info');
-        fetchTasks(true);
-      } else {
-        setAlertSummary(summaryPayload);
-        setIsAlertSummaryModalOpen(true);
-        showToast(`Đã lưu kết quả EMR cho ca ${selectedTask.orderItem?.testType?.testName || ''}!`, 'success');
-        await fetchTasks(true);
-      }
+      setAlertSummary(summaryPayload);
+      setIsAlertSummaryModalOpen(true);
+      showToast(
+        `Đã lưu kết quả tạm cho ca ${selectedTask.orderItem?.testType?.testName || ''}. Bạn có thể chỉnh sửa lại hoặc bấm "Hoàn tất & Ký số" để chốt EMR.`,
+        'success'
+      );
+      window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
+      await fetchTasks(true);
     } catch (err: any) {
       const errMessage = err?.message || 'Không thể lưu kết quả xét nghiệm. Vui lòng thử lại.';
       setModalError(errMessage);
       showToast(errMessage, 'error');
     } finally {
       setIsSubmittingResult(false);
+    }
+  };
+
+  // Bước 2 riêng biệt: Hoàn tất kiểm tra (POST /complete) rồi mở modal Ký số (POST /sign)
+  const handleInitiateSign = async (task: LabTaskItem, existingDetail?: LabResultDetail | null) => {
+    setPreparingSignTaskId(task.labTaskId);
+    try {
+      const detail = existingDetail || (await labResultService.getLabResultByTaskId(task.labTaskId));
+      if (!detail?.labResultId) {
+        showToast('Chưa có kết quả đã lưu để hoàn tất ký số.', 'error');
+        return;
+      }
+      if (detail.signedAt || detail.resultStatus === 'final') {
+        showToast('Kết quả này đã được ký số chính thức.', 'info');
+        await fetchTasks(true);
+        return;
+      }
+
+      const hasAttachment = Boolean(detail.attachments && detail.attachments.length > 0);
+      try {
+        await labResultService.completeLabResult(
+          detail.labResultId,
+          hasAttachment
+            ? {}
+            : {
+                noImageReason:
+                  detail.overallConclusion && detail.overallConclusion.trim().length >= 10
+                    ? detail.overallConclusion.trim().slice(0, 200)
+                    : 'Hoàn tất nhập chỉ số và kết luận chuyên môn trên hệ thống EMR',
+              }
+        );
+      } catch (completeErr: any) {
+        const msg = String(completeErr?.message || '');
+        if (!msg.includes('báo cáo hình ảnh') && !msg.includes('đã được hoàn tất')) {
+          throw completeErr;
+        }
+      }
+
+      setPendingSign({
+        labResultId: detail.labResultId,
+        task,
+        summary: null,
+      });
+      setSignPassword('');
+      setSignError(null);
+    } catch (err: any) {
+      const msg = err?.message || 'Không thể hoàn tất kết quả để ký số. Vui lòng kiểm tra lại.';
+      showToast(msg, 'error');
+    } finally {
+      setPreparingSignTaskId(null);
     }
   };
 
@@ -1417,9 +1468,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       const { summary, task } = pendingSign;
       setPendingSign(null);
       setSignPassword('');
-      setAlertSummary(summary);
-      setIsAlertSummaryModalOpen(true);
-      showToast(`Đã ký số & hoàn tất kết quả EMR cho ca ${task.orderItem?.testType?.testName || ''}!`, 'success');
+      setIsViewResultModalOpen(false);
+      setIsEditingInViewModal(false);
+      if (summary) {
+        setAlertSummary(summary);
+        setIsAlertSummaryModalOpen(true);
+      }
+      showToast(`Đã ký số & chốt kết quả EMR cho ca ${task.orderItem?.testType?.testName || ''}!`, 'success');
       window.dispatchEvent(new CustomEvent('lab-tasks-updated'));
       await fetchTasks(true);
     } catch (err: any) {
@@ -1568,9 +1623,46 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           );
         }
 
-        // 2. Đã thanh toán (ready) & Đang thực hiện (in_progress) -> Gộp 1 nút Thực hiện / Nhập kết quả
+        // 2. Đã thanh toán (ready) & Đang thực hiện (in_progress)
         if (row.status === 'ready' || row.status === 'in_progress') {
           const isTaskExecutable = isTaskInAssignedRoom(row);
+          const hasSavedDraftResult = Boolean(row.status === 'in_progress' && (row.labResult?.labResultId || row.labResult?.resultId));
+          const isPreparingSign = preparingSignTaskId === row.labTaskId;
+
+          if (hasSavedDraftResult) {
+            return (
+              <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                <button
+                  onClick={() => handleViewResult(row, false)}
+                  disabled={!isTaskExecutable || isPreparingSign}
+                  title="Xem hoặc chỉnh sửa kết quả tạm trước khi ký số"
+                  className="px-3 py-1.5 font-bold text-xs rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Xem / Sửa</span>
+                </button>
+                <button
+                  onClick={() => handleInitiateSign(row)}
+                  disabled={!isTaskExecutable || isPreparingSign}
+                  title="Hoàn tất kiểm tra và ký số chốt kết quả EMR (sau khi ký sẽ khóa chỉnh sửa)"
+                  className="px-3 py-1.5 font-bold text-xs rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                >
+                  {isPreparingSign ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      <span>Đang kiểm tra...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span>Hoàn tất &amp; Ký số</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          }
+
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
@@ -1962,7 +2054,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         <Modal
           isOpen={isInputModalOpen}
           onClose={handleCloseInputModal}
-          title={`Nhập kết quả xét nghiệm: ${selectedTask.orderItem?.testType?.testName || 'Xét nghiệm'}`}
+          title={`${editingResultId ? 'Chỉnh sửa kết quả xét nghiệm' : 'Nhập kết quả xét nghiệm'}: ${selectedTask.orderItem?.testType?.testName || 'Xét nghiệm'}`}
           subtitle={`Bệnh nhân: ${selectedTask.orderItem?.order?.encounter?.patient?.fullName || 'N/A'} (Mã BN: ${selectedTask.orderItem?.order?.encounter?.patient?.patientCode || 'N/A'
             }) • Bác sĩ: ${selectedTask.orderItem?.order?.orderedByUser?.profile?.fullName || 'N/A'}${selectedTask.orderItem?.order?.encounter?.department?.departmentName
               ? ` — ${selectedTask.orderItem.order.encounter.department.departmentName}`
@@ -1971,6 +2063,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           maxWidth="4xl"
           footer={(() => {
             const onThresholdsTab = inputModalTab === 'thresholds';
+            const needsFreshScan = !editingResultId || Boolean(ocrFile);
             let submitDisabledReason: string | null = null;
             if (isSubmittingResult) {
               submitDisabledReason = 'Đang lưu kết quả EMR...';
@@ -1980,7 +2073,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               const validOcr = (ocrScanResult?.fields || []).filter(
                 (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
               );
-              if (!ocrScanResult?.scanId || validOcr.length === 0) {
+              if (needsFreshScan && (!ocrScanResult?.scanId || validOcr.length === 0)) {
                 submitDisabledReason = onThresholdsTab
                   ? 'Quay lại Tab 1 để tải ảnh phiếu và quét OCR trước khi lưu.'
                   : 'Vui lòng tải ảnh phiếu xét nghiệm máu và quét OCR trước khi lưu.';
@@ -1997,7 +2090,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 }
               }
             } else if (isXrayTask(selectedTask)) {
-              if (!xrayScanResult?.scanId) {
+              if (needsFreshScan && !xrayScanResult?.scanId) {
                 submitDisabledReason = onThresholdsTab
                   ? 'Quay lại Tab 1 để tải ảnh phim X-quang và xác thực trước khi lưu.'
                   : 'Vui lòng tải ảnh phim X-quang ngực thẳng và xác thực trước khi lưu.';
@@ -2007,7 +2100,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   : 'Vui lòng nhập Mô tả hình ảnh hoặc Kết luận tổng quát trước khi lưu.';
               }
             } else if (isEchoTask(selectedTask)) {
-              if (echoClassifyResult?.category !== 'ECHOCARDIOGRAM') {
+              if (needsFreshScan && echoClassifyResult?.category !== 'ECHOCARDIOGRAM') {
                 submitDisabledReason = onThresholdsTab
                   ? 'Quay lại Tab 1 để tải ảnh siêu âm tim và xác thực trước khi lưu.'
                   : 'Vui lòng tải ảnh siêu âm tim và xác thực đạt (ECHOCARDIOGRAM) trước khi lưu.';
@@ -2044,7 +2137,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>Lưu & Hoàn Tất Kết Quả EMR</span>
+                      <span>Lưu kết quả</span>
                     </>
                   )}
                 </button>
@@ -2306,30 +2399,34 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             </div>
                           </div>
 
-                          {/* Bước 2 & 3: Chỉ hiện kết quả chỉ số + kết luận sau khi quét OCR thành công */}
-                          {ocrScanResult && validOcrFields.length > 0 && (
+                          {/* Bước 2 & 3: Hiện kết quả chỉ số + kết luận sau khi quét OCR, hoặc khi đang sửa bản tạm chưa đổi ảnh */}
+                          {((ocrScanResult && validOcrFields.length > 0) || (Boolean(editingResultId) && !ocrFile)) && (
                             <>
                               <div className="space-y-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <label className="block font-extrabold text-slate-800 text-xs">
-                                    Bước 2: Kết quả chỉ số trích xuất từ OCR (có thể chỉnh sửa trực tiếp):
+                                    {ocrScanResult
+                                      ? 'Bước 2: Kết quả chỉ số trích xuất từ OCR (có thể chỉnh sửa trực tiếp):'
+                                      : 'Bước 2: Chỉ số xét nghiệm đã lưu (có thể chỉnh sửa hoặc tải ảnh mới ở Bước 1 để quét lại OCR):'}
                                   </label>
-                                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
-                                      Độ tin cậy OCR: {ocrScanResult.document.avgConfidence}%
-                                    </span>
-                                    <span
-                                      className={`px-2 py-0.5 rounded-md font-semibold ${
-                                        ocrScanResult.patientCheck.status === 'match'
-                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                          : 'bg-amber-50 text-amber-700 border border-amber-200'
-                                      }`}
-                                    >
-                                      {ocrScanResult.patientCheck.status === 'match'
-                                        ? '✓ Khớp thông tin bệnh nhân'
-                                        : '⚠ KTV tự đối chiếu tên bệnh nhân trên ảnh'}
-                                    </span>
-                                  </div>
+                                  {ocrScanResult && (
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                                        Độ tin cậy OCR: {ocrScanResult.document.avgConfidence}%
+                                      </span>
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md font-semibold ${
+                                          ocrScanResult.patientCheck.status === 'match'
+                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                        }`}
+                                      >
+                                        {ocrScanResult.patientCheck.status === 'match'
+                                          ? '✓ Khớp thông tin bệnh nhân'
+                                          : '⚠ KTV tự đối chiếu tên bệnh nhân trên ảnh'}
+                                      </span>
+                                    </div>
+                                  )}
                                 </div>
 
                                 {scanWarnings.length > 0 && (
@@ -2637,7 +2734,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         (selectedTask.orderItem?.testType?.labResultParameters || []).map((p) => [p.parameterId, p])
                       );
                       const patient = selectedTask.orderItem?.order?.encounter?.patient;
-                      const xrayFields = xrayScanResult?.form?.fields || [];
+                      const xrayFields = xrayScanResult?.form?.fields?.length
+                        ? xrayScanResult.form.fields
+                        : (selectedTask.orderItem?.testType?.labResultParameters || []).map((p) => ({
+                            parameterId: p.parameterId,
+                            parameterCode: p.parameterCode,
+                            parameterName: p.parameterName || p.parameterCode,
+                            dataType: p.dataType || 'numeric',
+                            unit: p.unit || null,
+                            displayOrder: 0,
+                          }));
                       const rawConfidencePct =
                         typeof xrayScanResult?.validation.modelConfidence === 'number'
                           ? Math.round(xrayScanResult.validation.modelConfidence * 100)
@@ -2734,10 +2840,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             </div>
                           </div>
 
-                          {/* Bước 2 & 3: Chỉ hiện sau khi xác thực ảnh X-quang thành công */}
-                          {xrayScanResult && (
+                          {/* Bước 2 & 3: Hiện sau khi xác thực ảnh X-quang, hoặc khi đang sửa bản tạm chưa đổi ảnh */}
+                          {(xrayScanResult || (Boolean(editingResultId) && !ocrFile)) && (
                             <>
                               {/* Ảnh phim đã lưu S3 + thông tin xác thực */}
+                              {xrayScanResult && (
                               <div className="p-3.5 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-4">
                                 <button
                                   type="button"
@@ -2766,6 +2873,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   </div>
                                 </div>
                               </div>
+                              )}
 
                               {/* Bước 2: Khung nhập tham số X-quang (CTR, ...) */}
                               {xrayFields.length > 0 && (
@@ -3091,8 +3199,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         );
                       })()}
 
-                      {/* Form các tham số đo đạc kỹ thuật & Kết luận (Với Siêu âm tim: chỉ hiện sau khi xác thực đạt ECHOCARDIOGRAM) */}
-                      {(!isEchoTask(selectedTask) || echoClassifyResult?.category === 'ECHOCARDIOGRAM') && (
+                      {/* Form các tham số đo đạc kỹ thuật & Kết luận (Với Siêu âm tim: hiện sau khi xác thực đạt ECHOCARDIOGRAM, hoặc khi đang sửa bản tạm chưa đổi ảnh) */}
+                      {(!isEchoTask(selectedTask) || echoClassifyResult?.category === 'ECHOCARDIOGRAM' || (Boolean(editingResultId) && !ocrFile)) && (
                         <>
                           <div className="space-y-3">
                     <label className="block font-extrabold text-slate-800 text-xs">
@@ -3410,34 +3518,64 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 )}
               </button>
             </div>
-          ) : (
-            <div className="flex items-center justify-between w-full">
-              <div className="text-slate-400 text-[11px] italic">
-                {viewingResult?.resultStatus === 'final'
-                  ? 'Hồ sơ đã phát hành (FINAL).'
-                  : viewingResult?.resultStatus === 'corrected'
-                    ? 'Hồ sơ đã được đính chính/bổ sung (CORRECTED).'
-                    : ''}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsViewResultModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer border-none"
-                >
-                  Đóng
-                </button>
-                {selectedTask && viewingResult && isTaskInAssignedRoom(selectedTask) && (
+          ) : (() => {
+            const isResultSigned = Boolean(
+              viewingResult?.signedAt ||
+              viewingResult?.resultStatus === 'final' ||
+              selectedTask?.status === 'completed'
+            );
+            const isPreparingSign = Boolean(selectedTask && preparingSignTaskId === selectedTask.labTaskId);
+            return (
+              <div className="flex items-center justify-between w-full gap-2">
+                <div className="text-slate-400 text-[11px] italic">
+                  {isResultSigned
+                    ? 'Hồ sơ đã ký số chính thức (FINAL) — chỉ xem, không thể chỉnh sửa.'
+                    : 'Kết quả tạm đã lưu — có thể chỉnh sửa trước khi hoàn tất & ký số.'}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
-                    onClick={() => setIsEditingInViewModal(true)}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs"
+                    onClick={() => setIsViewResultModalOpen(false)}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs cursor-pointer border-none"
                   >
-                    <Pencil className="w-3.5 h-3.5" />
-                    <span>Chỉnh sửa / Bổ sung kết quả</span>
+                    Đóng
                   </button>
-                )}
+                  {selectedTask && viewingResult && !isResultSigned && isTaskInAssignedRoom(selectedTask) && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setIsViewResultModalOpen(false);
+                          setIsEditingInViewModal(false);
+                          handleOpenInputModal(selectedTask, viewingResult);
+                        }}
+                        disabled={isPreparingSign}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Chỉnh sửa kết quả</span>
+                      </button>
+                      <button
+                        onClick={() => handleInitiateSign(selectedTask, viewingResult)}
+                        disabled={isPreparingSign}
+                        className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                      >
+                        {isPreparingSign ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Đang kiểm tra...</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Hoàn tất &amp; Ký số</span>
+                          </>
+                        )}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          )
+            );
+          })()
         }
       >
         {isLoadingResultDetail ? (
@@ -3899,75 +4037,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       </div>
                     </div>
                   )}
-
-                  {/* Khung tải thêm tệp đính kèm / phiếu in máy */}
-                  {(() => {
-                    const existingCount = viewingResult.attachments?.length || 0;
-                    const totalCount = existingCount + editSelectedFiles.length;
-                    const isLimitReached = totalCount >= MAX_LAB_ATTACHMENTS;
-                    return (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <label className="block font-extrabold text-slate-800 text-xs">
-                            Tải bổ sung tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):
-                          </label>
-                          <span className="text-[11px] font-bold text-slate-500">
-                            {totalCount}/{MAX_LAB_ATTACHMENTS} tệp
-                          </span>
-                        </div>
-                        <label
-                          className={`border-2 border-dashed rounded-xl p-3.5 text-center transition-all flex flex-col items-center justify-center gap-1 block ${isLimitReached
-                            ? 'border-slate-200 bg-slate-100 cursor-not-allowed opacity-60'
-                            : 'border-slate-300 hover:border-indigo-500 bg-slate-50 cursor-pointer'
-                            }`}
-                        >
-                          <input
-                            type="file"
-                            multiple
-                            disabled={isLimitReached}
-                            accept="image/*,.pdf"
-                            className="hidden"
-                            onChange={(e) => {
-                              const files = Array.from(e.target.files || []);
-                              e.target.value = '';
-                              if (files.length > 0) {
-                                setEditSelectedFiles((prev) =>
-                                  appendFilesWithLimit(prev, files, existingCount)
-                                );
-                              }
-                            }}
-                          />
-                          <Upload className="w-4 h-4 text-slate-400" />
-                          <span className="font-bold text-slate-700 text-xs">
-                            {isLimitReached
-                              ? `Đã đạt tối đa ${MAX_LAB_ATTACHMENTS} tệp đính kèm`
-                              : `Nhấp để chọn tệp tin tải bổ sung (còn ${MAX_LAB_ATTACHMENTS - totalCount} chỗ)`}
-                          </span>
-                          <span className="text-[10px] text-slate-400">PNG, JPG, PDF </span>
-                        </label>
-                        {editSelectedFiles.length > 0 && (
-                          <div className="space-y-1.5 pt-1">
-                            {editSelectedFiles.map((file, idx) => (
-                              <div
-                                key={`${file.name}-${file.size}-${idx}`}
-                                className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-200 text-xs"
-                              >
-                                <span className="truncate font-semibold text-slate-700">{file.name}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                  className="text-slate-400 hover:text-rose-600 font-bold px-1 cursor-pointer"
-                                  title="Xóa tệp này"
-                                >
-                                  ×
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </div>
               </div>
             ) : (
@@ -4133,6 +4202,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                   <span className="text-[11px] text-slate-400 italic">Định tính</span>
                                 ) : !isBoolean && !isPositiveNegative && bands.length === 0 && !isAbnormal ? (
                                   <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                ) : !isBoolean && !isPositiveNegative && !isAbnormal && evalRes.noMatchingBand ? (
+                                  renderThresholdGapBadge()
                                 ) : (
                                   <span
                                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[riskLevel]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
@@ -4177,20 +4248,85 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   </div>
                 )}
 
-                {/* Tệp đính kèm / Phiếu in kết quả máy */}
+                {/* Tệp đính kèm / Phiếu in kết quả máy (chỉ hiện ảnh phân tích lần cuối + PDF nếu có) */}
+                {(() => {
+                  const allAtts = viewingResult.attachments || [];
+                  const isImgAtt = (att: (typeof allAtts)[number]) =>
+                    att.fileType === 'image' || /\.(jpg|jpeg|png|webp|gif|svg)/i.test(att.fileUrl);
+                  const imageAtts = allAtts.filter(isImgAtt).sort((a, b) => {
+                    const ta = a.uploadedAt ? new Date(a.uploadedAt).getTime() : 0;
+                    const tb = b.uploadedAt ? new Date(b.uploadedAt).getTime() : 0;
+                    return tb - ta;
+                  });
+                  const latestImageAtt = imageAtts[0] ? [imageAtts[0]] : [];
+                  const nonImageAtts = allAtts.filter((att) => !isImgAtt(att));
+                  const displayedAttachments = [...latestImageAtt, ...nonImageAtts];
+                  return (
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-800 uppercase flex items-center gap-1.5">
                       <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
-                      <span>Tệp đính kèm / Phiếu in kết quả máy ({viewingResult.attachments?.length || 0})</span>
+                      <span>Tệp đính kèm / Phiếu in kết quả máy ({displayedAttachments.length})</span>
                     </span>
                   </div>
 
-                  {viewingResult.attachments && viewingResult.attachments.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {viewingResult.attachments.map((att) => {
+                  {displayedAttachments.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {displayedAttachments.map((att) => {
                         const isImg = att.fileType === 'image' || att.fileUrl.match(/\.(jpg|jpeg|png|webp|gif|svg)/i);
                         const resolvedUrl = resolveAttachmentUrl(att.fileUrl);
+                        const descMatch = att.description?.match(/Loại ảnh:\s*([A-Z_]+)\s*•\s*Độ tin cậy:\s*(.+)/);
+                        const taskMeta = selectedTask ? verifiedImageMetaRef.current.get(selectedTask.labTaskId) : undefined;
+                        const imageType = descMatch?.[1] || (isImg ? taskMeta?.imageType : undefined);
+                        const confidenceLabel = descMatch?.[2]?.trim() || (isImg ? taskMeta?.confidenceLabel : undefined);
+
+                        if (isImg) {
+                          return (
+                            <div
+                              key={att.attachmentId}
+                              className="p-3 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-4"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewModalUrl(resolvedUrl)}
+                                className="relative group w-full sm:w-40 h-40 rounded-xl overflow-hidden bg-slate-950 border border-slate-200 shrink-0 cursor-pointer p-0"
+                                title="Bấm để xem ảnh cỡ lớn"
+                              >
+                                <img
+                                  src={resolvedUrl}
+                                  alt={att.description || 'Ảnh xét nghiệm đã xác thực'}
+                                  className="w-full h-full object-contain"
+                                />
+                                <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[10px] font-semibold flex items-center gap-1">
+                                  <Eye className="w-3 h-3" /> Phóng to
+                                </span>
+                              </button>
+                              <div className="flex-1 flex flex-col justify-center gap-2 min-w-0">
+                                {imageType && (
+                                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold">
+                                      Loại ảnh: {imageType}
+                                    </span>
+                                    {confidenceLabel && (
+                                      <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 font-bold">
+                                        Độ tin cậy: {confidenceLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {!imageType && (
+                                  <p className="font-bold text-slate-800 text-xs">
+                                    {att.description || 'Ảnh kết quả xét nghiệm'}
+                                  </p>
+                                )}
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  {att.uploadedAt ? new Date(att.uploadedAt).toLocaleString('vi-VN') : 'Đã đính kèm'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        }
+
                         return (
                           <div
                             key={att.attachmentId}
@@ -4198,15 +4334,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
-                                {isImg ? (
-                                  <ImageIcon className="w-4 h-4 text-indigo-600" />
-                                ) : (
-                                  <FileText className="w-4 h-4 text-blue-600" />
-                                )}
+                                <FileText className="w-4 h-4 text-blue-600" />
                               </div>
                               <div className="min-w-0">
                                 <p className="font-bold text-slate-900 truncate text-[11px]">
-                                  {att.description || (isImg ? 'Ảnh phiếu in kết quả máy' : 'Tệp kết quả PDF')}
+                                  {att.description || 'Tệp kết quả PDF'}
                                 </p>
                                 <span className="text-[10px] text-slate-400 font-mono block">
                                   {att.uploadedAt ? new Date(att.uploadedAt).toLocaleString('vi-VN') : 'Đã đính kèm'}
@@ -4234,6 +4366,8 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     </div>
                   )}
                 </div>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -4546,7 +4680,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-blue-900 space-y-1">
               <div className="font-bold flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>Kết quả đã lưu &amp; hoàn tất kiểm tra ({pendingSign.summary.totalParameters} chỉ số)</span>
+                <span>
+                  {pendingSign.summary
+                    ? `Kết quả đã lưu & hoàn tất kiểm tra (${pendingSign.summary.totalParameters} chỉ số)`
+                    : 'Kết quả đã hoàn tất kiểm tra — sẵn sàng ký số chốt EMR'}
+                </span>
               </div>
               <p className="text-[11px] text-blue-800">
                 Nhập lại mật khẩu tài khoản KTV để ký số chốt kết quả chính thức (sau khi ký sẽ khóa chỉnh sửa và gửi về Bác sĩ).
