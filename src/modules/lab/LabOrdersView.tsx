@@ -8,7 +8,6 @@ import {
   ArrowUpRight, ArrowDownRight, Info, Check, ShieldCheck, X,
   Calendar, Clock, CalendarDays, Image as ImageIcon, ExternalLink, Download, PauseCircle, Trash2, ScanLine, Activity
 } from 'lucide-react';
-import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { Modal } from '../../components/common/Modal';
 import { labRoomService, type LabRoomItem, type LabStaffRoomAssignment } from '../../services/lab/lab-room.service';
@@ -1651,16 +1650,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       },
     },
     {
-      header: 'Thanh Toán',
-      cell: (row) => (
-        <div className="whitespace-nowrap">
-          <Badge variant={row.paymentVerified ? 'normal' : 'critical'} size="sm" className="whitespace-nowrap">
-            {row.paymentVerified ? 'Đã thanh toán' : 'Chưa thanh toán'}
-          </Badge>
-        </div>
-      ),
-    },
-    {
       header: 'Trạng Thái',
       cell: (row) => <LabTaskStatusBadge status={row.status} task={row} />,
     },
@@ -1858,22 +1847,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         </div>
       )}
 
-      {/* Header Banner & Room Selector */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <FlaskConical className="w-6 h-6 text-blue-700" />
-              <span>Bàn Làm Việc Kỹ Thuật Viên Xét Nghiệm (Lab Worklist)</span>
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Thực hiện xét nghiệm đã thanh toán, nhập chỉ số kỹ thuật và trả kết quả EMR
-            </p>
-          </div>
-        </div>
-
+      {/* Room Selector Card */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-2.5">
         {/* Thanh chọn phòng Lab đang làm việc */}
-        <div className="pt-3 border-t border-slate-100 space-y-2.5">
+        <div className="space-y-2.5">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-600 shrink-0 flex items-center gap-1.5">

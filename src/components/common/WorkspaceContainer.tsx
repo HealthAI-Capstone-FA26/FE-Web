@@ -94,7 +94,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 no-scrollbar">
         <div className="flex flex-wrap items-center gap-2 max-w-full no-scrollbar py-0.5">
           {leftActions}
-          {tabs.map((tab) => {
+          {tabs.length > 1 && tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             const Icon = tab.icon;
 
