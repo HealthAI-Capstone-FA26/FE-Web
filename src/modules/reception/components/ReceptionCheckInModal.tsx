@@ -5,6 +5,7 @@ import {
   appointmentService,
   type AppointmentItem,
 } from '../../../services/appointment/appointment.service';
+import type { InvoiceData } from '../../../services/payment/invoice.service';
 
 interface ReceptionCheckInModalProps {
   isOpen: boolean;
@@ -12,6 +13,7 @@ interface ReceptionCheckInModalProps {
   counterNumber?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
+  onFollowUpCheckedIn?: (invoice: InvoiceData) => void;
 }
 
 export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
@@ -20,6 +22,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
   counterNumber = 'Quầy 01',
   onClose,
   onSuccess,
+  onFollowUpCheckedIn,
 }) => {
   const isFollowUp = appointment?.appointmentType === 'follow_up';
   const [identityNumber, setIdentityNumber] = useState('');
@@ -79,6 +82,9 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           : `Check-in thành công ${appointment.patient?.fullName || appointment.appointmentCode}! Đã đưa thẳng vào hàng đợi đo sinh hiệu.`;
       onSuccess(msg);
       onClose();
+      if (isFollowUp && res?.invoice) {
+        onFollowUpCheckedIn?.(res.invoice as InvoiceData);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Không thể check-in lịch hẹn. Vui lòng kiểm tra lại thông tin.');
     } finally {

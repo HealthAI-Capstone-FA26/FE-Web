@@ -988,7 +988,12 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               </button>
             )}
 
-            {appointment.status === 'pending' && appointment.bookingChannel !== 'walk_in' && appointment.patientId && onConfirm && (
+            {appointment.status === 'pending' &&
+              appointment.bookingChannel !== 'walk_in' &&
+              appointment.appointmentType !== 'follow_up' &&
+              appointment.bookingChannel !== 'doctor_follow_up' &&
+              appointment.patientId &&
+              onConfirm && (
               <button
                 type="button"
                 onClick={() => {
