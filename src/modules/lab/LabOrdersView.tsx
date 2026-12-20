@@ -1870,17 +1870,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               Thực hiện xét nghiệm đã thanh toán, nhập chỉ số kỹ thuật và trả kết quả EMR
             </p>
           </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => fetchTasks(false)}
-              disabled={isLoadingTasks}
-              className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border-none"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTasks ? 'animate-spin text-blue-600' : ''}`} />
-              <span>Làm mới danh sách</span>
-            </button>
-          </div>
         </div>
 
         {/* Thanh chọn phòng Lab đang làm việc */}
@@ -2148,7 +2137,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           }
           data={filteredTasks}
           pageSize={10}
-          searchPlaceholder="Lọc nhanh danh sách đang hiển thị..."
+          hideSearch
         />
       )}
 
