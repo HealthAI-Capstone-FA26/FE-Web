@@ -71,7 +71,7 @@ export const LabWorkspaceView: React.FC = () => {
   return (
     <WorkspaceContainer
       title="Phòng Xét Nghiệm & Chẩn Đoán Hình Ảnh (Lab Workspace)"
-      subtitle="Tiếp nhận chỉ định xét nghiệm, tải lên ảnh DICOM và xử lý phân tích tự động từ AI"
+      subtitle="Tiếp nhận chỉ định, xác thực ảnh cận lâm sàng và trả kết quả EMR"
       icon={FlaskConical}
       tabs={tabs}
       defaultTabId="lab-orders"

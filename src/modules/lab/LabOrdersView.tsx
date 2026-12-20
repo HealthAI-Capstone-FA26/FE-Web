@@ -304,14 +304,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     };
   }, []);
 
-  // 2. Load toàn bộ Tasks (1 request duy nhất, không cần reload lại khi đổi phòng)
+  // 2. Load toàn bộ Tasks (1 request duy nhất, lọc phòng/ngày/trạng thái trong RAM để KPI và số ca từng phòng luôn chính xác)
   const fetchTasks = useCallback(async (silent = false) => {
     if (!silent) setIsLoadingTasks(true);
     setTaskError(null);
     try {
-      const data = await labTaskService.getLabTasks({
-        status: statusFilter !== 'ALL' ? statusFilter : undefined,
-      });
+      const data = await labTaskService.getLabTasks({});
       const paidOnly = (Array.isArray(data) ? data : []).filter(
         (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending'
       );
@@ -322,7 +320,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     } finally {
       if (!silent) setIsLoadingTasks(false);
     }
-  }, [statusFilter]);
+  }, []);
 
   useEffect(() => {
     fetchTasks();
@@ -448,11 +446,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     return { total, ready, inProgress, completed, paymentPending, onHold };
   }, [tasksForDate]);
 
-  // Lọc theo search box
+  // Lọc theo trạng thái & search box trong RAM (giữ nguyên activeDateStats và số ca từng phòng)
   const filteredTasks = useMemo(() => {
-    if (!searchQuery.trim()) return tasksForDate;
+    const byStatus = statusFilter === 'ALL'
+      ? tasksForDate
+      : tasksForDate.filter((t) => t.status === statusFilter);
+    if (!searchQuery.trim()) return byStatus;
     const term = searchQuery.toLowerCase().trim();
-    return tasksForDate.filter((t) => {
+    return byStatus.filter((t) => {
       const patientName = t.orderItem?.order?.encounter?.patient?.fullName?.toLowerCase() || '';
       const patientCode = t.orderItem?.order?.encounter?.patient?.patientCode?.toLowerCase() || '';
       const testName = t.orderItem?.testType?.testName?.toLowerCase() || '';
@@ -466,7 +467,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         doctorName.includes(term)
       );
     });
-  }, [tasksForDate, searchQuery]);
+  }, [tasksForDate, statusFilter, searchQuery]);
 
   const isTaskInAssignedRoom = (task?: LabTaskItem | null) => {
     if (!task) return false;
@@ -1607,7 +1608,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       },
     },
     {
-      header: 'Xét Nghiệm Y Cầu',
+      header: 'Xét Nghiệm Yêu Cầu',
       cell: (row) => {
         const t = row.orderItem?.testType;
         return (
@@ -3601,7 +3602,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         <div className="flex items-center justify-between">
                           <label className="block font-extrabold text-slate-800 text-xs">
                             {selectedTask.orderItem?.testType?.category === 'imaging'
-                              ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
+                              ? 'Ảnh chụp phim X-quang / Siêu âm:'
                               : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
                           </label>
                           <span className="text-[11px] font-bold text-slate-500">
