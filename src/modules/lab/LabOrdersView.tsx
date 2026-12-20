@@ -8,7 +8,6 @@ import {
   ArrowUpRight, ArrowDownRight, Info, Check, ShieldCheck, X,
   Calendar, Clock, CalendarDays, Image as ImageIcon, ExternalLink, Download, PauseCircle, Trash2, ScanLine, Activity
 } from 'lucide-react';
-import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { Modal } from '../../components/common/Modal';
 import { labRoomService, type LabRoomItem, type LabStaffRoomAssignment } from '../../services/lab/lab-room.service';
@@ -304,14 +303,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     };
   }, []);
 
-  // 2. Load toàn bộ Tasks (1 request duy nhất, không cần reload lại khi đổi phòng)
+  // 2. Load toàn bộ Tasks (1 request duy nhất, lọc phòng/ngày/trạng thái trong RAM để KPI và số ca từng phòng luôn chính xác)
   const fetchTasks = useCallback(async (silent = false) => {
     if (!silent) setIsLoadingTasks(true);
     setTaskError(null);
     try {
-      const data = await labTaskService.getLabTasks({
-        status: statusFilter !== 'ALL' ? statusFilter : undefined,
-      });
+      const data = await labTaskService.getLabTasks({});
       const paidOnly = (Array.isArray(data) ? data : []).filter(
         (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending'
       );
@@ -322,7 +319,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     } finally {
       if (!silent) setIsLoadingTasks(false);
     }
-  }, [statusFilter]);
+  }, []);
 
   useEffect(() => {
     fetchTasks();
@@ -448,11 +445,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     return { total, ready, inProgress, completed, paymentPending, onHold };
   }, [tasksForDate]);
 
-  // Lọc theo search box
+  // Lọc theo trạng thái & search box trong RAM (giữ nguyên activeDateStats và số ca từng phòng)
   const filteredTasks = useMemo(() => {
-    if (!searchQuery.trim()) return tasksForDate;
+    const byStatus = statusFilter === 'ALL'
+      ? tasksForDate
+      : tasksForDate.filter((t) => t.status === statusFilter);
+    if (!searchQuery.trim()) return byStatus;
     const term = searchQuery.toLowerCase().trim();
-    return tasksForDate.filter((t) => {
+    return byStatus.filter((t) => {
       const patientName = t.orderItem?.order?.encounter?.patient?.fullName?.toLowerCase() || '';
       const patientCode = t.orderItem?.order?.encounter?.patient?.patientCode?.toLowerCase() || '';
       const testName = t.orderItem?.testType?.testName?.toLowerCase() || '';
@@ -466,7 +466,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         doctorName.includes(term)
       );
     });
-  }, [tasksForDate, searchQuery]);
+  }, [tasksForDate, statusFilter, searchQuery]);
 
   const isTaskInAssignedRoom = (task?: LabTaskItem | null) => {
     if (!task) return false;
@@ -1607,7 +1607,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       },
     },
     {
-      header: 'Xét Nghiệm Y Cầu',
+      header: 'Xét Nghiệm Yêu Cầu',
       cell: (row) => {
         const t = row.orderItem?.testType;
         return (
@@ -1648,16 +1648,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           </div>
         );
       },
-    },
-    {
-      header: 'Thanh Toán',
-      cell: (row) => (
-        <div className="whitespace-nowrap">
-          <Badge variant={row.paymentVerified ? 'normal' : 'critical'} size="sm" className="whitespace-nowrap">
-            {row.paymentVerified ? 'Đã thanh toán' : 'Chưa thanh toán'}
-          </Badge>
-        </div>
-      ),
     },
     {
       header: 'Trạng Thái',
@@ -1857,33 +1847,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         </div>
       )}
 
-      {/* Header Banner & Room Selector */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-              <FlaskConical className="w-6 h-6 text-blue-700" />
-              <span>Bàn Làm Việc Kỹ Thuật Viên Xét Nghiệm (Lab Worklist)</span>
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Thực hiện xét nghiệm đã thanh toán, nhập chỉ số kỹ thuật và trả kết quả EMR
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => fetchTasks(false)}
-              disabled={isLoadingTasks}
-              className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border-none"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTasks ? 'animate-spin text-blue-600' : ''}`} />
-              <span>Làm mới danh sách</span>
-            </button>
-          </div>
-        </div>
-
+      {/* Room Selector Card */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-2.5">
         {/* Thanh chọn phòng Lab đang làm việc */}
-        <div className="pt-3 border-t border-slate-100 space-y-2.5">
+        <div className="space-y-2.5">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-600 shrink-0 flex items-center gap-1.5">
@@ -2147,7 +2114,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           }
           data={filteredTasks}
           pageSize={10}
-          searchPlaceholder="Lọc nhanh danh sách đang hiển thị..."
+          hideSearch
         />
       )}
 
@@ -3601,7 +3568,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         <div className="flex items-center justify-between">
                           <label className="block font-extrabold text-slate-800 text-xs">
                             {selectedTask.orderItem?.testType?.category === 'imaging'
-                              ? 'Ảnh chụp phim X-quang / Siêu âm / DICOM:'
+                              ? 'Ảnh chụp phim X-quang / Siêu âm:'
                               : 'Tệp đính kèm / Phiếu in kết quả máy (Tùy chọn):'}
                           </label>
                           <span className="text-[11px] font-bold text-slate-500">
