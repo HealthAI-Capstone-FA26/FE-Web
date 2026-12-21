@@ -34,7 +34,16 @@ import { Badge } from '../../components/common/Badge';
 import { ConfirmMainPatientModal } from './components/ConfirmMainPatientModal';
 import { ReceptionCheckInModal } from './components/ReceptionCheckInModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
+import type { IntakeData } from './components/ReceptionIntakeModal';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
+import {
+  encounterService,
+  formatAssignedNurseMessage,
+  type CompleteRegistrationResponse,
+} from '../../services/encounter/encounter.service';
+import { patientService } from '../../services/patient/patient.service';
+import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
+import { consentService } from '../../services/consent/consent.service';
 import { formatTicketCode, getLocalDateString } from '../../utils/booking.utils';
 
 type DatePreset = 'today' | 'tomorrow' | 'this_week' | 'all' | 'custom';
@@ -285,6 +294,124 @@ export const ReceptionAppointmentsView: React.FC = () => {
       );
     } finally {
       setIsProcessingActionId(null);
+    }
+  };
+
+  // Sau khi thanh toán phí tái khám: tạo Encounter (confirmed -> checked_in) + ghi intake + xếp hàng đợi Điều dưỡng
+  const completeFollowUpAfterPaid = async (paidInvoice: InvoiceData | null) => {
+    let apptId = paidInvoice?.appointmentId;
+    if (!apptId && paidInvoice?.invoiceId) {
+      try {
+        const fresh = await invoiceService.findById(paidInvoice.invoiceId);
+        apptId = fresh?.appointmentId;
+      } catch {
+        // Bỏ qua lỗi tải lại hóa đơn
+      }
+    }
+
+    if (!apptId) {
+      showToast('Thanh toán phí tái khám thành công!');
+      fetchAppointments();
+      return;
+    }
+
+    try {
+      const createdEnc = await encounterService.createFromPaidAppointment(apptId);
+      const encId = createdEnc.encounterId;
+      let patientId = createdEnc.patientId;
+
+      if (!patientId) {
+        try {
+          const detail = await encounterService.getEncounterById(encId);
+          patientId = detail?.patientId;
+        } catch {
+          // Bỏ qua lỗi tra cứu patientId
+        }
+      }
+
+      let intakeData: IntakeData | null = null;
+      try {
+        const stored = localStorage.getItem(`pending_intake_${apptId}`);
+        if (stored) {
+          intakeData = JSON.parse(stored) as IntakeData;
+        }
+      } catch {
+        // Bỏ qua lỗi đọc localStorage
+      }
+
+      const matchedAppt = appointments.find((a) => a.appointmentId === apptId);
+      const reasonForVisit =
+        intakeData?.chiefComplaint?.reasonForVisit ||
+        matchedAppt?.reasonForVisit ||
+        'Tái khám theo lịch hẹn của bác sĩ';
+
+      try {
+        await chiefComplaintService.upsert(encId, {
+          reasonForVisit,
+          symptoms: intakeData?.chiefComplaint?.symptoms,
+          inputChannel: 'receptionist_assisted',
+        });
+      } catch (ccErr) {
+        console.warn('Lỗi ghi nhận lý do tái khám:', ccErr);
+      }
+
+      try {
+        let idNum = intakeData?.identityVerification?.identityNumber || matchedAppt?.patient?.identityNumber;
+        let insNum = intakeData?.identityVerification?.insuranceNumber || matchedAppt?.patient?.insuranceNumber;
+        if ((!idNum || !insNum) && patientId) {
+          try {
+            const p = await patientService.getPatientById(patientId);
+            if (!idNum) idNum = p?.identityNumber || undefined;
+            if (!insNum) insNum = p?.insuranceNumber || undefined;
+          } catch {
+            // Bỏ qua lỗi tải hồ sơ bệnh nhân
+          }
+        }
+        await encounterService.recordIdentityVerification(encId, {
+          verificationMethod: intakeData?.identityVerification?.verificationMethod || 'national_id_card',
+          verificationStatus: 'verified',
+          identityNumber: idNum || undefined,
+          insuranceNumber: insNum || undefined,
+        });
+      } catch (idErr) {
+        console.warn('Lỗi ghi nhận xác minh danh tính tái khám:', idErr);
+      }
+
+      if (patientId) {
+        try {
+          await consentService.ensureMandatoryConsents(patientId, encId, intakeData?.consents);
+        } catch (csErr) {
+          console.warn('Lỗi lưu cam kết bệnh nhân tái khám:', csErr);
+        }
+      }
+
+      let registrationResult: CompleteRegistrationResponse | null = null;
+      try {
+        registrationResult = await encounterService.completeRegistration(encId);
+      } catch (regErr) {
+        console.warn('Lỗi completeRegistration tái khám:', regErr);
+      }
+
+      try {
+        localStorage.removeItem(`pending_intake_${apptId}`);
+      } catch {
+        // Bỏ qua lỗi xóa storage
+      }
+
+      showToast(
+        formatAssignedNurseMessage(
+          registrationResult,
+          'Đã thu phí tái khám, khởi tạo ca khám và chuyển sang hàng đợi Điều dưỡng thành công!',
+        ),
+      );
+    } catch (err: any) {
+      console.error('Lỗi tự động tạo Encounter sau thu phí tái khám:', err);
+      showToast(
+        err?.message || 'Đã thu phí thành công nhưng chưa tự khởi tạo được ca khám. Vui lòng kiểm tra ở mục Viện phí.',
+        'error',
+      );
+    } finally {
+      fetchAppointments();
     }
   };
 
@@ -1159,9 +1286,9 @@ export const ReceptionAppointmentsView: React.FC = () => {
         invoice={selectedInvoiceForPayment}
         onClose={() => setSelectedInvoiceForPayment(null)}
         onPaymentSuccess={() => {
+          const paidInvoice = selectedInvoiceForPayment;
           setSelectedInvoiceForPayment(null);
-          showToast('Thanh toán phí tái khám thành công!');
-          fetchAppointments();
+          void completeFollowUpAfterPaid(paidInvoice);
         }}
       />
 
