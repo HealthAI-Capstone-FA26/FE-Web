@@ -22,6 +22,7 @@ import {
 import {
   examinationFeeService,
   type ExaminationFeeItem,
+  type ExaminationFeeType,
   type CreateExaminationFeeData,
   type UpdateExaminationFeeData
 } from '../../services/payment/examination-fee.service';
@@ -35,6 +36,7 @@ export const AdminExaminationFeesView: React.FC = () => {
 
   // Filters
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [selectedFeeType, setSelectedFeeType] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
 
   // Modal States
@@ -44,7 +46,7 @@ export const AdminExaminationFeesView: React.FC = () => {
   // Form State for Create/Edit
   const [formData, setFormData] = useState<{
     feeName: string;
-    feeType: string;
+    feeType: ExaminationFeeType;
     price: number | '';
     effectiveFrom: string;
     isActive: boolean;
@@ -89,14 +91,18 @@ export const AdminExaminationFeesView: React.FC = () => {
         fee.feeName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         fee.feeCode.toLowerCase().includes(searchTerm.toLowerCase());
 
+      // Fee Type Filter
+      const matchesFeeType =
+        selectedFeeType === 'all' || fee.feeType === selectedFeeType;
+
       // Status Filter
       const matchesStatus =
         selectedStatus === 'all' ||
         (selectedStatus === 'active' ? fee.isActive : !fee.isActive);
 
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesFeeType && matchesStatus;
     });
-  }, [fees, searchTerm, selectedStatus]);
+  }, [fees, searchTerm, selectedFeeType, selectedStatus]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -106,11 +112,31 @@ export const AdminExaminationFeesView: React.FC = () => {
     return { total, active, inactive };
   }, [fees]);
 
+  // Kiểm tra loại phí nào đã có mức phí đang áp dụng (loại trừ bản ghi đang chỉnh sửa)
+  const activeFeeByType = useMemo(() => {
+    const otherActive = fees.filter((f) => f.isActive && f.feeId !== editingFee?.feeId);
+    return {
+      standard: otherActive.find((f) => (f.feeType === 'follow_up' ? 'follow_up' : 'standard') === 'standard'),
+      follow_up: otherActive.find((f) => f.feeType === 'follow_up'),
+    };
+  }, [fees, editingFee]);
+
+  const isStandardDisabled = formData.isActive && Boolean(activeFeeByType.standard);
+  const isFollowUpDisabled = formData.isActive && Boolean(activeFeeByType.follow_up);
+  const conflictingActiveFee = formData.isActive ? activeFeeByType[formData.feeType] : undefined;
+
   // Open Modal Create
   const handleOpenCreateModal = () => {
+    const hasActiveStandard = fees.some(
+      (f) => f.isActive && (f.feeType === 'follow_up' ? 'follow_up' : 'standard') === 'standard',
+    );
+    const hasActiveFollowUp = fees.some((f) => f.isActive && f.feeType === 'follow_up');
+    const defaultType: ExaminationFeeType =
+      hasActiveStandard && !hasActiveFollowUp ? 'follow_up' : 'standard';
+
     setFormData({
       feeName: '',
-      feeType: 'standard',
+      feeType: defaultType,
       price: 150000,
       effectiveFrom: new Date().toISOString().split('T')[0],
       isActive: true,
@@ -125,7 +151,7 @@ export const AdminExaminationFeesView: React.FC = () => {
     setEditingFee(fee);
     setFormData({
       feeName: fee.feeName,
-      feeType: fee.feeType || 'standard',
+      feeType: fee.feeType === 'follow_up' ? 'follow_up' : 'standard',
       price: fee.price,
       effectiveFrom: fee.effectiveFrom ? fee.effectiveFrom.split('T')[0] : new Date().toISOString().split('T')[0],
       isActive: fee.isActive,
@@ -143,6 +169,12 @@ export const AdminExaminationFeesView: React.FC = () => {
     }
     if (!formData.price || Number(formData.price) <= 0) {
       setModalError('Vui lòng nhập đơn giá hợp lệ (> 0 VNĐ)');
+      return;
+    }
+    if (conflictingActiveFee) {
+      setModalError(
+        `Phân loại này đã có mức phí [${conflictingActiveFee.feeCode}] đang áp dụng. Vui lòng sửa mức phí hiện tại, tạm ngưng mức phí cũ hoặc bỏ chọn kích hoạt ngay.`,
+      );
       return;
     }
 
@@ -185,6 +217,21 @@ export const AdminExaminationFeesView: React.FC = () => {
 
   // Quick Toggle Status
   const handleToggleStatus = async (fee: ExaminationFeeItem) => {
+    const normalizedType: ExaminationFeeType = fee.feeType === 'follow_up' ? 'follow_up' : 'standard';
+    if (!fee.isActive) {
+      const conflict = fees.find(
+        (f) =>
+          f.isActive &&
+          f.feeId !== fee.feeId &&
+          (f.feeType === 'follow_up' ? 'follow_up' : 'standard') === normalizedType,
+      );
+      if (conflict) {
+        setErrorMessage(
+          `Đã có mức phí [${conflict.feeCode} - ${conflict.feeName}] cùng phân loại đang áp dụng. Vui lòng tạm ngưng mức phí đó trước khi kích hoạt.`,
+        );
+        return;
+      }
+    }
     try {
       const updatedStatus = !fee.isActive;
       await examinationFeeService.updateExaminationFee(fee.feeId, { isActive: updatedStatus });
@@ -207,15 +254,19 @@ export const AdminExaminationFeesView: React.FC = () => {
   // Fee Type Badge helper
   const renderFeeTypeBadge = (type: string) => {
     switch (type) {
-      case 'urgent':
-        return <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-amber-100 text-amber-800">Khám Cấp Cứu</span>;
-      case 'vip':
-        return <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-purple-100 text-purple-800">Khám VIP</span>;
-      case 'specialist':
-        return <span className="px-2 py-0.5 rounded-md text-[11px] font-extrabold bg-indigo-100 text-indigo-800">Chuyên Khoa</span>;
+      case 'follow_up':
+        return (
+          <span className="px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-purple-100 text-purple-800 border border-purple-200/70">
+            Khám Tái Khám
+          </span>
+        );
       case 'standard':
       default:
-        return <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700">Khám Thường</span>;
+        return (
+          <span className="px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200/70">
+            Khám Ban Đầu
+          </span>
+        );
     }
   };
 
@@ -302,6 +353,20 @@ export const AdminExaminationFeesView: React.FC = () => {
 
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-2.5">
+            {/* Fee Type Filter */}
+            <div className="flex items-center space-x-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">
+              <Tag className="w-3.5 h-3.5 text-slate-400" />
+              <select
+                value={selectedFeeType}
+                onChange={(e) => setSelectedFeeType(e.target.value)}
+                className="bg-transparent border-none outline-none font-bold text-slate-800 cursor-pointer text-xs"
+              >
+                <option value="all">Tất cả Loại phí</option>
+                <option value="standard">Khám Ban Đầu</option>
+                <option value="follow_up">Khám Tái Khám</option>
+              </select>
+            </div>
+
             {/* Status Filter */}
             <div className="flex items-center space-x-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">
               <Filter className="w-3.5 h-3.5 text-slate-400" />
@@ -411,11 +476,10 @@ export const AdminExaminationFeesView: React.FC = () => {
                     <td className="py-3 px-4 text-center whitespace-nowrap">
                       <button
                         onClick={() => handleToggleStatus(fee)}
-                        className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer border transition-all ${
-                          fee.isActive
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                            : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                        }`}
+                        className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer border transition-all ${fee.isActive
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                          : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                          }`}
                         title="Bấm để bật/tắt trạng thái"
                       >
                         {fee.isActive ? (
@@ -483,7 +547,7 @@ export const AdminExaminationFeesView: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Ví dụ: Khám Nội tổng quát, Khám Nhi khoa..."
+                  placeholder="Ví dụ: Khám Tim mạch ban đầu, Tái khám Tim mạch..."
                   value={formData.feeName}
                   onChange={(e) => setFormData((prev) => ({ ...prev, feeName: e.target.value }))}
                   className="w-full bg-slate-50 text-slate-900 p-2.5 rounded-xl border border-slate-200 outline-none focus:bg-white focus:border-blue-700 transition-all font-semibold"
@@ -494,14 +558,29 @@ export const AdminExaminationFeesView: React.FC = () => {
                 <label className="block text-slate-700 font-bold mb-1">Phân loại phí</label>
                 <select
                   value={formData.feeType}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, feeType: e.target.value }))}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, feeType: e.target.value as ExaminationFeeType }))
+                  }
                   className="w-full bg-slate-50 text-slate-900 p-2.5 rounded-xl border border-slate-200 outline-none focus:bg-white focus:border-blue-700 transition-all font-semibold"
                 >
-                  <option value="standard">Khám Thường (Standard)</option>
-                  <option value="urgent">Khám Cấp Cứu (Urgent)</option>
-                  <option value="specialist">Khám Chuyên Khoa (Specialist)</option>
-                  <option value="vip">Khám VIP (VIP)</option>
+                  <option value="standard" disabled={isStandardDisabled}>
+                    Phí Khám Ban Đầu (Tại Quầy &amp; Lịch Online)
+                    {isStandardDisabled ? ` — Đã áp dụng [${activeFeeByType.standard?.feeCode}]` : ''}
+                  </option>
+                  <option value="follow_up" disabled={isFollowUpDisabled}>
+                    Phí Tái Khám (Bác sĩ hẹn tái khám)
+                    {isFollowUpDisabled ? ` — Đã áp dụng [${activeFeeByType.follow_up?.feeCode}]` : ''}
+                  </option>
                 </select>
+                {conflictingActiveFee ? (
+                  <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-1.5 font-semibold">
+                    Phân loại này đã có mức phí <strong>[{conflictingActiveFee.feeCode}]</strong> đang áp dụng. Hãy bấm <strong>Sửa</strong> ở bảng ngoài, tạm ngưng mức phí cũ, hoặc bỏ chọn kích hoạt ngay bên dưới.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Mỗi phân loại chỉ được có tối đa 1 mức phí đang áp dụng tại cùng thời điểm.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -560,8 +639,8 @@ export const AdminExaminationFeesView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-extrabold shadow-sm transition-all cursor-pointer border-none flex items-center space-x-2"
+                  disabled={isSubmitting || Boolean(conflictingActiveFee)}
+                  className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold shadow-sm transition-all cursor-pointer border-none flex items-center space-x-2"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   <span>{isSubmitting ? 'Đang lưu...' : editingFee ? 'Cập Nhật Mức Phí' : 'Tạo Mức Phí'}</span>

@@ -5,6 +5,8 @@ import {
   appointmentService,
   type AppointmentItem,
 } from '../../../services/appointment/appointment.service';
+import type { InvoiceData } from '../../../services/payment/invoice.service';
+import type { IntakeData } from './ReceptionIntakeModal';
 
 interface ReceptionCheckInModalProps {
   isOpen: boolean;
@@ -12,6 +14,7 @@ interface ReceptionCheckInModalProps {
   counterNumber?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
+  onFollowUpCheckedIn?: (invoice: InvoiceData) => void;
 }
 
 export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
@@ -20,6 +23,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
   counterNumber = 'Quầy 01',
   onClose,
   onSuccess,
+  onFollowUpCheckedIn,
 }) => {
   const isFollowUp = appointment?.appointmentType === 'follow_up';
   const [identityNumber, setIdentityNumber] = useState('');
@@ -34,7 +38,10 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
     if (isOpen && appointment) {
       setIdentityNumber('');
       setPhoneNumber('');
-      setReasonForVisit(appointment.reasonForVisit || '');
+      setReasonForVisit(
+        appointment.reasonForVisit ||
+          (appointment.appointmentType === 'follow_up' ? 'Tái khám theo lịch hẹn của bác sĩ' : ''),
+      );
       setSymptoms('');
       setConsentAccepted(true);
       setErrorMsg(null);
@@ -49,8 +56,12 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
       setErrorMsg('Vui lòng nhập đủ Số CCCD và Số điện thoại bệnh nhân để đối chiếu.');
       return;
     }
-    if (!isFollowUp && !reasonForVisit.trim()) {
+    if (!reasonForVisit.trim()) {
       setErrorMsg('Vui lòng nhập lý do khám.');
+      return;
+    }
+    if (!consentAccepted) {
+      setErrorMsg('Vui lòng xác nhận bệnh nhân đồng ý các chính sách khám chữa bệnh bắt buộc.');
       return;
     }
 
@@ -71,6 +82,37 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           : {}),
       });
 
+      if (isFollowUp) {
+        // Lưu tạm thông tin tiếp đón để ngay sau khi thu phí xong sẽ tự tạo Encounter + đẩy vào hàng đợi Điều dưỡng
+        const intakePayload: IntakeData = {
+          patientId: appointment.patientId ?? undefined,
+          chiefComplaint: {
+            reasonForVisit: reasonForVisit.trim(),
+            symptoms: symptoms.trim() || undefined,
+            inputChannel: 'receptionist_assisted',
+          },
+          identityVerification: {
+            verificationMethod: 'national_id_card',
+            verificationStatus: 'verified',
+            identityNumber: identityNumber.trim(),
+            insuranceNumber: appointment.patient?.insuranceNumber || undefined,
+          },
+          consents: {
+            policyIds: [],
+            signatureType: 'checkbox_click',
+            witnessedAtCounter: true,
+          },
+        };
+        try {
+          localStorage.setItem(
+            `pending_intake_${appointment.appointmentId}`,
+            JSON.stringify(intakePayload),
+          );
+        } catch {
+          // Bỏ qua nếu trình duyệt chặn localStorage
+        }
+      }
+
       const nurseName = res?.assignedNurse?.fullName;
       const msg = isFollowUp
         ? `Đã check-in lịch tái khám ${appointment.appointmentCode} và lập hóa đơn tại quầy!`
@@ -79,6 +121,9 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           : `Check-in thành công ${appointment.patient?.fullName || appointment.appointmentCode}! Đã đưa thẳng vào hàng đợi đo sinh hiệu.`;
       onSuccess(msg);
       onClose();
+      if (isFollowUp && res?.invoice) {
+        onFollowUpCheckedIn?.(res.invoice as InvoiceData);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Không thể check-in lịch hẹn. Vui lòng kiểm tra lại thông tin.');
     } finally {
@@ -108,7 +153,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           </div>
           <div className="text-[11px] text-slate-600">
             {isFollowUp
-              ? 'Đối chiếu CCCD + SĐT để xác nhận lịch tái khám và tạo hóa đơn thu phí tại quầy.'
+              ? 'Đối chiếu CCCD + SĐT, ghi nhận lý do tái khám & đồng thuận để tạo hóa đơn thu phí tại quầy.'
               : 'Đối chiếu CCCD + SĐT của người đến khám và xác nhận đồng ý chính sách để chuyển thẳng sang đo sinh hiệu.'}
           </div>
         </div>
@@ -149,46 +194,42 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           </div>
         </div>
 
-        {!isFollowUp && (
-          <>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Lý do khám *</label>
-              <input
-                type="text"
-                required
-                maxLength={255}
-                value={reasonForVisit}
-                onChange={(e) => setReasonForVisit(e.target.value)}
-                placeholder="Lý do đến khám..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-700 mb-1">Lý do khám *</label>
+          <input
+            type="text"
+            required
+            maxLength={255}
+            value={reasonForVisit}
+            onChange={(e) => setReasonForVisit(e.target.value)}
+            placeholder="Lý do đến khám..."
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+          />
+        </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Triệu chứng kèm theo</label>
-              <textarea
-                rows={2}
-                value={symptoms}
-                onChange={(e) => setSymptoms(e.target.value)}
-                placeholder="Mô tả thêm triệu chứng nếu có..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
-              />
-            </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-700 mb-1">Triệu chứng kèm theo</label>
+          <textarea
+            rows={2}
+            value={symptoms}
+            onChange={(e) => setSymptoms(e.target.value)}
+            placeholder="Mô tả thêm triệu chứng nếu có..."
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+          />
+        </div>
 
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={consentAccepted}
-                onChange={(e) => setConsentAccepted(e.target.checked)}
-                className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
-              />
-              <span className="text-xs text-emerald-900 font-medium">
-                <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-emerald-600" />
-                Bệnh nhân đồng ý các chính sách bắt buộc (xử lý dữ liệu y tế &amp; đồng thuận khám chữa bệnh)
-              </span>
-            </label>
-          </>
-        )}
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={consentAccepted}
+            onChange={(e) => setConsentAccepted(e.target.checked)}
+            className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+          />
+          <span className="text-xs text-emerald-900 font-medium">
+            <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-emerald-600" />
+            Bệnh nhân đồng ý các chính sách bắt buộc (xử lý dữ liệu y tế &amp; đồng thuận khám chữa bệnh)
+          </span>
+        </label>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button

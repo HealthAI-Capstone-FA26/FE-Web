@@ -164,6 +164,26 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
 
   if (!isOpen || !appointment) return null;
 
+  // Fallback lấy Điều dưỡng phụ trách từ encounter.triageQueueEntry (cho lịch online & tái khám không có queueTicket)
+  const encounterTriageEntry = (encounter as any)?.triageQueueEntry;
+  const effectiveAssignedNurseInfo =
+    assignedNurseInfo?.nurse
+      ? assignedNurseInfo
+      : encounterTriageEntry?.assignedNurseUser
+        ? {
+            queueOrder: encounterTriageEntry.queueOrder,
+            status: encounterTriageEntry.status,
+            nurse: {
+              userId: encounterTriageEntry.assignedNurseUser.userId,
+              email: encounterTriageEntry.assignedNurseUser.email,
+              fullName:
+                encounterTriageEntry.assignedNurseUser.profile?.fullName ??
+                encounterTriageEntry.assignedNurseUser.fullName ??
+                null,
+            },
+          }
+        : null;
+
   // Format date helper
   const formatDateVN = (dateStr?: string) => {
     if (!dateStr) return '---';
@@ -495,19 +515,19 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
 
               <div>
                 <span className="text-slate-400 font-medium block">Điều dưỡng: </span>
-                {assignedNurseInfo?.nurse ? (
+                {effectiveAssignedNurseInfo?.nurse ? (
                   <div className="mt-1">
                     <span className="font-extrabold text-slate-900 text-sm">
-                      {assignedNurseInfo.nurse.fullName || assignedNurseInfo.nurse.email}
+                      {effectiveAssignedNurseInfo.nurse.fullName || effectiveAssignedNurseInfo.nurse.email}
                     </span>
                     <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-                      STT: <strong className="text-teal-700 font-mono">#{assignedNurseInfo.queueOrder}</strong>
+                      STT: <strong className="text-teal-700 font-mono">#{effectiveAssignedNurseInfo.queueOrder}</strong>
                       {' • '}
-                      {assignedNurseInfo.status === 'done'
+                      {effectiveAssignedNurseInfo.status === 'done'
                         ? 'Đã đo sinh hiệu'
-                        : assignedNurseInfo.status === 'in_progress'
+                        : effectiveAssignedNurseInfo.status === 'in_progress'
                           ? 'Đang đo sinh hiệu'
-                          : assignedNurseInfo.status === 'called'
+                          : effectiveAssignedNurseInfo.status === 'called'
                             ? 'Đã gọi đo'
                             : 'Đang chờ đo'}
                     </span>
@@ -988,7 +1008,12 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               </button>
             )}
 
-            {appointment.status === 'pending' && appointment.bookingChannel !== 'walk_in' && appointment.patientId && onConfirm && (
+            {appointment.status === 'pending' &&
+              appointment.bookingChannel !== 'walk_in' &&
+              appointment.appointmentType !== 'follow_up' &&
+              appointment.bookingChannel !== 'doctor_follow_up' &&
+              appointment.patientId &&
+              onConfirm && (
               <button
                 type="button"
                 onClick={() => {
