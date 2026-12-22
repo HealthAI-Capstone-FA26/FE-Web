@@ -251,10 +251,6 @@ export const BookingForm = () => {
       newErrors.email = 'Địa chỉ email không đúng định dạng';
     }
 
-    if (!reasonForVisit.trim()) {
-      newErrors.reasonForVisit = 'Vui lòng nhập lý do khám hoặc triệu chứng';
-    }
-
     if (!selectedDoctorId) newErrors.selectedDoctorId = 'Vui lòng chọn bác sĩ khám';
     if (!selectedSlotId) {
       newErrors.selectedSlotId = 'Vui lòng chọn khung giờ khám còn trống';
@@ -350,7 +346,7 @@ export const BookingForm = () => {
     gender,
     doctorId: selectedDoctorId,
     slotId: selectedSlotId,
-    reasonForVisit: reasonForVisit.trim(),
+    reasonForVisit: reasonForVisit.trim() || 'Chưa điền',
     priority: 'normal' as const,
   });
 
@@ -563,7 +559,7 @@ export const BookingForm = () => {
                     * 1. Thông tin người đăng ký (Không cần đăng nhập)
                   </span>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">Họ và tên *</label>
                       <input
@@ -591,8 +587,8 @@ export const BookingForm = () => {
                     </div>
 
                     <div>
-                      <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
-                        Email nhận mã OTP, hóa đơn &amp; giấy hẹn *
+                      <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1 truncate" title="Email nhận mã OTP, hóa đơn & giấy hẹn">
+                        Email nhận OTP &amp; giấy hẹn *
                       </label>
                       <input
                         type="email"
@@ -650,12 +646,13 @@ export const BookingForm = () => {
                 {/* KHUNG 2: VẤN ĐỀ SỨC KHỎE CẦN KHÁM */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-2.5">
                   <span className="font-bold text-blue-100 uppercase tracking-wider block text-[11px]">
-                    * 2. Vấn đề sức khỏe cần khám
+                    2. Vấn đề sức khỏe cần khám (Không bắt buộc)
                   </span>
 
                   <textarea
                     placeholder="Mô tả triệu chứng hoặc lý do khám... (VD: Đau tức ngực trái, khó thở khi gắng sức, hồi hộp tim đập nhanh, tăng huyết áp...)"
                     rows={2.5}
+                    maxLength={255}
                     value={reasonForVisit}
                     onChange={(e) => setReasonForVisit(e.target.value)}
                     className="w-full bg-white text-slate-800 font-semibold p-3 rounded-lg text-xs outline-none resize-none focus:ring-2 focus:ring-yellow-400"
