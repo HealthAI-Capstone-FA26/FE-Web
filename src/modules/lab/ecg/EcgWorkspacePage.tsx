@@ -40,6 +40,9 @@ export interface EcgWorkspacePageProps {
   defaultMode?: EcgViewMode;
   initialTaskId?: string;
   initialTasks?: LabTaskItem[];
+  encounterId?: string;
+  initialRecordingId?: string;
+  hideTaskSelector?: boolean;
   dateFilterMode?: 'today' | 'yesterday' | '7days' | 'all' | 'custom';
   customDate?: string;
   readOnly?: boolean;
@@ -55,6 +58,9 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   defaultMode = 'anomaly',
   initialTaskId,
   initialTasks,
+  encounterId,
+  initialRecordingId,
+  hideTaskSelector = false,
   dateFilterMode: externalDateFilterMode,
   customDate: externalCustomDate,
   readOnly = false,
@@ -84,9 +90,13 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         }
         return false;
       };
-      const scopedList = list.filter(
-        (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t)
-      );
+      const scopedList = list.filter((t) => {
+        if (encounterId) {
+          const taskEncounterId = t.orderItem?.order?.encounter?.encounterId;
+          return taskEncounterId === encounterId;
+        }
+        return Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t);
+      });
       const isEcg = (t: LabTaskItem) => {
         const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
         const name = (t.orderItem?.testType?.testName || '').toLowerCase();
@@ -99,7 +109,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
       };
       return [...scopedList.filter(isEcg)].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
     },
-    [isDoctorRole, user?.doctorId, user?.id],
+    [encounterId, isDoctorRole, user?.doctorId, user?.id],
   );
 
   const [tasks, setTasks] = useState<LabTaskItem[]>(() => (initialTasks ? filterEcgTasks(initialTasks) : []));
@@ -205,6 +215,12 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   useEffect(() => {
     setSelectedAnalysisId(null);
   }, [selectedId]);
+
+  useEffect(() => {
+    if (initialRecordingId && recordings.some((r) => r.id === initialRecordingId)) {
+      setSelectedId(initialRecordingId);
+    }
+  }, [initialRecordingId, recordings, setSelectedId]);
 
   const defaultAnalysis =
     detail?.currentAnalysis ?? detail?.latestAnalysis ?? detail?.analyses[0] ?? null;
@@ -381,6 +397,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   };
 
   const filteredTasks = useMemo(() => {
+    if (encounterId) return tasks;
+
     const toLocalDateKey = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const now = new Date();
@@ -405,7 +423,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
       if (dateFilterMode === 'custom') return key === customDate;
       return true;
     });
-  }, [tasks, dateFilterMode, customDate]);
+  }, [encounterId, tasks, dateFilterMode, customDate]);
 
   useEffect(() => {
     setTaskId((cur) => {
@@ -531,6 +549,19 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
               </span>
             )}
 
+            {hideTaskSelector && (
+              <button
+                type="button"
+                onClick={() => void loadEcgTasks()}
+                disabled={tasksLoading}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/90 font-medium cursor-pointer disabled:opacity-60"
+                title="Làm mới dữ liệu ECG"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${tasksLoading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Làm mới</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowShortcuts((s) => !s)}
@@ -543,7 +574,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
           </div>
         </div>
 
-        {/* Thanh chọn Bệnh nhân / Ca ECG cho KTV Lab & Bác sĩ */}
+        {/* Thanh chọn Bệnh nhân / Ca ECG cho KTV Lab & Bác sĩ (ẩn khi xem cố định theo ca khám trong EMR) */}
+        {!hideTaskSelector && (
         <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
             <label htmlFor="ecg-patient-task-select" className="font-semibold text-slate-600 shrink-0">
@@ -682,6 +714,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             </div>
           )}
         </div>
+        )}
       </header>
 
       {/* Bảng gợi ý phím tắt & công cụ đo */}
@@ -873,13 +906,14 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 />
               </div>
 
-              {/* CARD 1: AI Anomaly Detection */}
+              {/* CARD 1: AI Anomaly Detection / Review ECG gốc */}
               <EcgAnomalyChartCard
                 signalState={signalState}
                 analysis={currentAnalysis}
                 latestAnalysis={latestAnalysis}
-                anomalies={displayedAnomalies}
+                anomalies={viewMode === 'review' ? [] : displayedAnomalies}
                 pointAdjusted={pointAdjusted}
+                hideAiOverlay={viewMode === 'review'}
                 leadName={selectedLeads[0] ?? 'II'}
                 leadNames={selectedLeads}
                 overlayLeads={overlayLeads}
@@ -899,7 +933,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 onRetrySignal={retrySignal}
               />
 
-              {/* CARD 3 (Bảng sự kiện) + CARD 4 (Lịch sử chạy & Chạy lại AI) */}
+              {/* CARD 3 (Bảng sự kiện) + CARD 4 (Lịch sử chạy & Chạy lại AI) — chỉ hiện ở chế độ AI Anomaly */}
+              {viewMode !== 'review' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-7">
                   <EcgEventsTable
@@ -922,6 +957,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   />
                 </div>
               </div>
+              )}
             </>
           )}
         </div>

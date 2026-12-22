@@ -71,12 +71,14 @@ import { useAuth } from '../../context/AuthContext';
 export type DoctorDateFilterMode = 'today' | 'yesterday' | '7days' | 'all' | 'custom';
 
 export interface DoctorEMRViewProps {
+  selectedEncounterId?: string;
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
 }
 
 export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
+  selectedEncounterId,
   onNavigateTab,
   dateFilterMode = 'today',
   customDate,
@@ -100,7 +102,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   );
 
   const [selectedPatientId, setSelectedPatientId] = useState<string>(() => {
-    return localStorage.getItem('doctor_selected_patient_id') || globalLastSelectedPatientId || '';
+    return selectedEncounterId || localStorage.getItem('doctor_selected_patient_id') || globalLastSelectedPatientId || '';
   });
 
   const [isMedicalHistoryModalOpen, setIsMedicalHistoryModalOpen] = useState<boolean>(false);
@@ -162,23 +164,33 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
           setApiEncounters(data);
           if (data.length > 0) {
             setSelectedPatientId((prevId) => {
+              const desiredId =
+                selectedEncounterId ||
+                localStorage.getItem('doctor_selected_patient_id') ||
+                prevId;
               const matched = data.find(
                 (e) =>
-                  e.encounterId === prevId ||
-                  e.encounterCode === prevId ||
-                  e.patient?.patientCode === prevId
+                  e.encounterId === desiredId ||
+                  e.encounterCode === desiredId ||
+                  e.patient?.patientCode === desiredId
               );
               if (matched) return matched.encounterId;
+              // Nếu bác sĩ đã chọn đích danh 1 ca khám (VD từ danh sách bệnh nhân), không tự ghi đè về ca đầu tiên
+              if (desiredId) return desiredId;
               const nextId = data[0].encounterId;
               globalLastSelectedPatientId = nextId;
               localStorage.setItem('doctor_selected_patient_id', nextId);
               return nextId;
             });
           } else {
-            setSelectedPatientId('');
-            globalLastSelectedPatientId = '';
-            localStorage.removeItem('doctor_selected_patient_id');
-            setExistingTestOrders([]);
+            const desiredId =
+              selectedEncounterId || localStorage.getItem('doctor_selected_patient_id') || '';
+            if (!desiredId) {
+              setSelectedPatientId('');
+              globalLastSelectedPatientId = '';
+              localStorage.removeItem('doctor_selected_patient_id');
+              setExistingTestOrders([]);
+            }
           }
         }
       })
@@ -375,6 +387,13 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     setReloadCounter((prev) => prev + 1);
   };
 
+  // Đồng bộ tức thì khi prop selectedEncounterId thay đổi (chọn bệnh nhân mới từ Danh sách bệnh nhân)
+  useEffect(() => {
+    if (selectedEncounterId && selectedEncounterId !== selectedPatientId) {
+      handleSelectPatientId(selectedEncounterId);
+    }
+  }, [selectedEncounterId]);
+
   useEffect(() => {
     const handleStorage = () => {
       const val = localStorage.getItem('doctor_selected_patient_id');
@@ -508,16 +527,22 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   useEffect(() => {
     const keys = Object.keys(combinedPatientsMap);
     if (keys.length > 0) {
-      if (!selectedPatientId || !combinedPatientsMap[selectedPatientId]) {
+      if (!selectedPatientId) {
+        const firstKey = keys[0];
+        setSelectedPatientId(firstKey);
+        localStorage.setItem('doctor_selected_patient_id', firstKey);
+      } else if (!combinedPatientsMap[selectedPatientId]) {
         const matchedKey = keys.find(
           (k) =>
             combinedPatientsMap[k]?.patientCode === selectedPatientId ||
             combinedPatientsMap[k]?.encounterCode === selectedPatientId ||
             combinedPatientsMap[k]?.encounterId === selectedPatientId
         );
-        const firstKey = matchedKey || keys[0];
-        setSelectedPatientId(firstKey);
-        localStorage.setItem('doctor_selected_patient_id', firstKey);
+        // Chỉ chuẩn hóa key khi tìm thấy đúng bệnh nhân đang chọn; không bao giờ ghi đè sang bệnh nhân khác (keys[0])
+        if (matchedKey) {
+          setSelectedPatientId(matchedKey);
+          localStorage.setItem('doctor_selected_patient_id', matchedKey);
+        }
       }
     }
   }, [combinedPatientsMap, selectedPatientId]);
@@ -582,27 +607,54 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
           e.encounterId === selectedPatientId ||
           e.encounterCode === selectedPatientId ||
           e.patient?.patientCode === selectedPatientId
-      )?.encounterId);
+      )?.encounterId) ||
+      (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selectedPatientId)
+        ? selectedPatientId
+        : undefined);
 
     if (targetId) {
       const cached = encounterCacheRef.current[targetId] || globalEncounterCache[targetId];
       if (!cached) {
-        // Chưa có trong cache: hiển thị trạng thái tải sạch sẽ
+        // Chưa có trong cache: hiển thị trạng thái tải sạch sẽ (xóa dữ liệu bệnh nhân cũ)
         setIsLoadingOverview(true);
         setCaseOverview(null);
         setSelectedEncounterDetail(null);
         setCurrentAppointment(null);
         setPatientAllergiesState(null);
-        setExistingTestOrders([]);
-        setClinicalExamNote('');
+        setPatientPosition('');
+        setInspectionFindings('');
+        setPalpationFindings('');
+        setPercussionFindings('');
+        setAuscultationFindings('');
+        setClinicalNotes('');
         setPreliminaryDiag('');
       } else {
-        // Đã có trong cache: nạp ngay vào state nếu chưa có để không bị nháy rỗng
-        if (cached.caseOverview && !caseOverview) setCaseOverview(cached.caseOverview);
-        if (cached.encounterDetail && !selectedEncounterDetail) setSelectedEncounterDetail(cached.encounterDetail);
-        if (cached.allergies !== undefined && !patientAllergiesState) {
+        // Đã có trong cache: nạp ngay dữ liệu của targetId (ghi đè nếu state đang giữ dữ liệu của bệnh nhân trước đó)
+        setIsLoadingOverview(false);
+        if (cached.caseOverview && caseOverview?.encounter?.encounterId !== targetId) {
+          setCaseOverview(cached.caseOverview);
+        }
+        if (cached.encounterDetail && selectedEncounterDetail?.encounterId !== targetId) {
+          setSelectedEncounterDetail(cached.encounterDetail);
+        }
+        if (cached.allergies !== undefined) {
           const patId = cached.encounterDetail?.patientId || cached.caseOverview?.patient?.patientId || targetId;
-          setPatientAllergiesState({ patientId: patId, list: cached.allergies });
+          if (patientAllergiesState?.patientId !== patId) {
+            setPatientAllergiesState({ patientId: patId, list: cached.allergies });
+          }
+        }
+        if (cached.clinicalExam) {
+          setPatientPosition(cached.clinicalExam.patientPosition || '');
+          setInspectionFindings(cached.clinicalExam.inspectionFindings || '');
+          setPalpationFindings(cached.clinicalExam.palpationFindings || '');
+          setPercussionFindings(cached.clinicalExam.percussionFindings || '');
+          setAuscultationFindings(cached.clinicalExam.auscultationFindings || '');
+          setClinicalNotes(cached.clinicalExam.clinicalNotes || '');
+          setPreliminaryDiag(
+            cached.clinicalExam.preliminaryDiag ||
+              extractPrimaryInitialDiagnosisText(cached.caseOverview?.initialDiagnoses) ||
+              ''
+          );
         }
       }
 
@@ -989,12 +1041,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     const reqId = ++testOrderReqIdRef.current;
     try {
       setIsLoadingTestOrders(true);
-      const timeoutPromise = new Promise<TestOrderDetail[]>((resolve) =>
-        setTimeout(() => resolve([]), 6000)
-      );
-      const ordersPromise = testOrderService.getTestOrdersByEncounter(encounterId).catch(() => []);
       const [orders, invoices] = await Promise.all([
-        Promise.race([ordersPromise, timeoutPromise]),
+        testOrderService.getTestOrdersByEncounter(encounterId),
         invoiceService.findMany({ encounterId }).catch(() => []),
       ]);
 
@@ -1035,7 +1083,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     }
   };
 
-  // Đồng bộ phiếu chỉ định CLS khi activeEncounterId thay đổi (reset ngay phiếu cũ để tránh bóng ma)
+  // Đồng bộ phiếu chỉ định CLS khi activeEncounterId hoặc reloadCounter thay đổi
   useEffect(() => {
     setSubmitSuccessMsg(null);
     setSubmitErrorMsg(null);
@@ -1043,11 +1091,18 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     setExistingTestOrders([]);
 
     if (activeEncounterId) {
-      fetchEncounterTestOrders(activeEncounterId);
+      void fetchEncounterTestOrders(activeEncounterId);
     } else {
       testOrderReqIdRef.current++;
     }
-  }, [activeEncounterId]);
+  }, [activeEncounterId, reloadCounter]);
+
+  // Tự động đồng bộ lại danh sách phiếu chỉ định mỗi khi bác sĩ mở tab "Chỉ định xét nghiệm"
+  useEffect(() => {
+    if (activeSubTab === 'test_orders' && activeEncounterId) {
+      void fetchEncounterTestOrders(activeEncounterId);
+    }
+  }, [activeSubTab, activeEncounterId]);
 
   // Tự động tải hình ảnh xét nghiệm thực tế từ Timeline nếu có
   const [latestLabImage, setLatestLabImage] = useState<{ url: string; description?: string } | null>(null);

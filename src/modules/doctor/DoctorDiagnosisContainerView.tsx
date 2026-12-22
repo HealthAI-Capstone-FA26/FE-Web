@@ -8,12 +8,14 @@ import type { DoctorDateFilterMode } from './DoctorEMRView';
 export type DiagnosisSubTabId = 'diagnosis' | 'prescription';
 
 export interface DoctorDiagnosisContainerViewProps {
+  selectedEncounterId?: string;
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
 }
 
 export const DoctorDiagnosisContainerView: React.FC<DoctorDiagnosisContainerViewProps> = ({
+  selectedEncounterId,
   onNavigateTab,
   dateFilterMode,
   customDate,
@@ -90,6 +92,7 @@ export const DoctorDiagnosisContainerView: React.FC<DoctorDiagnosisContainerView
       {visitedSubTabs.has('diagnosis') && (
         <div className={activeSubTab === 'diagnosis' ? 'block' : 'hidden'}>
           <DoctorDiagnosisView
+            selectedEncounterId={selectedEncounterId}
             onNavigateTab={onNavigateTab}
             dateFilterMode={dateFilterMode}
             customDate={customDate}
@@ -101,6 +104,7 @@ export const DoctorDiagnosisContainerView: React.FC<DoctorDiagnosisContainerView
       {visitedSubTabs.has('prescription') && (
         <div className={activeSubTab === 'prescription' ? 'block' : 'hidden'}>
           <DoctorPrescriptionView
+            selectedEncounterId={selectedEncounterId}
             onNavigateTab={onNavigateTab}
             dateFilterMode={dateFilterMode}
             customDate={customDate}

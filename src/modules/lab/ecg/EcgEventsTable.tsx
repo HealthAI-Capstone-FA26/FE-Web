@@ -42,20 +42,14 @@ export const EcgEventsTable: React.FC<EcgEventsTableProps> = ({
           <h3 className="text-[14px] font-semibold text-slate-900">
             Danh sách sự kiện bất thường ({events.length})
           </h3>
-          <span
-            className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-              pointAdjusted
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : 'border-amber-200 bg-amber-50 text-amber-800'
-            }`}
-            title={
-              pointAdjusted
-                ? 'Các step AI dự đoán trong đoạn ground truth được mở rộng theo Point Adjustment.'
-                : 'API chưa cung cấp groundTruth; đang hiển thị các đoạn inference gốc.'
-            }
-          >
-            {pointAdjusted ? 'Point Adjustment' : 'Chưa có ground truth'}
-          </span>
+          {pointAdjusted && (
+            <span
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700"
+              title="Các step AI dự đoán trong đoạn ground truth được mở rộng theo Point Adjustment."
+            >
+              Point Adjustment
+            </span>
+          )}
         </div>
       </div>
 
