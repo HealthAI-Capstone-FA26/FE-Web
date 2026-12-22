@@ -77,6 +77,17 @@ function isEcgTask(task: LabTaskItem): boolean {
 
 const THRESHOLD_GAP_TOOLTIP =
   'Giá trị nằm trong khe hở giữa 2 dải ngưỡng — hệ thống BE không tự cảnh báo, bác sĩ cần tự đánh giá.';
+const MIN_OCR_AUTOFILL_CONFIDENCE = 70;
+
+function isAutoFillableBloodOcrField(field: LabOcrScanResult['fields'][number]): boolean {
+  return (
+    field.valueNumeric !== null &&
+    field.valueNumeric !== undefined &&
+    field.status !== 'rejected' &&
+    field.confidence >= MIN_OCR_AUTOFILL_CONFIDENCE &&
+    !field.issues.some((issue) => issue.code === 'VALUE_NOT_CONFIRMED_LOCALLY')
+  );
+}
 
 function renderThresholdGapBadge() {
   return (
@@ -774,13 +785,17 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       // Bỏ qua nếu KTV đã đóng modal, đổi ca bệnh nhân khác hoặc chọn ảnh mới trong lúc OCR đang chạy
       if (ocrRequestSeqRef.current !== seq) return;
 
-      const validFields = (res.fields || []).filter(
-        (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
-      );
+      const candidates = res.fields || [];
+      const validFields = candidates.filter(isAutoFillableBloodOcrField);
       if (validFields.length === 0) {
         setOcrScanResult(null);
         setParamValues({});
-        const msg = 'Không trích xuất được chỉ số hợp lệ nào từ ảnh phiếu. Vui lòng chụp lại rõ nét hơn.';
+        const hasCandidates = candidates.some(
+          (field) => field.valueNumeric !== null && field.valueNumeric !== undefined && field.status !== 'rejected'
+        );
+        const msg = hasCandidates
+          ? 'Các giá trị OCR chưa đủ tin cậy để tự điền. Vui lòng kiểm tra ảnh và chụp lại rõ hơn.'
+          : 'Không trích xuất được chỉ số hợp lệ nào từ ảnh phiếu. Vui lòng chụp lại rõ nét hơn.';
         showToast(msg, 'error');
         return;
       }
@@ -2319,12 +2334,29 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         }];
                       });
                       const validOcrFields = ocrScanResult
-                        ? ocrScanResult.fields.filter(
-                            (f) => f.valueNumeric !== null && f.valueNumeric !== undefined && f.status !== 'rejected'
-                          )
+                        ? ocrScanResult.fields.filter(isAutoFillableBloodOcrField)
                         : savedFields;
                       const patient = selectedTask.orderItem?.order?.encounter?.patient;
-                      const scanWarnings = (ocrScanResult?.issues || []).filter((i) => i.severity !== 'error');
+                      const unverifiedOcrFields = (ocrScanResult?.fields || []).filter(
+                        (field) =>
+                          field.valueNumeric !== null &&
+                          field.valueNumeric !== undefined &&
+                          field.status !== 'rejected' &&
+                          !isAutoFillableBloodOcrField(field)
+                      );
+                      const scanWarnings = (ocrScanResult?.issues || []).filter(
+                        (i) =>
+                          i.severity !== 'error' &&
+                          i.code !== 'LOW_CONFIDENCE' &&
+                          i.code !== 'VALUE_NOT_CONFIRMED_LOCALLY'
+                      );
+                      if (unverifiedOcrFields.length > 0) {
+                        scanWarnings.unshift({
+                          severity: 'warning',
+                          code: 'UNVERIFIED_VALUES_EXCLUDED',
+                          message: `Không tự điền ${unverifiedOcrFields.length} giá trị (${[...new Set(unverifiedOcrFields.map((field) => field.parameterCode))].join(', ')}) vì confidence dưới ${MIN_OCR_AUTOFILL_CONFIDENCE}% hoặc không xác minh được trên đúng dòng.`,
+                        });
+                      }
 
                       return (
                         <div className="space-y-4">
@@ -2486,7 +2518,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                               <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                                                 <span>{field.parameterName || param?.parameterName || field.parameterCode}</span>
                                                 {field.status === 'needs_review' && (
-                                                  <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                                  <span
+                                                    title={field.issues.map((issue) => issue.message).join('\n') || 'Giá trị cần được xác minh.'}
+                                                    className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"
+                                                  >
                                                     Cần đối chiếu
                                                   </span>
                                                 )}
