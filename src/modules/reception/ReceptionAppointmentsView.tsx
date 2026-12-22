@@ -44,7 +44,12 @@ import {
 import { patientService } from '../../services/patient/patient.service';
 import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
 import { consentService } from '../../services/consent/consent.service';
-import { formatTicketCode, getLocalDateString } from '../../utils/booking.utils';
+import {
+  evaluateCheckInWindow,
+  formatSlotTimeRange,
+  formatTicketCode,
+  getLocalDateString,
+} from '../../utils/booking.utils';
 
 type DatePreset = 'today' | 'tomorrow' | 'this_week' | 'all' | 'custom';
 
@@ -52,6 +57,13 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  // Cập nhật đồng hồ định kỳ 30s để nút "Chưa tới giờ" tự mở sang "Check-in" khi tới khung giờ
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Filter States
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -1057,21 +1069,26 @@ export const ReceptionAppointmentsView: React.FC = () => {
                             }
 
                             if (((isConfirmed && !isFollowUp) || (isFollowUp && isPending)) && !app.queueTicket) {
-                              const todayStr = getLocalDateString();
-                              const appDateStr = (app.appointmentDate || '').slice(0, 10);
-                              const isToday = appDateStr === todayStr;
+                              const checkInWindow = evaluateCheckInWindow(app, new Date(nowTick));
+                              const isTooEarly = checkInWindow === 'too_early';
+                              const slotRange = app.slot
+                                ? formatSlotTimeRange(app.slot.slotStartTime, app.slot.slotEndTime)
+                                : '';
                               return (
                                 <button
                                   type="button"
-                                  onClick={() => isToday && handleCheckInAppointment(app)}
-                                  disabled={isProcessing || !isToday}
-                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none ${isToday
-                                      ? 'text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-50'
-                                      : 'text-slate-400 bg-slate-100 cursor-not-allowed border border-slate-200 opacity-60'
-                                    }`}
+                                  onClick={() => !isTooEarly && handleCheckInAppointment(app)}
+                                  disabled={isProcessing || isTooEarly}
+                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 ${
+                                    !isTooEarly
+                                      ? 'text-white bg-emerald-600 hover:bg-emerald-700 border-none cursor-pointer disabled:opacity-50'
+                                      : 'text-slate-500 bg-slate-100 cursor-not-allowed border border-slate-200'
+                                  }`}
                                   title={
-                                    !isToday
-                                      ? `Chỉ tiếp nhận check-in trong ngày hôm nay (ngày hẹn: ${formatDateDisplay(app.appointmentDate)})`
+                                    isTooEarly
+                                      ? slotRange
+                                        ? `Chưa đến giờ khám của lịch hẹn (${slotRange}, ngày ${formatDateDisplay(app.appointmentDate)})`
+                                        : `Chưa đến ngày hẹn (${formatDateDisplay(app.appointmentDate)})`
                                       : isFollowUp
                                         ? 'Check-in đối chiếu CCCD + SĐT và lập hoá đơn phí tái khám'
                                         : 'Tiếp nhận bệnh nhân & cấp số thứ tự vào hàng chờ khám'
@@ -1079,10 +1096,12 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                 >
                                   {isProcessing ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : isTooEarly ? (
+                                    <Clock className="w-3.5 h-3.5" />
                                   ) : (
                                     <UserCheck className="w-3.5 h-3.5" />
                                   )}
-                                  <span>{isToday ? 'Check-in' : 'Chưa đến ngày'}</span>
+                                  <span>{isTooEarly ? 'Chưa tới giờ' : 'Check-in'}</span>
                                 </button>
                               );
                             }
