@@ -214,7 +214,27 @@ export function toTypedEventData(raw: unknown): TypedTimelineEventData {
 }
 
 export function buildIndexedEvents(timeline: TimelineEvent[]): IndexedTimelineEvent[] {
-  return timeline.map((event, idx) => {
+  const aiAnalysisEvents = timeline.filter((ev) => ev.type === 'ecg_ai_analysis');
+  const aiRecordingIds = new Set(
+    aiAnalysisEvents
+      .map((ev) => {
+        const d = ev.data as Record<string, any> | undefined;
+        return d?.recordingId || d?.ecgRecordingId || null;
+      })
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  );
+  const hasAnyAiAnalysis = aiAnalysisEvents.length > 0;
+
+  const filteredTimeline = timeline.filter((ev) => {
+    if (ev.type !== 'ecg_recording') return true;
+    if (!hasAnyAiAnalysis) return true;
+    if (aiRecordingIds.size === 0) return false;
+    const d = ev.data as Record<string, any> | undefined;
+    const recId = d?.recordingId || d?.ecgRecordingId || d?.id;
+    return typeof recId === 'string' ? !aiRecordingIds.has(recId) : false;
+  });
+
+  return filteredTimeline.map((event, idx) => {
     const meta = TIMELINE_TYPE_META[event.type];
     return {
       key: `${event.type}-${event.occurredAt}-${idx}`,

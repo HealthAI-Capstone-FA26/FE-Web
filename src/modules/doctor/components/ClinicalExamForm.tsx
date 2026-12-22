@@ -29,6 +29,7 @@ import {
   extractPrimaryInitialDiagnosisText,
 } from '../../../services/doctor';
 import { icd10Service } from '../../../services/icd10/icd10.service';
+import { Modal } from '../../../components/common/Modal';
 
 export interface DynamicAiDiagnosis {
   id: string;
@@ -109,6 +110,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
 }) => {
   const [isSavingExam, setIsSavingExam] = useState(false);
   const [isCompletingExam, setIsCompletingExam] = useState(false);
+  const [showCompleteConfirmModal, setShowCompleteConfirmModal] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
   const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
   const [icd10Search, setIcd10Search] = useState('');
@@ -415,25 +417,42 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
     }
   };
 
-  const handleCompleteClinicalExam = async () => {
+  const handleRequestCompleteClinicalExam = () => {
     if (!encounterId) return;
     const missingErrors = getMissingExamFields();
     if (missingErrors.length > 0) {
       setSaveErrorMsg(`Chưa thể hoàn tất khám. Vui lòng bổ sung: ${missingErrors.join('; ')}.`);
       return;
     }
+    setSaveErrorMsg(null);
+    setShowCompleteConfirmModal(true);
+  };
+
+  const handleCompleteClinicalExam = async () => {
+    if (!encounterId) return;
+    const missingErrors = getMissingExamFields();
+    if (missingErrors.length > 0) {
+      setShowCompleteConfirmModal(false);
+      setSaveErrorMsg(`Chưa thể hoàn tất khám. Vui lòng bổ sung: ${missingErrors.join('; ')}.`);
+      return;
+    }
 
     const saved = await handleSaveOnlyClinicalExam();
-    if (!saved) return;
+    if (!saved) {
+      setShowCompleteConfirmModal(false);
+      return;
+    }
 
     setIsCompletingExam(true);
     setSaveSuccessMsg(null);
     setSaveErrorMsg(null);
     try {
       await clinicalExamService.completeClinicalExamination(encounterId);
+      setShowCompleteConfirmModal(false);
       setSaveSuccessMsg('Đã hoàn tất khám lâm sàng. Phiếu khám và chẩn đoán sơ bộ đã được khóa; có thể chuyển sang chỉ định.');
       onExamSaved?.();
     } catch (err: any) {
+      setShowCompleteConfirmModal(false);
       const msg = err?.data?.message || err?.message || 'Không thể hoàn tất khám lâm sàng';
       setSaveErrorMsg(`Lỗi hoàn tất khám: ${msg}`);
     } finally {
@@ -474,7 +493,7 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
               </button>
               <button
                 type="button"
-                onClick={handleCompleteClinicalExam}
+                onClick={handleRequestCompleteClinicalExam}
                 disabled={isSavingExam || isCompletingExam || !encounterId}
                 className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
                 title="Hoàn tất để chuyển sang chỉ định"
@@ -733,6 +752,58 @@ export const ClinicalExamForm: React.FC<ClinicalExamFormProps> = ({
           </div>
         </>
       )}
+
+      <Modal
+        isOpen={showCompleteConfirmModal}
+        onClose={() => {
+          if (!isSavingExam && !isCompletingExam) {
+            setShowCompleteConfirmModal(false);
+          }
+        }}
+        title="Xác nhận hoàn tất khám lâm sàng"
+        maxWidth="md"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={isSavingExam || isCompletingExam}
+              onClick={() => setShowCompleteConfirmModal(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              Kiểm tra lại
+            </button>
+            <button
+              type="button"
+              disabled={isSavingExam || isCompletingExam}
+              onClick={handleCompleteClinicalExam}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-xs"
+            >
+              {isSavingExam || isCompletingExam ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
+              <span>{isSavingExam || isCompletingExam ? 'Đang hoàn tất...' : 'Xác nhận hoàn tất khám'}</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5">
+            <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold">Lưu ý quan trọng trước khi xác nhận</p>
+              <p>
+                Sau khi hoàn tất khám, toàn bộ <strong>phiếu khám lâm sàng</strong> và{' '}
+                <strong>chẩn đoán sơ bộ</strong> sẽ được khóa vĩnh viễn và <strong>không thể chỉnh sửa lại</strong>.
+              </p>
+            </div>
+          </div>
+          <p>
+            Hệ thống sẽ tự động lưu các nội dung bạn vừa nhập và mở bước <strong>Chỉ định cận lâm sàng</strong> cho ca khám này. Bạn có chắc chắn muốn tiếp tục?
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 };

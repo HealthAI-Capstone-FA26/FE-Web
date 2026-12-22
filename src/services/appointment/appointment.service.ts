@@ -82,6 +82,17 @@ export interface GuestBookingPayload {
   priority?: 'normal' | 'urgent' | 'emergency';
 }
 
+export interface GuestRequestOtpResponse {
+  message: string;
+  email: string;
+}
+
+export interface GuestVerifyOtpPayload {
+  phoneNumber: string;
+  otp: string;
+  email?: string;
+}
+
 export interface GuestPaymentStatusResponse {
   appointmentId: string;
   appointmentCode: string;
@@ -336,12 +347,20 @@ export const appointmentService = {
     return res;
   },
 
-  // Khách vãng lai (Guest) đặt lịch trả trước (không OTP): trả về pending + invoice + QR + accessToken
-  async guestBook(payload: GuestBookingPayload): Promise<OnlineBookingResponse> {
+  // Bước 1 (Guest): Gửi thông tin đặt lịch + email để nhận mã OTP xác thực qua email
+  async guestRequestOtp(payload: GuestBookingPayload): Promise<GuestRequestOtpResponse> {
     const { departmentId, ...rest } = payload as any;
-    const res = await apiFetch<OnlineBookingResponse>('/appointments/guest', {
+    return apiFetch<GuestRequestOtpResponse>('/appointments/guest/request-otp', {
       method: 'POST',
       body: JSON.stringify(rest),
+    });
+  },
+
+  // Bước 2 (Guest): Xác thực OTP -> tạo lịch pending, invoice, QR PayOS + accessToken
+  async guestVerifyOtp(payload: GuestVerifyOtpPayload): Promise<OnlineBookingResponse> {
+    const res = await apiFetch<OnlineBookingResponse>('/appointments/guest/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
     this.invalidateCache();
     return res;

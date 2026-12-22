@@ -191,6 +191,7 @@ export const DoctorWorkspaceView: React.FC = () => {
       icon: Stethoscope,
       component: (
         <DoctorEMRView
+          selectedEncounterId={selectedPatientId}
           onNavigateTab={handleNavigateTab}
           dateFilterMode={dateFilterMode}
           customDate={customDate}
@@ -203,13 +204,14 @@ export const DoctorWorkspaceView: React.FC = () => {
       icon: FileText,
       component: (
         <DoctorDiagnosisContainerView
+          selectedEncounterId={selectedPatientId}
           onNavigateTab={handleNavigateTab}
           dateFilterMode={dateFilterMode}
           customDate={customDate}
         />
       )
     }
-  ], [handleNavigateTab, dateFilterMode, customDate]);
+  ], [selectedPatientId, handleNavigateTab, dateFilterMode, customDate]);
 
   // Cụm lọc ngày nhỏ gọn đặt ngay cạnh nút "Làm mới"
   const dateFilterAction = (

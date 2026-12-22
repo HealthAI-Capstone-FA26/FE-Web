@@ -40,7 +40,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
       setPhoneNumber('');
       setReasonForVisit(
         appointment.reasonForVisit ||
-          (appointment.appointmentType === 'follow_up' ? 'Tái khám theo lịch hẹn của bác sĩ' : ''),
+        (appointment.appointmentType === 'follow_up' ? 'Tái khám theo lịch hẹn của bác sĩ' : ''),
       );
       setSymptoms('');
       setConsentAccepted(true);
@@ -56,8 +56,11 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
       setErrorMsg('Vui lòng nhập đủ Số CCCD và Số điện thoại bệnh nhân để đối chiếu.');
       return;
     }
-    if (!reasonForVisit.trim()) {
-      setErrorMsg('Vui lòng nhập lý do khám.');
+    const trimmedReason = reasonForVisit.trim();
+    const isUnfilledReason =
+      !trimmedReason || trimmedReason.toLowerCase() === 'chưa điền';
+    if (isUnfilledReason) {
+      setErrorMsg('Phải hỏi bệnh nhân lý do tới khám và cập nhật trước khi check-in.');
       return;
     }
     if (!consentAccepted) {
@@ -74,11 +77,11 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
         counterNumber: counterNumber || undefined,
         ...(!isFollowUp
           ? {
-              reasonForVisit: reasonForVisit.trim(),
-              symptoms: symptoms.trim() || undefined,
-              consentAccepted,
-              consentSignatureType: 'checkbox_click',
-            }
+            reasonForVisit: reasonForVisit.trim(),
+            symptoms: symptoms.trim() || undefined,
+            consentAccepted,
+            consentSignatureType: 'checkbox_click',
+          }
           : {}),
       });
 
@@ -201,10 +204,22 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
             required
             maxLength={255}
             value={reasonForVisit}
-            onChange={(e) => setReasonForVisit(e.target.value)}
+            onChange={(e) => {
+              setReasonForVisit(e.target.value);
+              if (errorMsg) setErrorMsg(null);
+            }}
             placeholder="Lý do đến khám..."
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+            className={`w-full rounded-xl border px-3 py-2 text-xs text-slate-800 focus:outline-none ${
+              reasonForVisit.trim().toLowerCase() === 'chưa điền'
+                ? 'border-amber-400 bg-amber-50/40 focus:border-amber-500'
+                : 'border-slate-300 focus:border-blue-500'
+            }`}
           />
+          {reasonForVisit.trim().toLowerCase() === 'chưa điền' && (
+            <p className="mt-1 text-[11px] font-semibold text-amber-700">
+              Bệnh nhân chưa điền lý do khám khi đặt lịch — vui lòng hỏi bệnh nhân và cập nhật trước khi check-in.
+            </p>
+          )}
         </div>
 
         <div>
