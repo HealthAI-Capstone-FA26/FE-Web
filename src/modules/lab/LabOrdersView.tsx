@@ -2031,22 +2031,27 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
             <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Trạng thái:</span>
             {[
-              { key: 'ALL', label: 'Tất cả ca' },
-              { key: 'ready', label: '📥 Chờ thực hiện' },
-              { key: 'in_progress', label: '⚙️ Đang thực hiện' },
-              { key: 'completed', label: '✅ Đã có kết quả EMR' },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => setStatusFilter(tab.key)}
-                className={`px-3 py-1.2 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${statusFilter === tab.key
-                  ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+              { key: 'ALL', label: 'Tất cả ca', icon: null, iconCls: '' },
+              { key: 'ready', label: 'Chờ thực hiện', icon: Clock, iconCls: 'text-amber-500' },
+              { key: 'in_progress', label: 'Đang thực hiện', icon: FlaskConical, iconCls: 'text-blue-500' },
+              { key: 'completed', label: 'Đã có kết quả EMR', icon: CheckCircle2, iconCls: 'text-emerald-500' },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const isActive = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl transition-all shrink-0 border cursor-pointer ${isActive
+                    ? 'bg-slate-800 text-white border-slate-800 shadow-2xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                >
+                  {Icon && <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : tab.iconCls}`} />}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Search Box */}
@@ -3563,7 +3568,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                             </div>
                           </div>
                         </div>
-                      ) : (
+                      ) : !isEchoTask(selectedTask) ? (
                         <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <label className="block font-extrabold text-slate-800 text-xs">
@@ -3624,7 +3629,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           </div>
                         )}
                         </div>
-                      )}
+                      ) : null}
                         </>
                       )}
                     </>
