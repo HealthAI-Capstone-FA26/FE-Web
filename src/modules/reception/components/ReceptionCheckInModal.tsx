@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { UserCheck, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
+import { UserCheck, AlertCircle, Loader2 } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import {
   appointmentService,
   type AppointmentItem,
 } from '../../../services/appointment/appointment.service';
+import { consentService, type ConsentItem, type ConsentPolicyItem } from '../../../services/consent/consent.service';
 import type { InvoiceData } from '../../../services/payment/invoice.service';
 import type { IntakeData } from './ReceptionIntakeModal';
 
@@ -30,7 +31,9 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [reasonForVisit, setReasonForVisit] = useState('');
   const [symptoms, setSymptoms] = useState('');
-  const [consentAccepted, setConsentAccepted] = useState(true);
+  const [aiPolicies, setAiPolicies] = useState<ConsentPolicyItem[]>([]);
+  const [activeConsents, setActiveConsents] = useState<ConsentItem[]>([]);
+  const [selectedPolicyIds, setSelectedPolicyIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -43,8 +46,27 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
         (appointment.appointmentType === 'follow_up' ? 'Tái khám theo lịch hẹn của bác sĩ' : ''),
       );
       setSymptoms('');
-      setConsentAccepted(true);
+      setAiPolicies([]);
+      setActiveConsents([]);
+      setSelectedPolicyIds([]);
       setErrorMsg(null);
+      if (appointment.patientId) {
+        Promise.all([
+          consentService.getEffectivePolicies(),
+          consentService.getConsents({ patientId: appointment.patientId, status: 'active' }),
+        ])
+          .then(([policies, consents]) => {
+            setAiPolicies(
+              policies.filter((policy) =>
+                ['ai_assisted_analysis', 'ai_model_training'].includes(policy.policyType),
+              ),
+            );
+            setActiveConsents(consents);
+          })
+          .catch((error) => {
+            console.warn('Không thể tải trạng thái consent AI:', error);
+          });
+      }
     }
   }, [isOpen, appointment]);
 
@@ -63,11 +85,6 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
       setErrorMsg('Phải hỏi bệnh nhân lý do tới khám và cập nhật trước khi check-in.');
       return;
     }
-    if (!consentAccepted) {
-      setErrorMsg('Vui lòng xác nhận bệnh nhân đồng ý các chính sách khám chữa bệnh bắt buộc.');
-      return;
-    }
-
     setSubmitting(true);
     setErrorMsg(null);
     try {
@@ -79,8 +96,10 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           ? {
             reasonForVisit: reasonForVisit.trim(),
             symptoms: symptoms.trim() || undefined,
-            consentAccepted,
-            consentSignatureType: 'checkbox_click',
+            consents: aiPolicies
+              .filter((policy) => selectedPolicyIds.includes(policy.policyId))
+              .filter((policy) => !activeConsents.some((consent) => consent.policyId === policy.policyId))
+              .map((policy) => ({ policyId: policy.policyId, accepted: true })),
           }
           : {}),
       });
@@ -101,7 +120,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
             insuranceNumber: appointment.patient?.insuranceNumber || undefined,
           },
           consents: {
-            policyIds: [],
+            policyIds: selectedPolicyIds,
             signatureType: 'checkbox_click',
             witnessedAtCounter: true,
           },
@@ -157,7 +176,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           <div className="text-[11px] text-slate-600">
             {isFollowUp
               ? 'Đối chiếu CCCD + SĐT, ghi nhận lý do tái khám & đồng thuận để tạo hóa đơn thu phí tại quầy.'
-              : 'Đối chiếu CCCD + SĐT của người đến khám và xác nhận đồng ý chính sách để chuyển thẳng sang đo sinh hiệu.'}
+              : 'Đối chiếu CCCD + SĐT của người đến khám để chuyển thẳng sang đo sinh hiệu.'}
           </div>
         </div>
 
@@ -233,18 +252,48 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           />
         </div>
 
-        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={consentAccepted}
-            onChange={(e) => setConsentAccepted(e.target.checked)}
-            className="mt-0.5 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
-          />
-          <span className="text-xs text-emerald-900 font-medium">
-            <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-emerald-600" />
-            Bệnh nhân đồng ý các chính sách bắt buộc (xử lý dữ liệu y tế &amp; đồng thuận khám chữa bệnh)
-          </span>
-        </label>
+        {!isFollowUp && (
+          <div className="rounded-xl border border-teal-200 bg-teal-50/60 p-3 space-y-2">
+            <p className="text-xs font-semibold text-slate-700">
+              Consent sử dụng AI (không bắt buộc)
+            </p>
+            {aiPolicies.map((policy) => {
+              const isActive = activeConsents.some((consent) => consent.policyId === policy.policyId);
+              const isSelected = isActive || selectedPolicyIds.includes(policy.policyId);
+              const label = policy.policyType === 'ai_assisted_analysis'
+                ? 'Đồng ý phân tích lâm sàng bằng AI'
+                : 'Đồng ý dùng dữ liệu để huấn luyện/cải tiến AI';
+              return (
+                <label key={policy.policyId} className="flex items-start gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={isSelected}
+                    disabled={isActive}
+                    onChange={(event) => {
+                      setSelectedPolicyIds((current) =>
+                        event.target.checked
+                          ? [...current, policy.policyId]
+                          : current.filter((id) => id !== policy.policyId),
+                      );
+                    }}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    {label}
+                    {isActive && (
+                      <span className="ml-1 font-semibold text-emerald-700">
+                        (đã ký đến {new Date(activeConsents.find((consent) => consent.policyId === policy.policyId)!.expiresAt).toLocaleDateString('vi-VN')})
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+            {aiPolicies.length === 0 && (
+              <p className="text-[11px] text-slate-500">Không có consent AI cần ký.</p>
+            )}
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
           <button

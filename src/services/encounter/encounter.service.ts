@@ -86,9 +86,10 @@ export interface EncounterItem {
   }>;
   consents?: Array<{
     consentId: string;
-    consentType: string;
+    policyId: string;
     status: string;
-    agreedAt: string;
+    signedAt: string;
+    expiresAt: string;
   }>;
 }
 

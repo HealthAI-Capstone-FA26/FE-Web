@@ -270,7 +270,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       consentService.getEffectivePolicies()
         .then((fetchedPolicies) => {
           setPolicies(fetchedPolicies);
-          setSelectedPolicyIds(fetchedPolicies.map((p) => p.policyId));
+          setSelectedPolicyIds([]);
         })
         .catch((err) => console.warn('Lỗi tải danh sách policy:', err));
 
@@ -1627,33 +1627,32 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
             </div>
           </div>
 
-          {/* KHỐI CAM KẾT ĐỒNG Ý Y TẾ & CHỮ KÝ ĐIỆN TỬ (CONSENT) */}
+          {/* Consent tùy chọn cho các tính năng AI */}
           <div className="p-3.5 bg-gradient-to-br from-teal-50/60 to-emerald-50/40 rounded-2xl border border-teal-200/90 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <FileCheck2 className="w-4 h-4 text-teal-700" />
                 <span className="font-bold text-slate-800 text-xs">
-                  Giấy Cam Kết Đồng Ý Y Tế & Chữ Ký Điện Tử (Consent):
+                  Đồng ý sử dụng tính năng AI (không bắt buộc):
                 </span>
-                <span className="text-rose-500">*</span>
               </div>
               {activeConsents.length > 0 ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>Đã có {activeConsents.length} cam kết còn hiệu lực</span>
+                  <span>Đã có {activeConsents.length} consent còn hiệu lực</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                   <AlertCircle className="w-3 h-3 text-amber-600" />
-                  <span>Cần xác nhận ký tại quầy</span>
+                  <span>Có thể chọn hoặc bỏ qua</span>
                 </span>
               )}
             </div>
 
-            {/* Danh sách các khoản cam kết (chỉ hiển thị 2 tuỳ chọn AI; 4 điều khoản cơ bản mặc định chọn) */}
+            {/* Consent AI được chọn riêng, không ảnh hưởng tới quy trình khám. */}
             <div className="space-y-1.5 bg-white p-3 rounded-xl border border-slate-200/80">
               <span className="text-[11px] font-semibold text-slate-700 block mb-1">
-                Tuỳ chọn đồng ý sử dụng AI (các điều khoản khám & bảo mật dữ liệu cơ bản mặc định được áp dụng):
+                Bạn có thể chọn một hoặc cả hai mục dưới đây:
               </span>
               {policies.length === 0 ? (
                 <div className="text-[11px] text-slate-400 italic py-1">Đang tải danh sách điều khoản y tế...</div>
@@ -1667,10 +1666,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       p.policyCode === 'CONSENT-AI-TRAINING-V1'
                   )
                   .map((p) => {
-                    const isChecked = selectedPolicyIds.includes(p.policyId);
                     const hasActive = activeConsents.some(
-                      (ac) => ac.policyId === p.policyId || ac.policy?.policyType === p.policyType
+                      (ac) => ac.policyId === p.policyId
                     );
+                    const isChecked = hasActive || selectedPolicyIds.includes(p.policyId);
 
                     const labelText =
                       p.policyType === 'ai_assisted_analysis' || p.policyCode === 'CONSENT-AI-ANALYSIS-V1'
@@ -1682,6 +1681,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                         <input
                           type="checkbox"
                           checked={isChecked}
+                          disabled={hasActive}
                           onChange={(e) => {
                             if (e.target.checked) {
                               setSelectedPolicyIds((prev) => [...prev, p.policyId]);
@@ -1689,7 +1689,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                               setSelectedPolicyIds((prev) => prev.filter((id) => id !== p.policyId));
                             }
                           }}
-                          className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer disabled:cursor-not-allowed"
                         />
                         <div className="flex-1 flex items-center justify-between">
                           <span className={`font-semibold ${isChecked ? 'text-slate-800' : 'text-slate-500'}`}>
@@ -1697,7 +1697,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                           </span>
                           {hasActive && (
                             <span className="ml-2 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 shrink-0">
-                              ✓ Đã ký
+                              ✓ Đã ký đến {new Date(activeConsents.find((c) => c.policyId === p.policyId)!.expiresAt).toLocaleDateString('vi-VN')}
                             </span>
                           )}
                         </div>
