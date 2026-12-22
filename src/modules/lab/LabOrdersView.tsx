@@ -75,8 +75,8 @@ function isEcgTask(task: LabTaskItem): boolean {
   return /điện tâm đồ|electrocardiogram|ecg|ecg monitoring|\becg\b/.test(text);
 }
 
-const THRESHOLD_GAP_TOOLTIP =
-  'Giá trị nằm trong khe hở giữa 2 dải ngưỡng — hệ thống BE không tự cảnh báo, bác sĩ cần tự đánh giá.';
+const UNKNOWN_THRESHOLD_TOOLTIP =
+  'Không có dải ngưỡng áp dụng hoặc giá trị không khớp dải nào; hệ thống chưa thể kết luận bình thường hay bất thường.';
 const MIN_OCR_AUTOFILL_CONFIDENCE = 70;
 
 function isAutoFillableBloodOcrField(field: LabOcrScanResult['fields'][number]): boolean {
@@ -89,14 +89,14 @@ function isAutoFillableBloodOcrField(field: LabOcrScanResult['fields'][number]):
   );
 }
 
-function renderThresholdGapBadge() {
+function renderUnknownThresholdBadge() {
   return (
     <span
-      title={THRESHOLD_GAP_TOOLTIP}
+      title={UNKNOWN_THRESHOLD_TOOLTIP}
       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-slate-100 text-slate-700 border-slate-300"
     >
       <Info className="w-3 h-3 shrink-0 text-amber-600" />
-      <span>Nằm ngoài khoảng bình thường</span>
+      <span>Không xác định</span>
     </span>
   );
 }
@@ -1037,7 +1037,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setViewModalTab('result');
     setIsViewResultModalOpen(true);
     try {
-      const result = await labResultService.getLabResultByTaskId(task.labTaskId);
+      const rawResult = await labResultService.getLabResultByTaskId(task.labTaskId);
+      const attachments = await labResultService.getAttachments(rawResult.labResultId);
+      const result = { ...rawResult, attachments };
       setViewingResult(result);
       populateEditData(task, result);
     } catch (err: any) {
@@ -1363,15 +1365,16 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
               .filter((att) => att.fileType === 'image' || /\.(jpg|jpeg|png|webp|gif|svg)/i.test(att.fileUrl))
               .map((att) => att.attachmentId)
           : [];
+        const includesNewImage = selectedFiles.some(
+          (file) => file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(file.name)
+        );
         const echoDesc =
           isEchoTask(selectedTask) && echoClassifyResult
             ? `Loại ảnh: ${echoClassifyResult.category} • Độ tin cậy: ${Math.round((Number(echoClassifyResult.confidence) || 0) * 100)}%`
             : undefined;
         const uploaded = await uploadLabAttachments(result.labResultId, selectedFiles, false, echoDesc);
-        if (uploaded.length > 0 && oldImageAttachmentIds.length > 0) {
-          await Promise.all(
-            oldImageAttachmentIds.map((attId) => labResultService.deleteAttachment(attId).catch(() => null))
-          );
+        if (uploaded.length > 0 && includesNewImage && oldImageAttachmentIds.length > 0) {
+          await Promise.all(oldImageAttachmentIds.map((attId) => labResultService.deleteAttachment(attId)));
         }
       }
 
@@ -1419,7 +1422,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         if (isPositiveNegative) {
           deviationText = isPositive ? 'Dương tính (Bất thường)' : 'Âm tính (Bình thường)';
         } else if (isNumeric && !isServerAbnormal && evalRes.noMatchingBand) {
-          deviationText = 'Nằm ngoài khoảng bình thường';
+          deviationText = 'Không xác định';
         }
 
         return {
@@ -2587,10 +2590,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                             <td className="p-2.5">
                                               {isCleared ? (
                                                 <span className="text-[11px] text-amber-700 italic font-semibold">Cần nhập số</span>
-                                              ) : !alert && bands.length === 0 ? (
-                                                <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
-                                              ) : !alert && evalRes.noMatchingBand ? (
-                                                renderThresholdGapBadge()
+                                              ) : !alert?.isAbnormal && bands.length === 0 ? (
+                                                editedVal !== undefined ? (
+                                                  renderUnknownThresholdBadge()
+                                                ) : (
+                                                  <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                                )
+                                              ) : !alert?.isAbnormal && evalRes.noMatchingBand ? (
+                                                renderUnknownThresholdBadge()
                                               ) : (
                                                 <span
                                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
@@ -2922,11 +2929,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                               <td className="p-2.5">
                                                 {isNumeric ? (
                                                   bands.length === 0 ? (
-                                                    <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                                    numVal !== undefined ? (
+                                                      renderUnknownThresholdBadge()
+                                                    ) : (
+                                                      <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                                    )
                                                   ) : numVal === undefined ? (
                                                     <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
                                                   ) : evalRes.noMatchingBand ? (
-                                                    renderThresholdGapBadge()
+                                                    renderUnknownThresholdBadge()
                                                   ) : (
                                                     <span
                                                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
@@ -3323,11 +3334,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                       <td className="p-2.5">
                                         {isNumeric ? (
                                           bands.length === 0 ? (
-                                            <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                            numVal !== undefined ? (
+                                              renderUnknownThresholdBadge()
+                                            ) : (
+                                              <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                            )
                                           ) : numVal === undefined ? (
                                             <span className="text-[11px] text-slate-400 italic">Chưa nhập số</span>
                                           ) : evalRes.noMatchingBand ? (
-                                            renderThresholdGapBadge()
+                                            renderUnknownThresholdBadge()
                                           ) : (
                                             <span
                                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[currentRisk]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
@@ -3446,6 +3461,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               : 'Nhấp để chọn tối đa 3 ảnh / tệp tin tải lên'}
                           </span>
                           <span className="text-[10px] text-slate-400">PNG, JPG, PDF tối đa 50MB/tệp</span>
+                          {editingResultId && (
+                            <span className="text-[10px] text-amber-700 font-semibold">
+                              Khi lưu ảnh mới, ảnh đính kèm cũ sẽ được thay thế; PDF mới được bổ sung riêng.
+                            </span>
+                          )}
                         </label>
                         {selectedFiles.length > 0 && (
                           <div className="space-y-1.5 pt-1">
@@ -4072,6 +4092,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 {viewingResult.values && viewingResult.values.length > 0 && (() => {
                   const patient = selectedTask?.orderItem?.order?.encounter?.patient;
                   let hasQualitative = false;
+                  let unknownCount = 0;
                   const abnormalItems = viewingResult.values.filter((v) => {
                     const alertItem = v.labResultAlerts?.[0];
                     const taskParam = selectedTask?.orderItem?.testType?.labResultParameters?.find(
@@ -4097,6 +4118,9 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     const bands = resolveApplicableThresholdBands(rawThresholds, patient);
                     const numVal = v.valueNumeric !== null && v.valueNumeric !== undefined ? Number(v.valueNumeric) : undefined;
                     const evalRes = evaluateNumericAgainstBands(numVal, bands);
+                    if (numVal !== undefined && (bands.length === 0 || evalRes.noMatchingBand)) {
+                      unknownCount++;
+                    }
                     return v.isAbnormal || evalRes.isAbnormal || Boolean(alertItem);
                   });
 
@@ -4110,6 +4134,27 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           </div>
                           <div className="text-[11px] text-rose-700 mt-0.5">
                             Hệ thống đã tự động ghi nhận cảnh báo EMR để Bác sĩ lưu ý khi chẩn đoán và chỉ định điều trị.
+                          </div>
+                          {unknownCount > 0 && (
+                            <div className="text-[11px] text-amber-800 mt-1">
+                              Ngoài ra, {unknownCount} chỉ số không xác định vì không khớp dải ngưỡng; cần được đối chiếu riêng.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (unknownCount > 0) {
+                    return (
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2.5 text-xs text-amber-900">
+                        <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div>
+                          <div className="font-bold text-amber-800">
+                            Có {unknownCount} chỉ số không xác định
+                          </div>
+                          <div className="text-[11px] text-amber-700 mt-0.5">
+                            Không có dải ngưỡng áp dụng hoặc các giá trị này không khớp dải nào, nên không thể kết luận bình thường hay bất thường.
                           </div>
                         </div>
                       </div>
@@ -4227,9 +4272,13 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 {isQualitative && !isAbnormal ? (
                                   <span className="text-[11px] text-slate-400 italic">Định tính</span>
                                 ) : !isBoolean && !isPositiveNegative && bands.length === 0 && !isAbnormal ? (
-                                  <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                  numVal !== undefined ? (
+                                    renderUnknownThresholdBadge()
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 italic">Chưa có thông tin</span>
+                                  )
                                 ) : !isBoolean && !isPositiveNegative && !isAbnormal && evalRes.noMatchingBand ? (
-                                  renderThresholdGapBadge()
+                                  renderUnknownThresholdBadge()
                                 ) : (
                                   <span
                                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RISK_LEVEL_META[riskLevel]?.badgeCls || RISK_LEVEL_META.normal.badgeCls
@@ -4287,6 +4336,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   const latestImageAtt = imageAtts[0] ? [imageAtts[0]] : [];
                   const nonImageAtts = allAtts.filter((att) => !isImgAtt(att));
                   const displayedAttachments = [...latestImageAtt, ...nonImageAtts];
+                  const canReplaceImage = Boolean(
+                    selectedTask &&
+                    !viewingResult.signedAt &&
+                    viewingResult.resultStatus !== 'final' &&
+                    viewingResult.resultStatus !== 'corrected' &&
+                    viewingResult.resultStatus !== 'cancelled' &&
+                    selectedTask.status !== 'completed' &&
+                    isTaskInAssignedRoom(selectedTask)
+                  );
                   return (
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <div className="flex items-center justify-between">
@@ -4294,6 +4352,20 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
                       <span>Tệp đính kèm / Phiếu in kết quả máy ({displayedAttachments.length})</span>
                     </span>
+                    {latestImageAtt.length > 0 && canReplaceImage && selectedTask && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsViewResultModalOpen(false);
+                          setIsEditingInViewModal(false);
+                          handleOpenInputModal(selectedTask, viewingResult);
+                        }}
+                        className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" />
+                        <span>Thay ảnh</span>
+                      </button>
+                    )}
                   </div>
 
                   {displayedAttachments.length > 0 ? (

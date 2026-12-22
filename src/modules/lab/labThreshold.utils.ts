@@ -213,8 +213,11 @@ export function evaluateNumericAgainstBands(
   noMatchingBand: boolean;
 } {
   const normalBand = bands.find((b) => b.riskLevel === 'normal') ?? null;
-  if (value === undefined || Number.isNaN(value) || bands.length === 0) {
+  if (value === undefined || !Number.isFinite(value)) {
     return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal', noMatchingBand: false };
+  }
+  if (bands.length === 0) {
+    return { matchedBand: null, normalBand, isAbnormal: false, riskLevel: 'normal', noMatchingBand: true };
   }
 
   const matchedBand =
