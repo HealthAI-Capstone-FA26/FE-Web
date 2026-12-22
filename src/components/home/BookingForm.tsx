@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Calendar as CalendarIcon,
@@ -20,7 +20,6 @@ import {
   Plus,
   X,
   AlertCircle,
-  HeartPulse,
 } from 'lucide-react';
 import { doctorService, type DepartmentResponse, type DoctorResponse } from '../../services/doctor/doctor.service';
 import {
@@ -105,8 +104,19 @@ export const BookingForm = () => {
   const [dateOfBirth, setDateOfBirth] = useState<string>('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
 
-  // Step State: form -> payment (QR prepay)
-  const [step, setStep] = useState<'form' | 'payment'>('form');
+  // Step State: form -> otp -> payment (QR prepay)
+  const [step, setStep] = useState<'form' | 'otp' | 'payment'>('form');
+
+  // Guest Email OTP State
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const otpCode = otpDigits.join('');
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [otpTargetEmail, setOtpTargetEmail] = useState<string>('');
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const [isResendingOtp, setIsResendingOtp] = useState<boolean>(false);
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
 
   // Loading & Error States
   const [loadingInit, setLoadingInit] = useState<boolean>(true);
@@ -115,6 +125,23 @@ export const BookingForm = () => {
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [createdBooking, setCreatedBooking] = useState<OnlineBookingResponse | null>(null);
   const [savedLabels, setSavedLabels] = useState<SavedPendingBooking['labels'] | null>(null);
+
+  // Tự động focus vào ô OTP đầu tiên khi chuyển sang bước nhập OTP
+  useEffect(() => {
+    if (step === 'otp') {
+      const timer = setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
+      return () => clearTimeout(timer);
+    }
+  }, [step]);
+
+  // Đếm ngược thời gian chờ gửi lại OTP
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   // Khôi phục phiên thanh toán Guest nếu lỡ F5 hoặc đóng tab mở lại trong vòng 30 phút
   useEffect(() => {
@@ -219,7 +246,7 @@ export const BookingForm = () => {
     }
 
     if (!email.trim()) {
-      newErrors.email = 'Vui lòng nhập địa chỉ email để nhận hóa đơn và giấy hẹn';
+      newErrors.email = 'Vui lòng nhập địa chỉ email để nhận mã OTP, hóa đơn và giấy hẹn';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       newErrors.email = 'Địa chỉ email không đúng định dạng';
     }
@@ -242,7 +269,92 @@ export const BookingForm = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  // Step 1: Submit Form -> Call Guest Book (Prepay QR, no OTP)
+  const resetOtpDigits = () => setOtpDigits(['', '', '', '', '', '']);
+
+  const handleOtpDigitChange = (index: number, rawValue: string) => {
+    const digits = rawValue.replace(/\D/g, '');
+    if (otpError) setOtpError(null);
+
+    if (!digits) {
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      if (digits.length === 1) {
+        next[index] = digits;
+      } else {
+        for (let i = 0; i < digits.length && index + i < 6; i++) {
+          next[index + i] = digits[i];
+        }
+      }
+      return next;
+    });
+
+    const nextIndex = Math.min(index + digits.length, 5);
+    otpInputRefs.current[nextIndex]?.focus();
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (otpDigits[index]) {
+        e.preventDefault();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        e.preventDefault();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        otpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    if (otpError) setOtpError(null);
+
+    const next = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) {
+      next[i] = pasted[i];
+    }
+    setOtpDigits(next);
+    otpInputRefs.current[Math.min(pasted.length, 5)]?.focus();
+  };
+
+  const buildGuestBookingPayload = () => ({
+    fullName: fullName.trim(),
+    phoneNumber: phoneNumber.trim(),
+    identityNumber: identityNumber.trim(),
+    email: email.trim(),
+    dateOfBirth,
+    gender,
+    doctorId: selectedDoctorId,
+    slotId: selectedSlotId,
+    reasonForVisit: reasonForVisit.trim(),
+    priority: 'normal' as const,
+  });
+
+  // Step 1: Submit Form -> Request Email OTP
   const handleGuestBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
@@ -251,17 +363,50 @@ export const BookingForm = () => {
       setIsSubmitting(true);
       setErrors({});
 
-      const res = await appointmentService.guestBook({
-        fullName: fullName.trim(),
+      const res = await appointmentService.guestRequestOtp(buildGuestBookingPayload());
+
+      setOtpTargetEmail(res.email || email.trim());
+      resetOtpDigits();
+      setOtpError(null);
+      setOtpNotice(res.message || `Đã gửi mã OTP xác thực tới email ${email.trim()}`);
+      setResendCooldown(60);
+      setStep('otp');
+    } catch (err: any) {
+      const msgLower = String(err?.message || '').toLowerCase();
+      const isSlotConflict =
+        (err?.status === 409 && !msgLower.includes('cccd')) ||
+        msgLower.includes('đầy') ||
+        msgLower.includes('đã được đặt');
+      if (isSlotConflict && selectedDoctorId && selectedDate) {
+        setSelectedSlotId('');
+        appointmentService
+          .getFreeSlots(selectedDoctorId, selectedDate)
+          .then((s) => setSlots(Array.isArray(s) ? s : []))
+          .catch(() => {});
+      }
+      setErrors({ submit: err?.message || 'Không thể gửi mã OTP đặt lịch. Vui lòng kiểm tra lại thông tin.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Step 2: Verify Email OTP -> Create pending appointment, invoice & PayOS QR
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedOtp = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setOtpError('Vui lòng nhập đúng 6 chữ số mã OTP.');
+      return;
+    }
+
+    try {
+      setIsVerifyingOtp(true);
+      setOtpError(null);
+
+      const res = await appointmentService.guestVerifyOtp({
         phoneNumber: phoneNumber.trim(),
-        identityNumber: identityNumber.trim(),
+        otp: cleanedOtp,
         email: email.trim(),
-        dateOfBirth,
-        gender,
-        doctorId: selectedDoctorId,
-        slotId: selectedSlotId,
-        reasonForVisit: reasonForVisit.trim(),
-        priority: 'normal',
       });
 
       const doctorObj = filteredDoctors.find((d) => d.doctorId === selectedDoctorId);
@@ -284,22 +429,43 @@ export const BookingForm = () => {
 
       setSavedLabels(labels);
       setCreatedBooking(res);
+      resetOtpDigits();
+      setOtpNotice(null);
       setStep('payment');
     } catch (err: any) {
-      const isConflict =
+      const msgLower = String(err?.message || '').toLowerCase();
+      const isSlotConflict =
         err?.status === 409 ||
-        err?.message?.toLowerCase()?.includes('đầy') ||
-        err?.message?.toLowerCase()?.includes('đã được đặt');
-      if (isConflict && selectedDoctorId && selectedDate) {
+        msgLower.includes('đầy') ||
+        msgLower.includes('đã được đặt');
+      if (isSlotConflict && selectedDoctorId && selectedDate) {
         setSelectedSlotId('');
         appointmentService
           .getFreeSlots(selectedDoctorId, selectedDate)
           .then((s) => setSlots(Array.isArray(s) ? s : []))
           .catch(() => {});
       }
-      setErrors({ submit: err?.message || 'Không thể đặt lịch khám. Vui lòng kiểm tra lại thông tin.' });
+      setOtpError(err?.message || 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.');
     } finally {
-      setIsSubmitting(false);
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  // Resend Email OTP
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || isResendingOtp) return;
+    try {
+      setIsResendingOtp(true);
+      setOtpError(null);
+      const res = await appointmentService.guestRequestOtp(buildGuestBookingPayload());
+      setOtpTargetEmail(res.email || email.trim());
+      resetOtpDigits();
+      setOtpNotice(res.message || `Đã gửi lại mã OTP tới email ${email.trim()}`);
+      setResendCooldown(60);
+    } catch (err: any) {
+      setOtpError(err?.message || 'Không thể gửi lại mã OTP. Vui lòng thử lại sau ít phút.');
+    } finally {
+      setIsResendingOtp(false);
     }
   };
 
@@ -309,6 +475,11 @@ export const BookingForm = () => {
     setStep('form');
     setCreatedBooking(null);
     setErrors({});
+    resetOtpDigits();
+    setOtpTargetEmail('');
+    setOtpError(null);
+    setOtpNotice(null);
+    setResendCooldown(0);
     setReasonForVisit('');
     setSelectedSlotId('');
   };
@@ -421,7 +592,7 @@ export const BookingForm = () => {
 
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
-                        Email nhận hóa đơn & giấy hẹn *
+                        Email nhận mã OTP, hóa đơn &amp; giấy hẹn *
                       </label>
                       <input
                         type="email"
@@ -489,15 +660,6 @@ export const BookingForm = () => {
                     onChange={(e) => setReasonForVisit(e.target.value)}
                     className="w-full bg-white text-slate-800 font-semibold p-3 rounded-lg text-xs outline-none resize-none focus:ring-2 focus:ring-yellow-400"
                   />
-
-                  {/* Triệu chứng tim mạch thường gặp */}
-                  <div className="flex items-start gap-1.5 text-[10.5px] text-blue-100/90 bg-blue-950/40 rounded-lg px-2.5 py-1.5 border border-blue-400/20 leading-relaxed">
-                    <HeartPulse className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold text-rose-300">Triệu chứng tim mạch gợi ý: </span>
-                      Đau thắt ngực, khó thở khi nằm/gắng sức, hồi hộp đánh trống ngực, phù chân, tăng huyết áp, tái khám sau can thiệp.
-                    </div>
-                  </div>
                 </div>
 
                 {/* KHUNG 3: CHỌN BÁC SĨ TIM MẠCH & KHUNG GIỜ */}
@@ -612,7 +774,7 @@ export const BookingForm = () => {
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4 text-yellow-400" />
-                        <span>Đặt lịch &amp; Tạo mã thanh toán QR →</span>
+                        <span>Nhận mã OTP xác thực →</span>
                       </>
                     )}
                   </button>
@@ -620,7 +782,118 @@ export const BookingForm = () => {
               </motion.form>
             )}
 
-            {/* STEP 2: PREPAY QR VIEW */}
+            {/* STEP 2: EMAIL OTP VERIFICATION */}
+            {step === 'otp' && (
+              <motion.form
+                key="otp-step"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                onSubmit={handleVerifyOtp}
+                className="p-6 space-y-5 flex flex-col"
+              >
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 rounded-full bg-white/10 border border-white/20 text-yellow-300 flex items-center justify-center mx-auto">
+                    <KeyRound className="w-6 h-6" />
+                  </div>
+                  <h4 className="text-base font-bold uppercase tracking-wide text-white">
+                    Xác thực mã OTP qua Email
+                  </h4>
+                  <p className="text-xs text-blue-100 leading-relaxed">
+                    Mã xác thực gồm 6 chữ số đã được gửi tới{' '}
+                    <strong className="text-yellow-300 break-all">{otpTargetEmail || email}</strong>.
+                    Vui lòng kiểm tra hộp thư (kể cả thư rác/Spam) để hoàn tất đặt lịch.
+                  </p>
+                </div>
+
+                {otpNotice && !otpError && (
+                  <div className="p-3 bg-emerald-400/15 border border-emerald-300/30 rounded-xl flex items-center gap-2 text-emerald-100 text-xs">
+                    <Mail className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>{otpNotice}</span>
+                  </div>
+                )}
+
+                {otpError && (
+                  <div className="p-3 bg-yellow-400/20 border border-yellow-300/40 rounded-xl flex items-center gap-2 text-yellow-200 text-xs">
+                    <ShieldAlert className="w-4 h-4 text-yellow-300 shrink-0" />
+                    <span>{otpError}</span>
+                  </div>
+                )}
+
+                <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
+                  <label className="block text-[10px] font-bold uppercase text-blue-100 text-center tracking-wider">
+                    Nhập mã OTP (6 chữ số)
+                  </label>
+                  <div className="grid grid-cols-6 gap-2 max-w-[320px] mx-auto">
+                    {otpDigits.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => {
+                          otpInputRefs.current[index] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                        maxLength={6}
+                        aria-label={`Chữ số OTP thứ ${index + 1}`}
+                        value={digit}
+                        onChange={(e) => handleOtpDigitChange(index, e.target.value)}
+                        onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                        onPaste={handleOtpPaste}
+                        onFocus={(e) => e.target.select()}
+                        className="w-full aspect-square bg-white text-slate-900 font-mono font-bold text-center text-xl sm:text-2xl rounded-xl outline-none border-2 border-transparent focus:border-yellow-400 focus:ring-2 focus:ring-yellow-400/50 transition-all shadow-xs"
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-blue-100/90 pt-1">
+                    <span>SĐT đăng ký: <strong className="text-white">{phoneNumber}</strong></span>
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={resendCooldown > 0 || isResendingOtp}
+                      className="inline-flex items-center gap-1 font-bold text-yellow-300 hover:text-yellow-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isResendingOtp ? 'animate-spin' : ''}`} />
+                      <span>
+                        {resendCooldown > 0 ? `Gửi lại sau ${resendCooldown}s` : 'Gửi lại mã OTP'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 pt-1">
+                  <button
+                    type="submit"
+                    disabled={isVerifyingOtp || otpCode.length !== 6}
+                    className="w-full bg-[#0b3c8f] hover:bg-[#072a6b] text-white font-bold py-3.5 rounded-xl uppercase tracking-wider shadow-md hover:shadow-lg transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 border border-blue-500/20 text-xs md:text-sm disabled:opacity-50"
+                  >
+                    {isVerifyingOtp ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4 text-yellow-400" />
+                        <span>Xác nhận OTP &amp; Tạo mã thanh toán QR</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpError(null);
+                      setOtpNotice(null);
+                      setStep('form');
+                    }}
+                    disabled={isVerifyingOtp}
+                    className="w-full py-2.5 rounded-xl text-xs font-semibold text-blue-100 hover:text-white hover:bg-white/10 border border-white/15 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    ← Quay lại chỉnh sửa thông tin
+                  </button>
+                </div>
+              </motion.form>
+            )}
+
+            {/* STEP 3: PREPAY QR VIEW */}
             {step === 'payment' && createdBooking && (
               <motion.div
                 key="payment-step"
