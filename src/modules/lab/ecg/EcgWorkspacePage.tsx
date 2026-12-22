@@ -771,15 +771,22 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             multiLead={multiLead}
             overlayLeads={overlayLeads}
             onToggleMultiLead={() => {
-              setOverlayLeads(false);
               setMultiLead((m) => {
-                if (m) setSelectedLeads((cur) => [cur[0] ?? 'II']);
-                return !m;
+                const next = !m;
+                if (next) {
+                  const pair = (detail?.leadNames ?? DEFAULT_LEADS).slice(0, 2);
+                  setOverlayLeads(pair.length >= 2);
+                  setSelectedLeads(pair.length >= 2 ? pair : (detail?.leadNames ?? DEFAULT_LEADS));
+                } else {
+                  setOverlayLeads(false);
+                  setSelectedLeads((cur) => [cur[0] ?? 'II']);
+                }
+                return next;
               });
             }}
             onToggleLead={handleToggleLead}
             onSelectOverlayLeads={(leads) => {
-              setMultiLead(false);
+              setMultiLead(true);
               setOverlayLeads(true);
               setSelectedLeads(leads);
             }}
@@ -837,12 +844,22 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   multiLead={multiLead}
                   overlayLeads={overlayLeads}
                   onToggleMultiLead={() => {
-                    setOverlayLeads(false);
-                    setMultiLead((m) => !m);
+                    setMultiLead((m) => {
+                      const next = !m;
+                      if (next) {
+                        const pair = (detail?.leadNames ?? DEFAULT_LEADS).slice(0, 2);
+                        setOverlayLeads(pair.length >= 2);
+                        setSelectedLeads(pair.length >= 2 ? pair : (detail?.leadNames ?? DEFAULT_LEADS));
+                      } else {
+                        setOverlayLeads(false);
+                        setSelectedLeads((cur) => [cur[0] ?? 'II']);
+                      }
+                      return next;
+                    });
                   }}
                   onToggleLead={handleToggleLead}
                   onSelectOverlayLeads={(leads) => {
-                    setMultiLead(false);
+                    setMultiLead(true);
                     setOverlayLeads(true);
                     setSelectedLeads(leads);
                     setDrawerOpen(false);

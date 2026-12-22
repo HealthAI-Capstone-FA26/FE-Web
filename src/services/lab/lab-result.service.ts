@@ -197,7 +197,18 @@ export interface LabResultDetail {
 
 export function resolveAttachmentUrl(fileUrl: string | undefined | null): string {
   if (!fileUrl) return '';
-  if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://') || fileUrl.startsWith('data:') || fileUrl.startsWith('blob:')) {
+  if (fileUrl.startsWith('data:') || fileUrl.startsWith('blob:')) {
+    return fileUrl;
+  }
+  // Chuẩn hóa Supabase S3 presigned URL (/storage/v1/s3/<bucket>/<key>?X-Amz-...) sang public object URL khi bucket là public
+  const supabaseS3Match = fileUrl.match(
+    /^https?:\/\/([^./]+)\.storage\.supabase\.co\/storage\/v1\/s3\/([^/?#]+)\/([^?#]+)/i,
+  );
+  if (supabaseS3Match) {
+    const [, projectRef, bucket, objectPath] = supabaseS3Match;
+    return `https://${projectRef}.supabase.co/storage/v1/object/public/${bucket}/${objectPath}`;
+  }
+  if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://')) {
     return fileUrl;
   }
   const baseUrl = (import.meta.env.VITE_UPLOAD_BASE_URL || 'http://localhost:9000/app-uploads').replace(/\/+$/, '');

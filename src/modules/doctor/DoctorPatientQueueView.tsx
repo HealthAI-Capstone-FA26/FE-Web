@@ -15,8 +15,16 @@ import { Badge } from '../../components/common/Badge';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
 import { useAuth } from '../../context/AuthContext';
-import { type QueueStatusKey } from './components/QueueStatusFilter';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
+
+type PatientQueueFilterKey =
+  | 'all'
+  | 'waiting'
+  | 'in_progress'
+  | 'awaiting_diagnostics'
+  | 'awaiting_review'
+  | 'finished'
+  | 'cancelled';
 
 export interface DoctorPatientQueueViewProps {
   dateFilterMode?: DoctorDateFilterMode;
@@ -50,7 +58,7 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
   const [encounters, setEncounters] = useState<EncounterItem[]>(() => globalQueueCache[cacheKey] || []);
   const [isLoading, setIsLoading] = useState<boolean>(() => !globalQueueCache[cacheKey]);
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<QueueStatusKey>('all');
+  const [statusFilter, setStatusFilter] = useState<PatientQueueFilterKey>('all');
   const fetchReqRef = useRef<number>(0);
 
   const fetchEncounters = useCallback(async (forceShowLoading = false) => {
@@ -112,30 +120,43 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
     void fetchEncounters(true);
   });
 
+  const isWaitingStatus = (status?: string) =>
+    !status ||
+    status === 'waiting_for_doctor' ||
+    status === 'pending' ||
+    status === 'registered' ||
+    status === 'triaging' ||
+    status === 'arrived';
+
+  const isAwaitingDiagnosticsStatus = (status?: string) =>
+    status === 'awaiting_diagnostics' || status === 'diagnostics_in_progress';
+
   const counts = useMemo(() => {
     return {
       all: encounters.length,
-      waiting: encounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending').length,
-      in_progress: encounters.filter(
-        (e) => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress'
-      ).length,
+      waiting: encounters.filter((e) => isWaitingStatus(e.status)).length,
+      in_progress: encounters.filter((e) => e.status === 'in_progress').length,
+      awaiting_diagnostics: encounters.filter((e) => isAwaitingDiagnosticsStatus(e.status)).length,
       awaiting_review: encounters.filter((e) => e.status === 'awaiting_review').length,
       finished: encounters.filter((e) => e.status === 'finished' || e.status === 'completed').length,
+      cancelled: encounters.filter((e) => e.status === 'cancelled').length,
     };
   }, [encounters]);
 
   const filteredEncounters = useMemo(() => {
     let result = encounters;
     if (statusFilter === 'waiting') {
-      result = result.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending');
+      result = result.filter((e) => isWaitingStatus(e.status));
     } else if (statusFilter === 'in_progress') {
-      result = result.filter(
-        (e) => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress'
-      );
+      result = result.filter((e) => e.status === 'in_progress');
+    } else if (statusFilter === 'awaiting_diagnostics') {
+      result = result.filter((e) => isAwaitingDiagnosticsStatus(e.status));
     } else if (statusFilter === 'awaiting_review') {
       result = result.filter((e) => e.status === 'awaiting_review');
     } else if (statusFilter === 'finished') {
       result = result.filter((e) => e.status === 'finished' || e.status === 'completed');
+    } else if (statusFilter === 'cancelled') {
+      result = result.filter((e) => e.status === 'cancelled');
     }
 
     const term = searchTerm.trim().toLowerCase();
@@ -185,10 +206,17 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
         </span>
       );
     }
-    if (status === 'awaiting_diagnostics' || status === 'diagnostics_in_progress') {
+    if (status === 'awaiting_diagnostics') {
       return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500 text-white">
-          Chờ CLS
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+          Chờ làm CLS
+        </span>
+      );
+    }
+    if (status === 'diagnostics_in_progress') {
+      return (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-600 text-white">
+          Đang làm CLS
         </span>
       );
     }
@@ -293,9 +321,13 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
               { key: 'all', label: 'Tất cả', count: counts.all, dot: '' },
               { key: 'waiting', label: 'Chờ khám', count: counts.waiting, dot: 'bg-amber-500' },
               { key: 'in_progress', label: 'Đang khám', count: counts.in_progress, dot: 'bg-blue-600' },
+              { key: 'awaiting_diagnostics', label: 'Chờ CLS', count: counts.awaiting_diagnostics, dot: 'bg-indigo-500' },
               { key: 'awaiting_review', label: 'Có KQ CLS', count: counts.awaiting_review, dot: 'bg-purple-600' },
               { key: 'finished', label: 'Hoàn tất', count: counts.finished, dot: 'bg-emerald-600' },
-            ] as const
+              ...(counts.cancelled > 0
+                ? [{ key: 'cancelled' as const, label: 'Đã hủy', count: counts.cancelled, dot: 'bg-rose-500' }]
+                : []),
+            ] as Array<{ key: PatientQueueFilterKey; label: string; count: number; dot: string }>
           ).map((item) => {
             const isActive = statusFilter === item.key;
             return (
