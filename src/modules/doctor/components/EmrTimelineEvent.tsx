@@ -126,6 +126,12 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
     if (event.type === 'clinical_examination') {
       return 'Phiếu thăm khám lâm sàng tim mạch';
     }
+    if (event.type === 'ecg_recording') {
+      return 'Bản ghi ECG';
+    }
+    if (event.type === 'ecg_ai_analysis') {
+      return 'Bản ghi ECG (AI hỗ trợ)';
+    }
     return event.summary || meta.label;
   })();
 

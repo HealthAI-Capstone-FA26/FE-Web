@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DashboardOverview } from './pages/DashboardOverview';
 import { ROLE_DEFAULT_PATHS } from './types/dashboard';
@@ -37,9 +37,23 @@ import { PatientRecordsWorkspaceView } from './modules/patient/PatientRecordsWor
 import { ProtectedRoute } from './components/common/ProtectedRoute';
 
 const DashboardRedirect = () => {
-  const { currentRole } = useAuth();
+  const { isLoggedIn, currentRole } = useAuth();
+  if (!isLoggedIn) {
+    return <Navigate to="/" replace />;
+  }
   const defaultPath = ROLE_DEFAULT_PATHS[currentRole] || '/bac-si/danh-sach-kham';
   return <Navigate to={defaultPath} replace />;
+};
+
+// Chỉ cho phép truy cập các trang public/auth khi CHƯA đăng nhập.
+// Khi đã đăng nhập, mọi truy cập ra ngoài workspace (/, /login, /register, /kiosk, /lay-so, ...) đều redirect về workspace của đúng role.
+const PublicOnlyRoute = () => {
+  const { isLoggedIn, currentRole } = useAuth();
+  if (isLoggedIn) {
+    const defaultPath = ROLE_DEFAULT_PATHS[currentRole] || '/bac-si/danh-sach-kham';
+    return <Navigate to={defaultPath} replace />;
+  }
+  return <Outlet />;
 };
 
 function App() {
@@ -47,22 +61,24 @@ function App() {
     <AuthProvider>
       <Router>
         <Routes>
-          {/* Public Patient-Facing Routes */}
-          <Route path="/" element={<Home />} />
-          <Route path="/gioi-thieu" element={<AboutPage />} />
-          <Route path="/chuyen-khoa" element={<SpecialtyPage />} />
-          <Route path="/khach-hang" element={<CustomerPage />} />
-          <Route path="/chuyen-gia" element={<ExpertsPage />} />
-          <Route path="/huong-dan" element={<GuidePage />} />
-          <Route path="/tien-nghi" element={<Navigate to="/huong-dan" replace />} />
-          <Route path="/tin-tuc" element={<NewsPage />} />
-          <Route path="/tin-tuc/:id" element={<NewsDetailPage />} />
-          <Route path="/kiosk" element={<KioskQueueTicketPage />} />
-          <Route path="/lay-so" element={<KioskQueueTicketPage />} />
-          <Route path="/dang-nhap" element={<LoginPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/dang-ky" element={<LoginPage initialMode="register" />} />
-          <Route path="/register" element={<LoginPage initialMode="register" />} />
+          {/* Public & Auth Routes (chỉ cho truy cập khi chưa đăng nhập) */}
+          <Route element={<PublicOnlyRoute />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/gioi-thieu" element={<AboutPage />} />
+            <Route path="/chuyen-khoa" element={<SpecialtyPage />} />
+            <Route path="/khach-hang" element={<CustomerPage />} />
+            <Route path="/chuyen-gia" element={<ExpertsPage />} />
+            <Route path="/huong-dan" element={<GuidePage />} />
+            <Route path="/tien-nghi" element={<Navigate to="/huong-dan" replace />} />
+            <Route path="/tin-tuc" element={<NewsPage />} />
+            <Route path="/tin-tuc/:id" element={<NewsDetailPage />} />
+            <Route path="/kiosk" element={<KioskQueueTicketPage />} />
+            <Route path="/lay-so" element={<KioskQueueTicketPage />} />
+            <Route path="/dang-nhap" element={<LoginPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/dang-ky" element={<LoginPage initialMode="register" />} />
+            <Route path="/register" element={<LoginPage initialMode="register" />} />
+          </Route>
 
           {/* Consolidated Internal Workspaces (Nested under DashboardOverview Layout) */}
           <Route element={<DashboardOverview />}>

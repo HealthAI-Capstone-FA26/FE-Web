@@ -92,6 +92,7 @@ const buildPrescriptionItemPayload = (item: PrescribedDrugItem): PrescriptionIte
 };
 
 export interface DoctorPrescriptionViewProps {
+  selectedEncounterId?: string;
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
@@ -99,6 +100,7 @@ export interface DoctorPrescriptionViewProps {
 }
 
 export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
+  selectedEncounterId,
   onNavigateTab,
   dateFilterMode = 'today',
   customDate,
@@ -138,10 +140,16 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   } | null>(null);
   const [isFinishConfirmOpen, setIsFinishConfirmOpen] = useState(false);
 
-  // Sync selected patient from localStorage
+  // Sync selected patient from prop / localStorage
   const [selectedPatientId, setSelectedPatientId] = useState<string>(() => {
-    return localStorage.getItem('doctor_selected_patient_id') || '';
+    return selectedEncounterId || localStorage.getItem('doctor_selected_patient_id') || '';
   });
+
+  useEffect(() => {
+    if (selectedEncounterId && selectedEncounterId !== selectedPatientId) {
+      setSelectedPatientId(selectedEncounterId);
+    }
+  }, [selectedEncounterId]);
 
   const effectiveCustomDate = useMemo(() => {
     if (customDate) return customDate;
@@ -262,10 +270,12 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
       if (reqId !== fetchEncountersReqIdRef.current) return;
       if (Array.isArray(data)) {
         setApiEncounters(data);
-        const currentSaved = localStorage.getItem('doctor_selected_patient_id');
+        const currentSaved = selectedEncounterId || localStorage.getItem('doctor_selected_patient_id');
         const match = data.find((e) => e.encounterId === currentSaved || e.encounterCode === currentSaved);
         if (match) {
           setSelectedPatientId(match.encounterId);
+        } else if (currentSaved) {
+          setSelectedPatientId(currentSaved);
         } else if (data.length > 0) {
           setSelectedPatientId(data[0].encounterId);
           localStorage.setItem('doctor_selected_patient_id', data[0].encounterId);
