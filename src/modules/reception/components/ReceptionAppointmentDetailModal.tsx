@@ -520,6 +520,11 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                     <span className="font-extrabold text-slate-900 text-sm">
                       {effectiveAssignedNurseInfo.nurse.fullName || effectiveAssignedNurseInfo.nurse.email}
                     </span>
+                    {effectiveAssignedNurseInfo.nurse.fullName && effectiveAssignedNurseInfo.nurse.email && (
+                      <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                        {effectiveAssignedNurseInfo.nurse.email}
+                      </span>
+                    )}
                     <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
                       STT: <strong className="text-teal-700 font-mono">#{effectiveAssignedNurseInfo.queueOrder}</strong>
                       {' • '}
@@ -916,7 +921,8 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
         {/* Footer Actions */}
         <div className="p-4 bg-slate-50 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
-            {appointment.queueTicket && (
+            {appointment.queueTicket &&
+              (encounter?.status === 'finished' || encounter?.status === 'completed') && (
               <button
                 type="button"
                 onClick={handlePrintTicket}

@@ -37,6 +37,7 @@ interface EncounterDetailMedicalHistoryTabProps {
   requireConfirmation?: boolean;
   onCountChange?: (count: number) => void;
   readOnly?: boolean;
+  readOnlyMessage?: string;
 }
 
 const HISTORY_TYPE_LABELS: Record<MedicalHistoryType, { label: string; color: string }> = {
@@ -56,6 +57,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
   requireConfirmation = false,
   onCountChange,
   readOnly = false,
+  readOnlyMessage,
 }) => {
   const draftKey = encounterId
     ? `nurse_med_history_draft_${encounterId}`
@@ -249,7 +251,7 @@ export const EncounterDetailMedicalHistoryTab: React.FC<EncounterDetailMedicalHi
       {readOnly ? (
         <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
-          <span>Sinh hiệu đã được xác nhận hoàn tất và khóa — điều dưỡng không thể chỉnh sửa tiền sử bệnh của ca khám này.</span>
+          <span>{readOnlyMessage || 'Sinh hiệu đã được xác nhận hoàn tất và khóa — điều dưỡng không thể chỉnh sửa tiền sử bệnh của ca khám này.'}</span>
         </div>
       ) : (
       <form
