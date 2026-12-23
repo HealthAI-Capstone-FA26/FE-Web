@@ -590,8 +590,8 @@ export const AdminExaminationFeesView: React.FC = () => {
                   </label>
                   <input
                     type="number"
-                    min="0"
-                    step="1000"
+                    min="1"
+                    step="1"
                     required
                     placeholder="150000"
                     value={formData.price}

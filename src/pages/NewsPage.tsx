@@ -23,43 +23,43 @@ const categories = {
 const articles = [
   {
     id: "featured",
-    title: "Các dấu hiệu mang thai sớm ngay trong 1 tuần đầu tiên",
-    desc: "Nếu đang trong hành trình chờ đón con yêu, chị em đừng bỏ qua các dấu hiệu có thai sớm tuần đầu mà cơ thể đang khẽ nhắn gửi. Nhận biết sớm không chỉ giúp chị em chuẩn bị tâm lý mà còn có kế hoạch chăm sóc thai kỳ tốt nhất.",
+    title: "Các dấu hiệu cảnh báo sớm bệnh lý tim mạch không nên bỏ qua",
+    desc: "Bệnh lý tim mạch thường tiến triển âm thầm nhưng là nguyên nhân gây tử vong hàng đầu tại Việt Nam. Nhận biết sớm các triệu chứng như đau thắt ngực, khó thở, đánh trống ngực hay phù chân giúp người bệnh thăm khám và xử trí kịp thời.",
     date: "15/08/2026",
     category: categories.featured,
-    image: "/images/news_featured.png"
+    image: "/images/hero_cardio.png"
   },
   {
     id: "1",
-    title: "Nhận biết viêm da quanh miệng và cách xử lý hiệu quả",
-    desc: "Dù không đe dọa đến sức khỏe toàn thân nhưng viêm da quanh miệng có thể gây ảnh hưởng đáng kể đến thẩm mỹ và tâm lý của người bệnh...",
+    title: "6 biện pháp phòng chống bệnh tim mạch hiệu quả theo khuyến cáo ngành Y tế",
+    desc: "Phần lớn yếu tố nguy cơ tim mạch bắt nguồn từ lối sống và hoàn toàn có thể thay đổi được: ăn nhạt dưới 5g muối/ngày, vận động 30–60 phút, bỏ thuốc lá và tầm soát định kỳ...",
     date: "12/08/2026",
     category: categories.ykhoa,
-    image: "/images/news_thumb_1.png"
+    image: "/images/hero_general.png"
   },
   {
     id: "2",
-    title: "Tưởng nhồi máu cơ tim, đột quỵ hóa rối loạn tâm thần",
-    desc: "Chị Hoa, 26 tuổi, nhập viện cấp cứu nhiều lần do hoảng hốt, nghĩ mình mắc bệnh tim, đột quỵ với các triệu chứng tim đập nhanh...",
+    title: "Tăng huyết áp thầm lặng: Cách theo dõi tại nhà và phòng ngừa biến chứng tim mạch",
+    desc: "Được mệnh danh là 'kẻ giết người thầm lặng', tăng huyết áp thường không có triệu chứng ở giai đoạn đầu nhưng là nguyên nhân hàng đầu gây đột quỵ và nhồi máu cơ tim...",
     date: "10/08/2026",
     category: categories.ykhoa,
     image: "/images/service_customer.png"
   },
   {
     id: "3",
-    title: "Phòng khám Tim mạch 4AM khám sức khỏe miễn phí cho gần 300 người dân",
-    desc: "Hệ thống Phòng khám Tim mạch 4AM TP.HCM phối hợp cùng UBND phường Chợ Quán và Trạm Y tế tổ chức khám bệnh, phát thuốc...",
+    title: "Phòng khám Tim mạch 4AM tầm soát huyết áp & điện tâm đồ miễn phí cho gần 300 người dân",
+    desc: "Phòng khám Tim mạch 4AM TP.HCM phối hợp cùng địa phương tổ chức đo huyết áp, đo điện tâm đồ (ECG), xét nghiệm đường huyết và tư vấn phòng ngừa bệnh tim mạch...",
     date: "06/08/2026",
     category: categories.sukien,
-    image: "/images/news_thumb.png"
+    image: "/images/hospital_customer_vn.png"
   },
   {
     id: "4",
-    title: "Da Vinci Xi Dual Console: Phẫu thuật robot hai buồng điều khiển",
-    desc: "Da Vinci Xi Dual Console - Phẫu thuật robot hai buồng điều khiển là công nghệ điều trị tiên tiến nhất hiện nay tại Việt Nam...",
+    title: "Vai trò của Điện tâm đồ (ECG) và Siêu âm tim Doppler trong tầm soát bệnh tim mạch sớm",
+    desc: "Kết hợp Điện tâm đồ (ECG), Siêu âm tim Doppler màu và xét nghiệm mỡ máu, đường huyết giúp phát hiện sớm rối loạn nhịp, hở van tim và nguy cơ bệnh mạch vành...",
     date: "01/08/2026",
     category: categories.congnghe,
-    image: "https://images.unsplash.com/photo-1579684385127-1ef15d508118?q=80&w=600&auto=format&fit=crop"
+    image: "/images/news_ecg_echo.jpg"
   }
 ];
 
