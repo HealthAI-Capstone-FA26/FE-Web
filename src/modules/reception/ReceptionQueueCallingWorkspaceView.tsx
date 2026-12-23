@@ -129,9 +129,10 @@ const isAtOtherCounter = (ticket: QueueTicketItem, counter: string) => {
 const ReceptionQueueCallingBoard: React.FC = () => {
   const todayStr = getLocalDateString();
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [selectedCounter, setSelectedCounter] = useState<string>(
-    () => window.localStorage.getItem('reception_selected_counter') || 'Quầy 01'
-  );
+  const [selectedCounter, setSelectedCounter] = useState<string>(() => {
+    const saved = window.localStorage.getItem('reception_selected_counter');
+    return saved === 'Quầy 01' || saved === 'Quầy 02' ? saved : 'Quầy 01';
+  });
   useEffect(() => {
     window.localStorage.setItem('reception_selected_counter', selectedCounter);
   }, [selectedCounter]);
@@ -917,8 +918,6 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               >
                 <option value="Quầy 01">Quầy 01</option>
                 <option value="Quầy 02">Quầy 02</option>
-                <option value="Quầy 03">Quầy 03</option>
-                <option value="Quầy 04">Quầy 04</option>
               </select>
             </div>
 

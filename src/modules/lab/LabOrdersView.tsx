@@ -1626,19 +1626,24 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       return;
     }
 
+    if (!editConclusion.trim()) {
+      const err =
+        "Vui lòng nhập Kết luận tổng quát / Nhận xét của KTV trước khi lưu.";
+      setEditModalError(err);
+      showToast(err, "error");
+      return;
+    }
+
     setIsSavingEdit(true);
     try {
-      let updated: LabResultDetail = viewingResult;
-      if (filteredValues.length > 0) {
-        updated = await labResultService.updateLabResult(
-          viewingResult.labResultId,
-          {
-            values: filteredValues,
-            overallConclusion: editConclusion.trim() || undefined,
-            resultStatus: "preliminary",
-          },
-        );
-      }
+      const updated: LabResultDetail = await labResultService.updateLabResult(
+        viewingResult.labResultId,
+        {
+          ...(filteredValues.length > 0 ? { values: filteredValues } : {}),
+          overallConclusion: editConclusion.trim(),
+          resultStatus: "preliminary",
+        },
+      );
 
       // Nếu có tệp đính kèm bổ sung được chọn, upload tất cả vào ca kết quả (tối đa 3 tệp)
       if (editSelectedFiles.length > 0 && viewingResult.labResultId) {
@@ -1731,13 +1736,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         showToast(err, "error");
         return;
       }
-      if (!findingsText.trim() && !overallConclusion.trim()) {
+      if (!overallConclusion.trim()) {
         const err =
-          "X-quang ngực yêu cầu nhập Mô tả hình ảnh (findings) hoặc Kết luận tổng quát trước khi lưu.";
+          "Vui lòng nhập Kết luận tổng quát / Nhận xét của KTV trước khi lưu.";
         setModalError(err);
         showToast(err, "error");
         return;
       }
+    } else if (!overallConclusion.trim()) {
+      const err =
+        "Vui lòng nhập Kết luận tổng quát / Nhận xét của KTV trước khi lưu.";
+      setModalError(err);
+      showToast(err, "error");
+      return;
     }
 
     const xrayParams =
@@ -1852,7 +1863,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         result = await labResultService.updateLabResult(existingResultId, {
           ...(filteredValues.length > 0 ? { values: filteredValues } : {}),
           ...findingsPayload,
-          overallConclusion: overallConclusion.trim() || undefined,
+          overallConclusion: overallConclusion.trim(),
           resultStatus: "preliminary",
           ...ocrScanIdPayload,
         });
@@ -1863,7 +1874,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
             {
               values: filteredValues,
               ...findingsPayload,
-              overallConclusion: overallConclusion.trim() || undefined,
+              overallConclusion: overallConclusion.trim(),
               resultStatus: "preliminary",
               ...ocrScanIdPayload,
             },
@@ -1881,7 +1892,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   ? { values: filteredValues }
                   : {}),
                 ...findingsPayload,
-                overallConclusion: overallConclusion.trim() || undefined,
+                overallConclusion: overallConclusion.trim(),
                 resultStatus: "preliminary",
                 ...ocrScanIdPayload,
               },
@@ -2036,6 +2047,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       };
 
       inputDraftsRef.current.delete(selectedTask.labTaskId);
+      // Đồng bộ lại viewingResult để phần xem chi tiết luôn hiển thị Kết luận & chỉ số mới nhất
+      const syncedResult: LabResultDetail = {
+        ...result,
+        overallConclusion: result.overallConclusion ?? overallConclusion.trim(),
+        attachments: savedAttachments,
+      };
+      setViewingResult(syncedResult);
+      populateEditData(selectedTask, syncedResult);
       setIsInputModalOpen(false);
       if (summaryPayload.totalParameters > 0 || savedAttachments.length > 0) {
         setAlertSummary(summaryPayload);
@@ -2886,10 +2905,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 submitDisabledReason = onThresholdsTab
                   ? "Quay lại Tab 1 để tải ảnh phim X-quang và xác thực trước khi lưu."
                   : "Vui lòng tải ảnh phim X-quang ngực thẳng và xác thực trước khi lưu.";
-              } else if (!findingsText.trim() && !overallConclusion.trim()) {
-                submitDisabledReason = onThresholdsTab
-                  ? "Quay lại Tab 1 để nhập Mô tả hình ảnh hoặc Kết luận trước khi lưu."
-                  : "Vui lòng nhập Mô tả hình ảnh hoặc Kết luận tổng quát trước khi lưu.";
               }
             } else if (isEchoTask(selectedTask)) {
               if (
@@ -2900,6 +2915,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   ? "Quay lại Tab 1 để tải ảnh siêu âm tim và xác thực trước khi lưu."
                   : "Vui lòng tải ảnh siêu âm tim và xác thực đạt (ECHOCARDIOGRAM) trước khi lưu.";
               }
+            }
+
+            if (!submitDisabledReason && !overallConclusion.trim()) {
+              submitDisabledReason = onThresholdsTab
+                ? "Quay lại Tab 1 để nhập Kết luận tổng quát / Nhận xét của KTV trước khi lưu."
+                : "Vui lòng nhập Kết luận tổng quát / Nhận xét của KTV trước khi lưu.";
             }
 
             return (
@@ -3491,15 +3512,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                               {/* Bước 3: Kết luận tổng quát & Lưu */}
                               <div className="space-y-1.5">
                                 <label className="block font-extrabold text-slate-800 text-xs">
-                                  Bước 3: Kết luận tổng quát / Nhận xét của KTV:
+                                  Bước 3: Kết luận tổng quát / Nhận xét của KTV{" "}
+                                  <span className="text-rose-500">(*)</span>:
                                 </label>
                                 <textarea
                                   rows={3}
+                                  required
+                                  maxLength={255}
                                   value={overallConclusion}
-                                  onChange={(e) =>
-                                    setOverallConclusion(e.target.value)
-                                  }
-                                  placeholder="Ghi chú kết luận hoặc nhận xét chuyên môn của kỹ thuật viên..."
+                                  onChange={(e) => {
+                                    setModalError(null);
+                                    setOverallConclusion(e.target.value);
+                                  }}
+                                  placeholder="Nhập kết luận tổng quát hoặc nhận xét chuyên môn của kỹ thuật viên (bắt buộc)..."
                                   className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 bg-white"
                                 />
                               </div>
@@ -4668,15 +4693,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                           {/* Ô kết luận tổng quát */}
                           <div className="space-y-1.5">
                             <label className="block font-extrabold text-slate-800 text-xs">
-                              Kết luận tổng quát / Nhận xét của KTV:
+                              Kết luận tổng quát / Nhận xét của KTV{" "}
+                              <span className="text-rose-500">(*)</span>:
                             </label>
                             <textarea
                               rows={3}
+                              required
+                              maxLength={255}
                               value={overallConclusion}
-                              onChange={(e) =>
-                                setOverallConclusion(e.target.value)
-                              }
-                              placeholder="Ghi chú kết luận hoặc nhận xét chuyên môn của kỹ thuật viên..."
+                              onChange={(e) => {
+                                setModalError(null);
+                                setOverallConclusion(e.target.value);
+                              }}
+                              placeholder="Nhập kết luận tổng quát hoặc nhận xét chuyên môn của kỹ thuật viên (bắt buộc)..."
                               className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-blue-600 bg-white"
                             />
                           </div>
@@ -5486,13 +5515,19 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 {/* Ô kết luận tổng quát / nhận xét */}
                 <div className="space-y-1.5">
                   <label className="block font-extrabold text-slate-800 text-xs">
-                    Kết luận tổng quát / Nhận xét của KTV:
+                    Kết luận tổng quát / Nhận xét của KTV{" "}
+                    <span className="text-rose-500">(*)</span>:
                   </label>
                   <textarea
                     rows={3}
+                    required
+                    maxLength={255}
                     value={editConclusion}
-                    onChange={(e) => setEditConclusion(e.target.value)}
-                    placeholder="Ghi chú kết luận hoặc nhận xét chuyên môn của kỹ thuật viên..."
+                    onChange={(e) => {
+                      setEditModalError(null);
+                      setEditConclusion(e.target.value);
+                    }}
+                    placeholder="Nhập kết luận tổng quát hoặc nhận xét chuyên môn của kỹ thuật viên (bắt buộc)..."
                     className="w-full p-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:border-indigo-600 bg-white"
                   />
                 </div>

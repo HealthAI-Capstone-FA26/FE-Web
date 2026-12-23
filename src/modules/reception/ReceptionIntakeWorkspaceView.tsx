@@ -1,10 +1,8 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UserCheck, UserPlus, Users, CalendarCheck, CreditCard } from 'lucide-react';
+import { UserCheck, CalendarCheck, CreditCard } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { ReceptionAppointmentsView } from './ReceptionAppointmentsView';
-import { ReceptionPatientsView } from './ReceptionPatientsView';
-import { ReceptionPatientProfileFormView } from './ReceptionPatientProfileFormView';
 import { ReceptionStuckPaymentsView } from './ReceptionStuckPaymentsView';
 import { doctorService } from '../../services/doctor/doctor.service';
 import { patientService } from '../../services/patient/patient.service';
@@ -28,18 +26,6 @@ export const ReceptionIntakeWorkspaceView: React.FC = () => {
       label: 'Thanh toán kẹt',
       icon: CreditCard,
       component: <ReceptionStuckPaymentsView />,
-    },
-    {
-      id: 'patients-list',
-      label: 'Danh sách bệnh nhân',
-      icon: Users,
-      component: <ReceptionPatientsView />,
-    },
-    {
-      id: 'create-profile',
-      label: 'Tạo hồ sơ bệnh nhân',
-      icon: UserPlus,
-      component: <ReceptionPatientProfileFormView />,
     },
   ];
 
