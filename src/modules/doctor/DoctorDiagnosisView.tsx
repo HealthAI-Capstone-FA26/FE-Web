@@ -1749,7 +1749,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                   </div>
                   {labRes?.resultedAt && (
                     <div className="text-[10px] text-slate-500 font-medium">
-                      Ngày trả: {new Date(labRes.resultedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                      Ngày trả: {new Date(labRes.resultedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })} ({new Date(labRes.resultedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})
                     </div>
                   )}
                 </div>
