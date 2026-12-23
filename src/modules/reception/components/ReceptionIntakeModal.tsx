@@ -37,6 +37,7 @@ import { consentService, type ConsentPolicyItem, type ConsentItem } from '../../
 import { patientService, type PatientResponse } from '../../../services/patient/patient.service';
 import { appointmentService, type AppointmentItem, type PatientDetail } from '../../../services/appointment/appointment.service';
 import { getLocalDateString, formatSlotTimeRange } from '../../../utils/booking.utils';
+import { savePendingIntakeDraft } from '../receptionIntake.utils';
 
 const QUICK_SYMPTOM_TAGS = [
   'Đau đầu / Chóng mặt',
@@ -122,6 +123,11 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const [newPhoneNumber, setNewPhoneNumber] = useState<string>('');
   const [newEmail, setNewEmail] = useState<string>('');
   const [newDateOfBirth, setNewDateOfBirth] = useState<string>('');
+  const [newDateOfBirthBadInput, setNewDateOfBirthBadInput] = useState<boolean>(false);
+  const todayIsoDate = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
   const [newGender, setNewGender] = useState<'male' | 'female' | 'other'>('male');
   const [newIdentityNumber, setNewIdentityNumber] = useState<string>('');
   const [newInsuranceNumber, setNewInsuranceNumber] = useState<string>('');
@@ -220,6 +226,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       setNewPhoneNumber('');
       setNewEmail('');
       setNewDateOfBirth('');
+      setNewDateOfBirthBadInput(false);
       setNewGender('male');
       setNewIdentityNumber('');
       setNewInsuranceNumber('');
@@ -440,8 +447,16 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   };
 
   const handleCreatePatientForUnsynced = async (appt: AppointmentItem) => {
+    if (newDateOfBirthBadInput) {
+      showToast('Ngày sinh không hợp lệ (ngày không tồn tại trên lịch). Vui lòng kiểm tra lại.', 'error');
+      return;
+    }
     if (!newFullName.trim() || !newPhoneNumber.trim() || !newDateOfBirth || !newIdentityNumber.trim()) {
       showToast('Vui lòng nhập đầy đủ Họ tên, SĐT, Ngày sinh và Số CCCD/CMND để tạo hồ sơ mới', 'error');
+      return;
+    }
+    if (newDateOfBirth > todayIsoDate) {
+      showToast('Ngày sinh không được lớn hơn ngày hiện tại', 'error');
       return;
     }
     setIsCreatingForUnsynced(true);
@@ -625,10 +640,22 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 <label className="text-[10px] font-bold text-slate-700">Ngày sinh <span className="text-rose-500">*</span></label>
                 <input
                   type="date"
+                  max={todayIsoDate}
                   value={newDateOfBirth}
-                  onChange={(e) => setNewDateOfBirth(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                  onInput={(e) => setNewDateOfBirthBadInput(e.currentTarget.validity.badInput)}
+                  onChange={(e) => {
+                    setNewDateOfBirthBadInput(e.currentTarget.validity.badInput);
+                    setNewDateOfBirth(e.target.value);
+                  }}
+                  className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs mt-0.5 focus:outline-none ${
+                    newDateOfBirthBadInput ? 'border-rose-400 focus:border-rose-500' : 'border-slate-200 focus:border-teal-500'
+                  }`}
                 />
+                {newDateOfBirthBadInput && (
+                  <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                    Ngày sinh không tồn tại trên lịch. Vui lòng nhập lại.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="text-[10px] font-bold text-slate-700">Giới tính <span className="text-rose-500">*</span></label>
@@ -833,8 +860,16 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           showToast('Email không đúng định dạng', 'error');
           return;
         }
+        if (newDateOfBirthBadInput) {
+          showToast('Ngày sinh không hợp lệ (ngày không tồn tại trên lịch). Vui lòng kiểm tra lại.', 'error');
+          return;
+        }
         if (!newDateOfBirth) {
           showToast('Vui lòng chọn ngày sinh bệnh nhân', 'error');
+          return;
+        }
+        if (newDateOfBirth > todayIsoDate) {
+          showToast('Ngày sinh không được lớn hơn ngày hiện tại', 'error');
           return;
         }
       }
@@ -938,11 +973,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
       const targetApptId = res.appointment?.appointmentId || ticket.appointmentId;
       if (targetApptId) {
-        try {
-          localStorage.setItem(`pending_intake_${targetApptId}`, JSON.stringify(intakeData));
-        } catch (e) {
-          console.warn('Không thể lưu tạm intakeData vào localStorage:', e);
-        }
+        await savePendingIntakeDraft(targetApptId, intakeData);
       }
 
       onSuccess({
@@ -1302,10 +1333,22 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     <label className="text-[10px] font-bold text-slate-700">Ngày sinh <span className="text-rose-500">*</span></label>
                     <input
                       type="date"
+                      max={todayIsoDate}
                       value={newDateOfBirth}
-                      onChange={(e) => setNewDateOfBirth(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                      onInput={(e) => setNewDateOfBirthBadInput(e.currentTarget.validity.badInput)}
+                      onChange={(e) => {
+                        setNewDateOfBirthBadInput(e.currentTarget.validity.badInput);
+                        setNewDateOfBirth(e.target.value);
+                      }}
+                      className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs mt-0.5 focus:outline-none ${
+                        newDateOfBirthBadInput ? 'border-rose-400 focus:border-rose-500' : 'border-slate-200 focus:border-teal-500'
+                      }`}
                     />
+                    {newDateOfBirthBadInput && (
+                      <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                        Ngày sinh không tồn tại trên lịch. Vui lòng nhập lại.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-700">Giới tính <span className="text-rose-500">*</span></label>

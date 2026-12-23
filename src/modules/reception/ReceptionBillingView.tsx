@@ -11,13 +11,9 @@ import { invoiceService, type InvoiceData } from '../../services/payment/invoice
 import {
   encounterService,
   formatAssignedNurseMessage,
-  type CompleteRegistrationResponse,
   type EncounterItem,
 } from '../../services/encounter/encounter.service';
-import { patientService } from '../../services/patient/patient.service';
-import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
-import { consentService } from '../../services/consent/consent.service';
-import type { IntakeData } from './components/ReceptionIntakeModal';
+import { completePaidConsultationIntake } from './receptionIntake.utils';
 import { ReceptionGenerateInvoiceModal } from './components/ReceptionGenerateInvoiceModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
 import { ReceptionCancelInvoiceModal } from './components/ReceptionCancelInvoiceModal';
@@ -108,89 +104,8 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
   };
 
   /** Xử lý hoàn tất đăng ký cho lịch hẹn đã thanh toán phí khám */
-  const processPaidConsultationAppointment = async (apptId: string) => {
-    // 1. Tạo Encounter từ appointment đã thanh toán
-    const createdEnc = await encounterService.createFromPaidAppointment(apptId);
-    const encId = createdEnc.encounterId;
-    let patientId = createdEnc.patientId;
-
-    if (!patientId) {
-      try {
-        const detail = await encounterService.getEncounterById(encId);
-        patientId = detail?.patientId;
-      } catch (e) {
-        console.warn('Không thể tra cứu patientId từ encounter:', e);
-      }
-    }
-
-    // 2. Tìm intakeData từ localStorage (đã lưu lúc lễ tân xác nhận tiếp nhận ở quầy gọi số)
-    let intakeData: IntakeData | null = null;
-    try {
-      const stored = localStorage.getItem(`pending_intake_${apptId}`);
-      if (stored) {
-        intakeData = JSON.parse(stored);
-      }
-    } catch (e) {
-      console.warn('Không thể đọc intakeData từ localStorage:', e);
-    }
-
-    if (intakeData) {
-      // 2.1 Ghi nhận lý do khám lâm sàng & triệu chứng
-      if (intakeData.chiefComplaint?.reasonForVisit) {
-        try {
-          await chiefComplaintService.upsert(encId, intakeData.chiefComplaint);
-        } catch (ccErr) {
-          console.warn('Lỗi ghi nhận lý do khám:', ccErr);
-        }
-      }
-
-      // 2.2 Ghi nhận đối chiếu CCCD
-      if (intakeData.identityVerification) {
-        try {
-          let idNum: string | undefined = intakeData.identityVerification.identityNumber;
-          let insNum: string | undefined = intakeData.identityVerification.insuranceNumber;
-          if ((!idNum || !insNum) && patientId) {
-            try {
-              const p = await patientService.getPatientById(patientId);
-              if (!idNum) idNum = p?.identityNumber || undefined;
-              if (!insNum) insNum = p?.insuranceNumber || undefined;
-            } catch { }
-          }
-          await encounterService.recordIdentityVerification(encId, {
-            ...intakeData.identityVerification,
-            identityNumber: idNum || undefined,
-            insuranceNumber: insNum || undefined,
-          });
-        } catch (idErr) {
-          console.warn('Lỗi ghi nhận xác minh danh tính:', idErr);
-        }
-      }
-
-      // 2.3 Ghi nhận cam kết y tế (Consent)
-      if (patientId) {
-        try {
-          await consentService.ensureSelectedAiConsents(patientId, encId, intakeData.consents);
-        } catch (csErr) {
-          console.warn('Lỗi lưu cam kết bệnh nhân:', csErr);
-        }
-      }
-    }
-
-    // 3. Hoàn tất đăng ký tiếp nhận -> Chuyển status arrived -> registered -> Hàng đợi Điều dưỡng
-    let registrationResult: CompleteRegistrationResponse | null = null;
-    try {
-      registrationResult = await encounterService.completeRegistration(encId);
-    } catch (regErr: any) {
-      console.warn('Lỗi completeRegistration tự động:', regErr);
-    }
-
-    // 4. Xóa dữ liệu tạm khỏi localStorage
-    try {
-      localStorage.removeItem(`pending_intake_${apptId}`);
-    } catch {}
-
-    return { encounter: createdEnc, registrationResult };
-  };
+  const processPaidConsultationAppointment = (apptId: string) =>
+    completePaidConsultationIntake({ appointmentId: apptId });
 
   // ─────────────────────────────────────────────────────────────────────────
   // Fetch danh sách hóa đơn

@@ -29,18 +29,19 @@ import { doctorService, type DoctorResponse } from '../../services/doctor/doctor
 import {
   encounterService,
   formatAssignedNurseMessage,
-  type CompleteRegistrationResponse,
 } from '../../services/encounter/encounter.service';
 import { getVietnameseVoice, speakVietnameseText } from '../../utils/vietnameseTts';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
 import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
-import { patientService } from '../../services/patient/patient.service';
-import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
-import { consentService } from '../../services/consent/consent.service';
 import { IdentityVerificationHistoryModal } from './components/IdentityVerificationHistoryModal';
 import { ReceptionIntakeModal, type IntakeData } from './components/ReceptionIntakeModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
 import { ReceptionAppointmentDetailModal } from './components/ReceptionAppointmentDetailModal';
+import {
+  applyIntakeAndCompleteRegistration,
+  completePaidConsultationIntake,
+  loadPendingIntakeDraft,
+} from './receptionIntake.utils';
 
 // Helper phát tiếng chuông phát thanh bệnh viện (3 nốt nhạc) dùng Web Audio API
 const playQueueChime = (): Promise<void> => {
@@ -569,101 +570,6 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     }
   };
 
-  /**
-   * Helper nạp đầy đủ thông tin lâm sàng, xác minh danh tính và chính sách cam kết (Consent)
-   * vào Encounter trước khi gọi completeRegistration để chuyển sang hàng đợi Điều dưỡng
-   */
-  const completeEncounterRegistration = async (
-    targetEncounter: { encounterId: string; patientId?: string },
-    intakeData?: IntakeData | null
-  ) => {
-    const encId = targetEncounter.encounterId;
-    let pId = targetEncounter.patientId || intakeData?.patientId;
-    let patientDetail: any = null;
-
-    if (!pId) {
-      try {
-        const encDetail = await encounterService.getEncounterById(encId);
-        pId = encDetail?.patientId;
-        patientDetail = encDetail?.patient;
-      } catch (e) {
-        console.warn('Không thể tra cứu chi tiết encounter để lấy patientId:', e);
-      }
-    }
-
-    if (pId && !patientDetail) {
-      try {
-        patientDetail = await patientService.getPatientById(pId);
-      } catch (pErr) {
-        console.warn('Không thể tải chi tiết bệnh nhân:', pErr);
-      }
-    }
-
-    const patientIdentityNumber =
-      intakeData?.identityVerification?.identityNumber ||
-      patientDetail?.identityNumber ||
-      undefined;
-    const patientInsuranceNumber =
-      intakeData?.identityVerification?.insuranceNumber ||
-      patientDetail?.insuranceNumber ||
-      undefined;
-
-    if (intakeData) {
-      // 1. Ghi nhận lý do khám & triệu chứng ban đầu (Chief Complaint)
-      if (intakeData.chiefComplaint?.reasonForVisit) {
-        try {
-          await chiefComplaintService.upsert(encId, intakeData.chiefComplaint);
-        } catch (ccErr) {
-          console.warn('Lỗi ghi nhận lý do khám ban đầu:', ccErr);
-        }
-      }
-
-      // 2. Ghi nhận log xác minh danh tính
-      if (intakeData.identityVerification) {
-        try {
-          await encounterService.recordIdentityVerification(encId, {
-            ...intakeData.identityVerification,
-            identityNumber: patientIdentityNumber,
-            insuranceNumber: patientInsuranceNumber,
-          });
-        } catch (idErr) {
-          console.warn('Lỗi ghi nhận xác minh danh tính:', idErr);
-        }
-      }
-
-      // 3. Ghi nhận các cam kết/chính sách bắt buộc (Consents)
-      if (pId) {
-        try {
-          await consentService.ensureSelectedAiConsents(
-            pId,
-            encId,
-            intakeData.consents
-          );
-        } catch (csErr) {
-          console.warn('Lỗi lưu chính sách cam kết của bệnh nhân:', csErr);
-        }
-      }
-    } else {
-      // Nếu không có intakeData (vd: thanh toán lại từ danh sách phiếu)
-      if (patientIdentityNumber) {
-        try {
-          await encounterService.recordIdentityVerification(encId, {
-            verificationMethod: 'national_id_card',
-            verificationStatus: 'verified',
-            identityNumber: patientIdentityNumber,
-            insuranceNumber: patientInsuranceNumber,
-          });
-        } catch (idErr) {
-          console.warn('Lỗi ghi nhận xác minh danh tính bổ sung:', idErr);
-        }
-      }
-    }
-
-    // 4. Kiểm tra đầy đủ điều kiện và chuyển trạng thái Encounter: arrived -> registered
-    // (Backend tự động chuyển Patient.status từ draft -> main và đẩy vào TriageQueueEntry)
-    return await encounterService.completeRegistration(encId);
-  };
-
   /** Sau khi tiếp nhận thành công -> tự động mở hóa đơn phí khám để thu tiền */
   const handleIntakeSuccess = async (result?: any) => {
     fetchTickets(true);
@@ -705,15 +611,21 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       } else if (finalInvoice && finalInvoice.status === 'paid') {
         // Nếu đã thanh toán từ trước (online)
         if (appointmentId) {
-          const createdEnc = await encounterService.createFromPaidAppointment(appointmentId);
-          const regRes = await completeEncounterRegistration(createdEnc, intakeData);
+          const { registrationResult: regRes } = await completePaidConsultationIntake({
+            appointmentId,
+            intakeDataOverride: intakeData,
+          });
           showToast(
             formatAssignedNurseMessage(regRes, 'Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!'),
             'success',
           );
           fetchTickets(true);
         } else if (encounterId) {
-          const regRes = await completeEncounterRegistration({ encounterId, patientId: intakeData?.patientId }, intakeData);
+          const regRes = await applyIntakeAndCompleteRegistration({
+            encounterId,
+            patientId: intakeData?.patientId,
+            intakeData,
+          });
           showToast(
             formatAssignedNurseMessage(regRes, 'Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!'),
             'success',
@@ -773,15 +685,9 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         if (apptId) setPendingAppointmentId(apptId);
         setPendingPaymentTicket(ticket);
         setConsultationInvoice(unpaidInvoice);
-        try {
-          if (apptId) {
-            const stored = localStorage.getItem(`pending_intake_${apptId}`);
-            if (stored) {
-              setPendingIntakeData(JSON.parse(stored));
-            }
-          }
-        } catch (e) {
-          console.warn('Lỗi khôi phục intakeData từ localStorage:', e);
+        if (apptId) {
+          const draft = await loadPendingIntakeDraft(apptId);
+          if (draft) setPendingIntakeData(draft);
         }
         setIsPaymentModalOpen(true);
       } else {
@@ -800,30 +706,12 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     const encId = pendingEncounterId || consultationInvoice?.encounterId;
     const pId = consultationInvoice?.patientId || pendingIntakeData?.patientId;
 
-    let intakeToApply = pendingIntakeData;
-    if (!intakeToApply && apptId) {
-      try {
-        const stored = localStorage.getItem(`pending_intake_${apptId}`);
-        if (stored) {
-          intakeToApply = JSON.parse(stored);
-        }
-      } catch (e) {
-        console.warn('Lỗi đọc intakeData từ localStorage:', e);
-      }
-    }
-
     try {
       if (apptId) {
-        // Tạo Encounter chính thức sau khi examination fee của Appointment đã thanh toán
-        const createdEnc = await encounterService.createFromPaidAppointment(apptId);
-        // Chỉ gọi complete-registration nếu encounter đang ở trạng thái arrived
-        let regRes: CompleteRegistrationResponse | null = null;
-        if (!createdEnc?.status || createdEnc.status === 'arrived') {
-          regRes = await completeEncounterRegistration(createdEnc, intakeToApply);
-        }
-        try {
-          localStorage.removeItem(`pending_intake_${apptId}`);
-        } catch { }
+        const { registrationResult: regRes } = await completePaidConsultationIntake({
+          appointmentId: apptId,
+          intakeDataOverride: pendingIntakeData,
+        });
         if (pendingPaymentTicket?.ticketId) {
           setPaidTicketIds((prev) => new Set(prev).add(pendingPaymentTicket.ticketId));
         }
@@ -835,7 +723,11 @@ const ReceptionQueueCallingBoard: React.FC = () => {
           'success',
         );
       } else if (encId) {
-        const regRes = await completeEncounterRegistration({ encounterId: encId, patientId: pId }, intakeToApply);
+        const regRes = await applyIntakeAndCompleteRegistration({
+          encounterId: encId,
+          patientId: pId,
+          intakeData: pendingIntakeData,
+        });
         showToast(
           formatAssignedNurseMessage(
             regRes,
