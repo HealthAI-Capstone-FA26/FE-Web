@@ -104,54 +104,71 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
     return doc.specialization === selectedSpecialization;
   });
 
-  // Auto-select first doctor when specialization filter changes
+  // Reset selectedDoctorId if current selection is no longer in filtered list (keep '' optional)
   useEffect(() => {
-    if (filteredDoctors.length > 0) {
-      if (!filteredDoctors.some((d) => d.doctorId === selectedDoctorId)) {
-        setSelectedDoctorId(filteredDoctors[0].doctorId);
-      }
-    } else {
+    if (selectedDoctorId && !filteredDoctors.some((d) => d.doctorId === selectedDoctorId)) {
       setSelectedDoctorId('');
-      setSlots([]);
-      setSelectedSlotId('');
     }
-  }, [selectedSpecialization, doctors, filteredDoctors]);
+  }, [selectedSpecialization, doctors, filteredDoctors, selectedDoctorId]);
 
-  // Load slots whenever doctor or date changes
+  const loadSlotsForSelection = useCallback(
+    async (doctorId: string, date: string, docs: DoctorResponse[]) => {
+      if (!date || (!doctorId && docs.length === 0)) {
+        return [] as AppointmentSlotResponse[];
+      }
+      if (doctorId) {
+        const freeSlots = await appointmentService.getFreeSlots(doctorId, date);
+        return Array.isArray(freeSlots) ? freeSlots : [];
+      }
+      return appointmentService.getAggregatedFreeSlots(
+        docs.map((d) => d.doctorId),
+        date,
+      );
+    },
+    [],
+  );
+
+  // Load slots whenever doctor, date, or available doctor list changes
   useEffect(() => {
-    if (!selectedDoctorId || !selectedDate) {
+    if (!selectedDate || (!selectedDoctorId && filteredDoctors.length === 0)) {
       setSlots([]);
       setSelectedSlotId('');
       return;
     }
 
+    let cancelled = false;
     const fetchSlots = async () => {
       try {
         setLoadingSlots(true);
         setErrorMsg(null);
         setSelectedSlotId('');
-        const freeSlots = await appointmentService.getFreeSlots(selectedDoctorId, selectedDate);
-        setSlots(Array.isArray(freeSlots) ? freeSlots : []);
+        const freeSlots = await loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors);
+        if (!cancelled) {
+          setSlots(freeSlots);
+        }
       } catch (err: any) {
-        setSlots([]);
-        setSelectedSlotId('');
+        if (!cancelled) {
+          setSlots([]);
+          setSelectedSlotId('');
+        }
       } finally {
-        setLoadingSlots(false);
+        if (!cancelled) {
+          setLoadingSlots(false);
+        }
       }
     };
 
     fetchSlots();
-  }, [selectedDoctorId, selectedDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDoctorId, selectedDate, filteredDoctors, loadSlotsForSelection]);
 
   // Handle submit appointment
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatientId) {
       setErrorMsg('Vui lòng chọn hồ sơ bệnh nhân khám');
-      return;
-    }
-    if (!selectedDoctorId) {
-      setErrorMsg('Vui lòng chọn bác sĩ Tim mạch phụ trách');
       return;
     }
     if (!selectedSlotId) {
@@ -179,7 +196,7 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
       const res = await appointmentService.createOnlineAppointment({
         patientId: selectedPatientId,
         relationship: rel,
-        doctorId: selectedDoctorId,
+        ...(selectedDoctorId ? { doctorId: selectedDoctorId } : {}),
         slotId: selectedSlotId,
         reasonForVisit: reasonForVisit.trim() || undefined,
       });
@@ -190,11 +207,10 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
         err?.status === 409 ||
         err?.message?.toLowerCase()?.includes('đầy') ||
         err?.message?.toLowerCase()?.includes('đã được đặt');
-      if (isConflict && selectedDoctorId && selectedDate) {
+      if (isConflict && selectedDate) {
         setSelectedSlotId('');
-        appointmentService
-          .getFreeSlots(selectedDoctorId, selectedDate)
-          .then((s) => setSlots(Array.isArray(s) ? s : []))
+        loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors)
+          .then((s) => setSlots(s))
           .catch(() => {});
       }
       setErrorMsg(err?.message || 'Đặt lịch không thành công. Vui lòng kiểm tra lại thông tin.');
@@ -322,7 +338,7 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
               {/* Chọn bác sĩ tim mạch */}
               <div className="space-y-2">
                 <span className="font-bold text-blue-100 uppercase tracking-wider block text-[11px]">
-                  * 2. Chọn bác sĩ Tim mạch phụ trách
+                  2. Chọn bác sĩ Tim mạch phụ trách (Không bắt buộc)
                 </span>
                 <div className="relative">
                   <select
@@ -334,11 +350,16 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
                     {filteredDoctors.length === 0 ? (
                       <option value="">Không có bác sĩ khả dụng</option>
                     ) : (
-                      filteredDoctors.map((doc) => (
-                        <option key={doc.doctorId} value={doc.doctorId} className="text-slate-800">
-                          {doc.fullName}
+                      <>
+                        <option value="" className="text-slate-800">
+                          Không chọn bác sĩ (Hệ thống tự điều phối)
                         </option>
-                      ))
+                        {filteredDoctors.map((doc) => (
+                          <option key={doc.doctorId} value={doc.doctorId} className="text-slate-800">
+                            {doc.fullName}
+                          </option>
+                        ))}
+                      </>
                     )}
                   </select>
                   <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
