@@ -18,6 +18,7 @@ import {
   type PrepayQr,
 } from '../../services/appointment/appointment.service';
 import { paymentTransactionService } from '../../services/payment/payment-transaction.service';
+import { formatVietnameseName } from '../../utils/name.utils';
 import { Modal } from './Modal';
 
 interface PrepayQrPanelProps {
@@ -66,6 +67,14 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
   const [isInvoiceExpired, setIsInvoiceExpired] = useState(false);
   const [hasCheckedUnpaid, setHasCheckedUnpaid] = useState(false);
 
+  const proofStorageKey = `proof_submitted_${booking.appointmentCode}`;
+  const [isProofSubmitted, setIsProofSubmitted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(proofStorageKey) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [showProofForm, setShowProofForm] = useState(false);
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofReason, setProofReason] = useState('');
@@ -74,6 +83,12 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
   const [proofError, setProofError] = useState<string | null>(null);
 
   const isDark = variant === 'dark';
+  const formattedPatientLabel = patientLabel
+    ? patientLabel.replace(/^([^(]+)/, (namePart) => {
+        const trailingSpace = /\s+$/.test(namePart) ? ' ' : '';
+        return formatVietnameseName(namePart) + trailingSpace;
+      })
+    : undefined;
   const amount = payment?.amount ?? booking.invoice?.totalAmount ?? 0;
   const qrValue =
     payment?.type === 'payos'
@@ -134,30 +149,64 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
     return false;
   };
 
-  // Polling trạng thái thanh toán mỗi 5 giây (cho cả Patient đã đăng nhập và Guest)
+  // Kiểm tra 1 lần ngay khi mở/reload trang (kể cả VietQR tĩnh) để nếu lễ tân đã duyệt thì tự chuyển sang thành công ngay
   useEffect(() => {
-    if (!canCheckPayment || isPaid || isQrExpired || isInvoiceExpired || isStaticQr) return;
-
+    if (!canCheckPayment || isPaid || isInvoiceExpired) return;
     let cancelled = false;
-    const intervalId = setInterval(async () => {
-      try {
-        const paid = await checkIsPaidOnce();
+    checkIsPaidOnce()
+      .then((paid) => {
         if (!cancelled && paid) {
-          clearInterval(intervalId);
+          try {
+            localStorage.removeItem(proofStorageKey);
+          } catch {}
           appointmentService.invalidateCache();
           setIsPaid(true);
           onPaymentSuccess?.();
         }
+      })
+      .catch(() => {
+        // Bỏ qua lỗi mạng tạm thời
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canCheckPayment, isPaid, isInvoiceExpired, proofStorageKey]);
+
+  // Polling trạng thái thanh toán định kỳ (cho cả Patient đã đăng nhập và Guest)
+  // Với VietQR tĩnh: chỉ polling khi khách đã gửi ảnh chứng từ
+  useEffect(() => {
+    if (!canCheckPayment || isPaid || isQrExpired || isInvoiceExpired) return;
+    if (isStaticQr && !isProofSubmitted) return;
+
+    let cancelled = false;
+    const pollOnce = async () => {
+      try {
+        const paid = await checkIsPaidOnce();
+        if (!cancelled && paid) {
+          try {
+            localStorage.removeItem(proofStorageKey);
+          } catch {}
+          appointmentService.invalidateCache();
+          setIsPaid(true);
+          onPaymentSuccess?.();
+          return true;
+        }
       } catch {
         // Bỏ qua lỗi mạng tạm thời trong lúc polling
       }
-    }, 5000);
+      return false;
+    };
+
+    const intervalId = setInterval(async () => {
+      const done = await pollOnce();
+      if (done) clearInterval(intervalId);
+    }, isProofSubmitted ? 8000 : 5000);
 
     return () => {
       cancelled = true;
       clearInterval(intervalId);
     };
-  }, [canCheckPayment, enablePaymentPolling, isPaid, isQrExpired, isInvoiceExpired, isStaticQr, paymentId, booking.accessToken, onPaymentSuccess]);
+  }, [canCheckPayment, enablePaymentPolling, isPaid, isQrExpired, isInvoiceExpired, isStaticQr, isProofSubmitted, paymentId, booking.accessToken, onPaymentSuccess, proofStorageKey]);
 
   const handleCheckPaymentNow = async () => {
     if (!canCheckPayment) return;
@@ -226,10 +275,10 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
               isDark ? 'bg-white/10 border-white/15 text-blue-50' : 'bg-slate-50 border-slate-200 text-slate-700'
             }`}
           >
-            {patientLabel && (
+            {formattedPatientLabel && (
               <div className="flex justify-between gap-2">
                 <span className="opacity-75">Bệnh nhân:</span>
-                <span className="font-bold text-right">{patientLabel}</span>
+                <span className="font-bold text-right">{formattedPatientLabel}</span>
               </div>
             )}
             {doctorLabel && (
@@ -322,12 +371,136 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
       setProofMessage('Đã gửi ảnh chứng từ chuyển khoản! Lễ tân sẽ kiểm tra và xác nhận lịch hẹn cho bạn.');
       setProofFile(null);
       setProofReason('');
+      try {
+        localStorage.setItem(proofStorageKey, '1');
+      } catch {}
+      setIsProofSubmitted(true);
     } catch (err: any) {
       setProofError(err?.message || 'Không thể tải ảnh chứng từ lên. Vui lòng thử lại.');
     } finally {
       setIsUploadingProof(false);
     }
   };
+
+  if (isProofSubmitted && !isPaid) {
+    return (
+      <div className={`p-5 sm:p-6 space-y-4 ${isDark ? 'text-white' : 'text-slate-800'}`}>
+        <div className="text-center space-y-2">
+          <div
+            className={`w-14 h-14 rounded-full flex items-center justify-center mx-auto border ${
+              isDark
+                ? 'bg-emerald-500/20 border-emerald-300/40 text-emerald-300'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+            }`}
+          >
+            <CheckCircle2 className="w-7 h-7" />
+          </div>
+          <h4 className="text-lg font-extrabold uppercase tracking-tight">
+            Đã gửi ảnh chứng từ thành công
+          </h4>
+          <p className={`text-xs ${isDark ? 'text-blue-100' : 'text-slate-600'}`}>
+            Mã lịch hẹn:{' '}
+            <strong className={`font-mono text-sm ${isDark ? 'text-yellow-300' : 'text-blue-700'}`}>
+              {booking.appointmentCode}
+            </strong>
+            {booking.invoice?.invoiceCode && (
+              <>
+                {' • '}Hóa đơn: <strong className="font-mono">{booking.invoice.invoiceCode}</strong>
+              </>
+            )}
+          </p>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-200 border border-emerald-300/40">
+            Đang chờ Lễ tân xác minh giao dịch
+          </div>
+        </div>
+
+        {(patientLabel || doctorLabel || slotLabel) && (
+          <div
+            className={`space-y-1.5 text-xs p-3.5 rounded-xl border ${
+              isDark ? 'bg-white/10 border-white/15 text-blue-50' : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+          >
+            {formattedPatientLabel && (
+              <div className="flex justify-between gap-2">
+                <span className="opacity-75">Bệnh nhân:</span>
+                <span className="font-bold text-right">{formattedPatientLabel}</span>
+              </div>
+            )}
+            {doctorLabel && (
+              <div className="flex justify-between gap-2">
+                <span className="opacity-75">Bác sĩ:</span>
+                <span className="font-bold text-right">{doctorLabel}</span>
+              </div>
+            )}
+            {slotLabel && (
+              <div className="flex justify-between gap-2">
+                <span className="opacity-75">Khung giờ:</span>
+                <span className="font-bold text-right">{slotLabel}</span>
+              </div>
+            )}
+            <div className="flex justify-between gap-2 pt-1 border-t border-white/10">
+              <span className="opacity-75">Số tiền thanh toán:</span>
+              <span className={`font-black text-sm ${isDark ? 'text-yellow-300' : 'text-emerald-700'}`}>
+                {Number(amount).toLocaleString('vi-VN')} đ
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`rounded-2xl p-4 border text-xs leading-relaxed space-y-2 ${
+            isDark
+              ? 'bg-white text-slate-700 border-white/20'
+              : 'bg-emerald-50/70 text-slate-700 border-emerald-200'
+          }`}
+        >
+          <p className="font-bold text-emerald-800">
+            Cảm ơn bạn đã gửi ảnh chứng từ chuyển khoản!
+          </p>
+          <p>
+            Lễ tân phòng khám đang đối chiếu giao dịch và sẽ gửi <strong>thông báo kết quả xác minh</strong> (kèm giấy hẹn &amp; hóa đơn PDF nếu được duyệt) trực tiếp qua <strong>email</strong> bạn đã đăng ký.
+          </p>
+          <p className="text-[11px] text-slate-500">
+            Bạn có thể yên tâm đóng trang này mà không ảnh hưởng đến quá trình xác minh lịch hẹn.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                localStorage.removeItem(proofStorageKey);
+              } catch {}
+              setIsProofSubmitted(false);
+              setShowProofForm(true);
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer transition-colors border ${
+              isDark
+                ? 'bg-white/10 hover:bg-white/20 text-white border-white/25'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+            }`}
+          >
+            Gửi lại ảnh chứng từ khác
+          </button>
+          {onReset && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.removeItem(proofStorageKey);
+                } catch {}
+                onReset();
+              }}
+              className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs uppercase tracking-wider cursor-pointer transition-colors shadow-xs"
+            >
+              {resetLabel}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`p-5 sm:p-6 space-y-4 ${isDark ? 'text-white' : 'text-slate-800'}`}>
@@ -353,9 +526,6 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
             </>
           )}
         </p>
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-amber-400/20 text-amber-300 border border-amber-300/40">
-          Chờ thanh toán (chưa giữ chỗ cho tới khi giao dịch thành công)
-        </div>
       </div>
 
       {(patientLabel || doctorLabel || slotLabel) && (
@@ -488,7 +658,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
                 ? isQrExpired
                   ? 'Hết thời gian thanh toán của mã QR này. Bấm "Tạo lại mã QR" bên dưới để tiếp tục.'
                   : 'Quét mã QR bằng app ngân hàng để thanh toán qua PayOS'
-                : 'Quét mã VietQR bằng app ngân hàng (QR tĩnh)'}
+                : 'Quét mã VietQR bằng ứng dụng ngân hàng'}
             </p>
           </div>
         ) : payment?.type === 'static' && payment.qrImage ? (
@@ -520,38 +690,40 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {canCheckPayment && (
-            <button
-              type="button"
-              onClick={handleCheckPaymentNow}
-              disabled={isCheckingPayment}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-            >
-              {isCheckingPayment ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              )}
-              <span>{isCheckingPayment ? 'Đang kiểm tra...' : 'Kiểm tra thanh toán ngay'}</span>
-            </button>
-          )}
-          {booking.accessToken && (
-            <button
-              type="button"
-              onClick={handleRegenerateQr}
-              disabled={isRegenerating}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors ${
-                isQrExpired
-                  ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-              }`}
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
-              <span>{isRegenerating ? 'Đang tạo QR...' : 'Tạo lại mã QR'}</span>
-            </button>
-          )}
-        </div>
+        {!isStaticQr && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {canCheckPayment && (
+              <button
+                type="button"
+                onClick={handleCheckPaymentNow}
+                disabled={isCheckingPayment}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isCheckingPayment ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>{isCheckingPayment ? 'Đang kiểm tra...' : 'Kiểm tra thanh toán ngay'}</span>
+              </button>
+            )}
+            {booking.accessToken && (
+              <button
+                type="button"
+                onClick={handleRegenerateQr}
+                disabled={isRegenerating}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors ${
+                  isQrExpired
+                    ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-sm'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                }`}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
+                <span>{isRegenerating ? 'Đang tạo QR...' : 'Tạo lại mã QR'}</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {qrError && <p className="text-xs text-rose-600 font-semibold">{qrError}</p>}
         {checkNotice && <p className="text-xs text-amber-700 font-semibold">{checkNotice}</p>}
@@ -640,7 +812,15 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
           isDark ? 'bg-black/15 border-white/10 text-blue-100' : 'bg-blue-50 border-blue-200 text-blue-800'
         }`}
       >
-        Sau khi thanh toán thành công, lịch hẹn sẽ tự động chuyển sang <strong>Đã xác nhận</strong> và gửi hóa đơn PDF + giấy hẹn qua email. Khi đến phòng khám, vui lòng mang theo <strong>CCCD</strong> để lễ tân check-in, sau đó đi thẳng vào gặp <strong>Y tá</strong> để đo sinh hiệu.
+        {isStaticQr ? (
+          <>
+            Sau khi chuyển khoản và gửi ảnh chứng từ, lễ tân sẽ kiểm tra, chuyển lịch hẹn sang <strong>Đã xác nhận</strong> và gửi hóa đơn PDF + giấy hẹn qua email. Khi đến phòng khám, vui lòng mang theo <strong>CCCD</strong> để lễ tân check-in, sau đó đi thẳng vào gặp <strong>Y tá</strong> để đo sinh hiệu.
+          </>
+        ) : (
+          <>
+            Sau khi thanh toán thành công, lịch hẹn sẽ tự động chuyển sang <strong>Đã xác nhận</strong> và gửi hóa đơn PDF + giấy hẹn qua email. Khi đến phòng khám, vui lòng mang theo <strong>CCCD</strong> để lễ tân check-in, sau đó đi thẳng vào gặp <strong>Y tá</strong> để đo sinh hiệu.
+          </>
+        )}
       </div>
 
       {cancelError && (

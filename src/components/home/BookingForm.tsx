@@ -28,6 +28,7 @@ import {
   type OnlineBookingResponse,
   type PrepayQr,
 } from '../../services/appointment/appointment.service';
+import { formatVietnameseName } from '../../utils/name.utils';
 import { PrepayQrPanel } from '../common/PrepayQrPanel';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -591,6 +592,7 @@ export const BookingForm = () => {
                         placeholder="Nguyễn Văn A"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
+                        onBlur={(e) => setFullName(formatVietnameseName(e.target.value))}
                         className={`w-full bg-white text-slate-800 font-semibold py-2 px-3 rounded-lg text-xs outline-none border ${errors.fullName ? 'border-yellow-400' : 'border-transparent'
                           }`}
                       />

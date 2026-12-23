@@ -1,3 +1,8 @@
+import {
+  normalizePatientNameInRequestBody,
+  normalizePatientNamesInResponse,
+} from '../utils/name.utils';
+
 const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1').replace(/\/+$/, '');
 const API_BASE_URL = rawApiUrl.endsWith('/api/v1') ? rawApiUrl : `${rawApiUrl}/api/v1`;
 
@@ -130,10 +135,14 @@ export async function apiFetch<T = any>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  let response = await safeFetch(`${API_BASE_URL}${endpoint}`, {
+  const normalizedBody = normalizePatientNameInRequestBody(endpoint, options.body);
+  const requestInit: RequestInit = {
     ...options,
+    ...(normalizedBody !== undefined ? { body: normalizedBody } : {}),
     headers,
-  });
+  };
+
+  let response = await safeFetch(`${API_BASE_URL}${endpoint}`, requestInit);
 
 
 
@@ -156,7 +165,7 @@ export async function apiFetch<T = any>(
           headers['Authorization'] = `Bearer ${token}`;
         }
         response = await safeFetch(`${API_BASE_URL}${endpoint}`, {
-          ...options,
+          ...requestInit,
           headers,
         });
       } else {
@@ -183,7 +192,7 @@ export async function apiFetch<T = any>(
             token = data.accessToken;
             headers['Authorization'] = `Bearer ${token}`;
             response = await safeFetch(`${API_BASE_URL}${endpoint}`, {
-              ...options,
+              ...requestInit,
               headers,
             });
           } else {
@@ -221,5 +230,5 @@ export async function apiFetch<T = any>(
     throw new ApiError(friendlyMessage, response.status, data, rawMessage || `HTTP ${response.status}`);
   }
 
-  return data as T;
+  return normalizePatientNamesInResponse(data) as T;
 }
