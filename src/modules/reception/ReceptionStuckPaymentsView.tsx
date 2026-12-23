@@ -5,15 +5,16 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
-  RefreshCw,
   XCircle,
 } from 'lucide-react';
 import { Modal } from '../../components/common/Modal';
+import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
   appointmentService,
   type AppointmentSlotResponse,
   type StuckPaymentItem,
 } from '../../services/appointment/appointment.service';
+import { doctorService } from '../../services/doctor/doctor.service';
 import { resolveAttachmentUrl } from '../../services/lab/lab-result.service';
 import { getLocalDateString } from '../../utils/booking.utils';
 
@@ -22,6 +23,9 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  // Confirm original slot modal state
+  const [confirmItem, setConfirmItem] = useState<StuckPaymentItem | null>(null);
 
   // Change slot modal state
   const [changeSlotItem, setChangeSlotItem] = useState<StuckPaymentItem | null>(null);
@@ -55,32 +59,52 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
     fetchItems();
   }, [fetchItems]);
 
+  useWorkspaceRefresh(() => {
+    void fetchItems();
+  });
+
   useEffect(() => {
-    if (!changeSlotItem?.doctor?.doctorId || !newDate) {
+    if (!changeSlotItem || !newDate) {
       setAvailableSlots([]);
       return;
     }
+    let cancelled = false;
     setLoadingSlots(true);
     setSelectedNewSlotId('');
-    appointmentService
-      .getFreeSlots(changeSlotItem.doctor.doctorId, newDate)
-      .then((res) => setAvailableSlots(Array.isArray(res) ? res : []))
-      .catch(() => setAvailableSlots([]))
-      .finally(() => setLoadingSlots(false));
+
+    const loadSlots = async () => {
+      try {
+        if (changeSlotItem.doctor?.doctorId) {
+          const res = await appointmentService.getFreeSlots(changeSlotItem.doctor.doctorId, newDate);
+          if (!cancelled) setAvailableSlots(Array.isArray(res) ? res : []);
+        } else {
+          const docs = await doctorService.getDoctors();
+          const doctorIds = (Array.isArray(docs) ? docs : [])
+            .map((d) => d.doctorId)
+            .filter(Boolean);
+          const res = await appointmentService.getAggregatedFreeSlots(doctorIds, newDate);
+          if (!cancelled) setAvailableSlots(Array.isArray(res) ? res : []);
+        }
+      } catch {
+        if (!cancelled) setAvailableSlots([]);
+      } finally {
+        if (!cancelled) setLoadingSlots(false);
+      }
+    };
+
+    void loadSlots();
+    return () => {
+      cancelled = true;
+    };
   }, [changeSlotItem, newDate]);
 
-  const handleConfirmOriginal = async (item: StuckPaymentItem) => {
-    if (
-      !window.confirm(
-        `Xác nhận duyệt thanh toán và giữ nguyên slot cũ cho lịch hẹn ${item.appointmentCode}?`,
-      )
-    ) {
-      return;
-    }
-    setProcessingId(item.appointmentId);
+  const handleConfirmOriginalSubmit = async () => {
+    if (!confirmItem) return;
+    setProcessingId(confirmItem.appointmentId);
     try {
-      await appointmentService.confirmStuckPayment(item.appointmentId);
-      showToast(`Đã xác nhận thanh toán và giữ chỗ cho ${item.appointmentCode}!`);
+      await appointmentService.confirmStuckPayment(confirmItem.appointmentId);
+      showToast(`Đã xác nhận thanh toán và giữ chỗ cho ${confirmItem.appointmentCode}!`);
+      setConfirmItem(null);
       fetchItems();
     } catch (err: any) {
       showToast(err?.message || 'Không thể xác nhận slot cũ (có thể đã đầy hoặc quá giờ)', 'error');
@@ -144,15 +168,6 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
             Gồm các lịch đã upload ảnh chứng từ chuyển khoản hoặc đã ghi nhận thanh toán nhưng chưa giữ chỗ.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={fetchItems}
-          disabled={isLoading}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50 border border-slate-200"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Làm mới</span>
-        </button>
       </div>
 
       {isLoading ? (
@@ -193,7 +208,7 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
                   </div>
 
                   <div className="text-slate-600">
-                    Bác sĩ: <strong>{item.doctor?.fullName || '---'}</strong>
+                    Bác sĩ: <strong>{item.doctor?.fullName || 'Hệ thống tự điều phối'}</strong>
                     {item.slot && (
                       <>
                         {' • '}Slot:{' '}
@@ -247,7 +262,7 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => handleConfirmOriginal(item)}
+                    onClick={() => setConfirmItem(item)}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -283,6 +298,96 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
           })}
         </div>
       )}
+
+      {/* Modal xác nhận duyệt & giữ slot cũ */}
+      <Modal
+        isOpen={!!confirmItem}
+        onClose={() => processingId !== confirmItem?.appointmentId && setConfirmItem(null)}
+        title={`Xác nhận duyệt thanh toán • ${confirmItem?.appointmentCode || ''}`}
+        subtitle="Kiểm tra kỹ thông tin chuyển khoản trước khi duyệt và giữ chỗ cho bệnh nhân."
+      >
+        {confirmItem && (
+          <div className="space-y-4 text-xs">
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 space-y-2">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500">Bệnh nhân:</span>
+                <strong className="text-slate-900">
+                  {confirmItem.patient?.fullName || 'Khách vãng lai'}
+                  {confirmItem.patient?.phoneNumber ? ` (${confirmItem.patient.phoneNumber})` : ''}
+                </strong>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-500">Bác sĩ:</span>
+                <strong className="text-slate-900">
+                  {confirmItem.doctor?.fullName || 'Hệ thống tự điều phối'}
+                </strong>
+              </div>
+              {confirmItem.slot && (
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Khung giờ giữ chỗ:</span>
+                  <strong className="text-blue-700 font-mono">
+                    {new Date(confirmItem.slot.slotStartTime).toLocaleTimeString('vi-VN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      timeZone: 'UTC',
+                    })}{' '}
+                    -{' '}
+                    {new Date(confirmItem.slot.slotEndTime).toLocaleTimeString('vi-VN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      timeZone: 'UTC',
+                    })}
+                  </strong>
+                </div>
+              )}
+              {confirmItem.invoices?.[0]?.totalAmount != null && (
+                <div className="flex justify-between gap-3 pt-1.5 border-t border-emerald-200/70">
+                  <span className="text-slate-600 font-semibold">Số tiền xác nhận:</span>
+                  <strong className="text-emerald-700 text-sm">
+                    {Number(confirmItem.invoices[0].totalAmount).toLocaleString('vi-VN')} đ
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            {confirmItem.paymentProofUrl && (
+              <a
+                href={resolveAttachmentUrl(confirmItem.paymentProofUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 hover:underline"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Mở ảnh chứng từ chuyển khoản</span>
+              </a>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={processingId === confirmItem.appointmentId}
+                onClick={() => setConfirmItem(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={processingId === confirmItem.appointmentId}
+                onClick={handleConfirmOriginalSubmit}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shadow-xs"
+              >
+                {processingId === confirmItem.appointmentId ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>Xác nhận giữ slot</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Modal đổi slot */}
       <Modal

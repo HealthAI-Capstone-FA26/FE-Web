@@ -718,7 +718,9 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                 <AlertCircle className="w-4 h-4 text-rose-600" />
                 <span>Lý do hủy lịch:</span>
               </div>
-              <p className="text-xs text-rose-700 font-medium">{appointment.cancelReason}</p>
+              <p className="text-xs text-rose-700 font-medium">
+                {appointment.cancelReason.replace(/^payment_proof_rejected:\s*/i, '').trim()}
+              </p>
             </div>
           )}
 
