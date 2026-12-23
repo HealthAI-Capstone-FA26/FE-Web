@@ -180,6 +180,23 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
     }
   };
 
+  const formatDate = (dateStr?: string): string | null => {
+    if (!dateStr) return null;
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return null;
+      return d.toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const isMultiDayFilter = dateFilterMode === '7days' || dateFilterMode === 'all';
+
   const calculateAge = (dob?: string): string => {
     if (!dob) return '---';
     try {
@@ -381,9 +398,9 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
                   <th className="py-3.5 px-4 w-14 text-center">STT</th>
                   <th className="py-3.5 px-4">Bệnh nhân &amp; Mã lượt khám</th>
                   <th className="py-3.5 px-4">Lý do khám &amp; Triệu chứng ban đầu</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Tiếp nhận</th>
-                  <th className="py-3.5 px-4">Trạng thái</th>
-                  <th className="py-3.5 px-4 text-right">Thao tác</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap text-center">Tiếp nhận</th>
+                  <th className="py-3.5 px-4 text-center">Trạng thái</th>
+                  <th className="py-3.5 px-4 text-center">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -458,16 +475,23 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
                           </p>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 font-medium">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-slate-400" />
-                          {formatTime(enc.arrivedAt)}
-                        </span>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 font-medium text-center">
+                        <div className="flex flex-col items-center">
+                          <span className="inline-flex items-center justify-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-slate-400" />
+                            {formatTime(enc.arrivedAt)}
+                          </span>
+                          {isMultiDayFilter && formatDate(enc.arrivedAt) && (
+                            <span className="text-[11px] text-slate-400 tabular-nums mt-0.5">
+                              {formatDate(enc.arrivedAt)}
+                            </span>
+                          )}
+                        </div>
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3.5 px-4 whitespace-nowrap text-center">
                         {renderStatusBadge(enc.status)}
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                           {(() => {
                             const isViewOnlyStatus =
