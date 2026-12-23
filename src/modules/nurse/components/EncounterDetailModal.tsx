@@ -19,6 +19,7 @@ import {
   type EncounterItem,
   type EncounterVitalSession,
 } from '../../../services/encounter/encounter.service';
+import { doctorService } from '../../../services/doctor/doctor.service';
 import { IdentityVerificationHistoryModal } from '../../reception/components/IdentityVerificationHistoryModal';
 import { EncounterDetailAllergiesTab } from './tabs/EncounterDetailAllergiesTab';
 import { EncounterDetailMedicalHistoryTab } from './tabs/EncounterDetailMedicalHistoryTab';
@@ -38,11 +39,11 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
   onClose,
   encounterId,
   initialTab = 'overview',
-  onOpenMeasure,
   onSuccess,
   onError,
 }) => {
   const [encounter, setEncounter] = useState<EncounterItem | null>(null);
+  const [doctorEmail, setDoctorEmail] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'allergies' | 'medical_history'>(initialTab);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,8 +73,35 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
       loadEncounter();
     } else {
       setEncounter(null);
+      setDoctorEmail(null);
     }
   }, [isOpen, encounterId, initialTab]);
+
+  useEffect(() => {
+    let active = true;
+    const doctor = encounter?.doctor as (EncounterItem['doctor'] & { email?: string; user?: { email?: string } }) | undefined;
+    const inlineEmail = doctor?.user?.email || doctor?.email || null;
+    if (inlineEmail) {
+      setDoctorEmail(inlineEmail);
+      return;
+    }
+    const docId = encounter?.doctorId || encounter?.doctor?.doctorId;
+    if (!docId) {
+      setDoctorEmail(null);
+      return;
+    }
+    doctorService
+      .getDoctorById(docId)
+      .then((doc) => {
+        if (active) setDoctorEmail((doc as any)?.user?.email || (doc as any)?.email || null);
+      })
+      .catch(() => {
+        if (active) setDoctorEmail(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [encounter]);
 
 
   // Format date helper
@@ -186,19 +214,6 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
             >
               Đóng
             </button>
-            {onOpenMeasure && encounterId && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenMeasure(encounterId);
-                }}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition flex items-center gap-1.5"
-              >
-                <Activity className="w-4 h-4" />
-                <span>{hasVitals ? 'Đo lại sinh hiệu' : 'Đo sinh hiệu ngay'}</span>
-              </button>
-            )}
           </div>
         </div>
       }
@@ -337,6 +352,11 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
                         ? `${encounter.doctor.title ? `${encounter.doctor.title} ` : ''}${encounter.doctor.fullName}`
                         : 'Bác sĩ trực chuyên khoa Tim mạch'}
                     </p>
+                    {doctorEmail && (
+                      <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                        {doctorEmail}
+                      </span>
+                    )}
                   </div>
                 </div>
                 {encounter.doctor?.specialization && (
@@ -493,6 +513,8 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
               encounterId={encounter.encounterId}
               onSuccess={onSuccess}
               onError={onError}
+              readOnly
+              readOnlyMessage="Chế độ xem chi tiết — chỉ có thể thêm hoặc chỉnh sửa dị ứng khi mở màn hình đo / chỉnh sửa sinh hiệu."
             />
           )}
 
@@ -504,6 +526,8 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
               encounterId={encounter.encounterId}
               onSuccess={onSuccess}
               onError={onError}
+              readOnly
+              readOnlyMessage="Chế độ xem chi tiết — chỉ có thể thêm hoặc chỉnh sửa tiền sử bệnh khi mở màn hình đo / chỉnh sửa sinh hiệu."
             />
           )}
         </div>

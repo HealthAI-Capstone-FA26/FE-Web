@@ -37,6 +37,7 @@ interface EncounterDetailAllergiesTabProps {
   requireConfirmation?: boolean;
   onCountChange?: (count: number) => void;
   readOnly?: boolean;
+  readOnlyMessage?: string;
 }
 
 export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabProps> = ({
@@ -48,6 +49,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   requireConfirmation = false,
   onCountChange,
   readOnly = false,
+  readOnlyMessage,
 }) => {
   const draftKey = encounterId
     ? `nurse_allergy_draft_${encounterId}`
@@ -275,7 +277,7 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       {readOnly ? (
         <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs font-semibold flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
-          <span>Sinh hiệu đã được xác nhận hoàn tất và khóa — điều dưỡng không thể chỉnh sửa dị ứng của ca khám này.</span>
+          <span>{readOnlyMessage || 'Sinh hiệu đã được xác nhận hoàn tất và khóa — điều dưỡng không thể chỉnh sửa dị ứng của ca khám này.'}</span>
         </div>
       ) : (
       <form onSubmit={handleSubmitAllergy} className="p-4 bg-rose-50/50 border border-rose-200/80 rounded-2xl space-y-3 shadow-2xs">

@@ -445,7 +445,7 @@ export const ReceptionWalkinBookingForm: React.FC<ReceptionWalkinBookingFormProp
                       if (onOpenCreatePatientModal) {
                         onOpenCreatePatientModal();
                       } else {
-                        navigate('/tiep-nhan/danh-sach-cho?tab=create-profile');
+                        navigate('/tiep-nhan/benh-nhan');
                       }
                     }}
                     className="font-bold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer border-none bg-transparent"

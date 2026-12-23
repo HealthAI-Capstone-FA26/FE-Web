@@ -891,10 +891,18 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
           {/* Khối 2 & 3: Ghi nhận Dị ứng & Tiền sử bệnh */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-stretch">
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3 h-full flex flex-col">
-              <h3 className="text-sm font-extrabold text-rose-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-                <ShieldAlert className="w-4 h-4 text-rose-600" />
-                <span>2. Ghi Nhận Dị Ứng</span>
-              </h3>
+              <div className="border-b border-slate-100 pb-3 space-y-1">
+                <h3 className="text-sm font-extrabold text-rose-900 flex items-center gap-2 flex-wrap">
+                  <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>2. Ghi Nhận Dị Ứng</span>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                    Không bắt buộc
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Mục này không bắt buộc nhập — có thể bỏ qua nếu bệnh nhân chưa từng ghi nhận dị ứng.
+                </p>
+              </div>
               <div className="flex-1">
                 <EncounterDetailAllergiesTab
                   patientId={patientRow.patientId}
@@ -910,10 +918,18 @@ export const NurseVitalWorkspace: React.FC<NurseVitalWorkspaceProps> = ({
             </div>
 
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3 h-full flex flex-col">
-              <h3 className="text-sm font-extrabold text-indigo-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-                <History className="w-4 h-4 text-indigo-600" />
-                <span>3. Ghi Nhận Tiền Sử Bệnh & Triệu Chứng</span>
-              </h3>
+              <div className="border-b border-slate-100 pb-3 space-y-1">
+                <h3 className="text-sm font-extrabold text-indigo-900 flex items-center gap-2 flex-wrap">
+                  <History className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>3. Ghi Nhận Tiền Sử Bệnh & Triệu Chứng</span>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                    Không bắt buộc
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Mục này không bắt buộc nhập — có thể bỏ qua nếu bệnh nhân không có tiền sử bệnh lý cần ghi nhận.
+                </p>
+              </div>
               <div className="flex-1">
                 <EncounterDetailMedicalHistoryTab
                   patientId={patientRow.patientId}
