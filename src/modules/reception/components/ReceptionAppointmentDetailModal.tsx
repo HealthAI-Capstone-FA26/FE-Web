@@ -1010,6 +1010,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
 
             {appointment.status === 'pending' &&
               appointment.bookingChannel !== 'walk_in' &&
+              appointment.bookingChannel !== 'online' &&
               appointment.appointmentType !== 'follow_up' &&
               appointment.bookingChannel !== 'doctor_follow_up' &&
               appointment.patientId &&

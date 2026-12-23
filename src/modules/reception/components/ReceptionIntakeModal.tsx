@@ -83,6 +83,7 @@ interface ReceptionIntakeModalProps {
   isOpen: boolean;
   onClose: () => void;
   ticket: QueueTicketItem | null;
+  counterNumber: string;
   doctors: DoctorResponse[];
   onSuccess: (result: IntakeSuccessResult | string) => void;
   showToast: (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -92,6 +93,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   isOpen,
   onClose,
   ticket,
+  counterNumber,
   doctors,
   onSuccess,
   showToast,
@@ -905,7 +907,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       }
 
       // 1. Chuyển trạng thái ticket -> done, tạo appointment & lập invoice phí khám
-      const res = await queueTicketService.serveDoneTicket(ticket.ticketId, payload);
+      const res = await queueTicketService.serveDoneTicket(ticket.ticketId, { ...payload, counterNumber });
       const code = formatTicketCode(ticket);
 
       showToast(

@@ -157,6 +157,7 @@ export const ReceptionWalkinBookingForm: React.FC<ReceptionWalkinBookingFormProp
       await queueTicketService.callTicket(newTicket.ticketId, '01');
       // 3. Hoàn tất tiếp nhận gắn thông tin bệnh nhân & bác sĩ
       const doneRes = await queueTicketService.serveDoneTicket(newTicket.ticketId, {
+        counterNumber: '01',
         doctorId: selectedDoctorId,
         patientId: selectedPatient.patientId,
         reasonForVisit: reasonForVisit.trim() || undefined,

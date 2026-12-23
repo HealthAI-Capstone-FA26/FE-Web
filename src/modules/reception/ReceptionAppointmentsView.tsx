@@ -69,10 +69,6 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedChannel, setSelectedChannel] = useState<string>('ALL');
-  const [selectedCounter, setSelectedCounter] = useState<string>(() => {
-    if (typeof window === 'undefined') return 'Quầy 01';
-    return window.localStorage.getItem('reception_selected_counter') || 'Quầy 01';
-  });
   const [datePreset, setDatePreset] = useState<DatePreset>('today');
   const [customFromDate, setCustomFromDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
@@ -720,26 +716,6 @@ export const ReceptionAppointmentsView: React.FC = () => {
               </select>
             </div>
 
-            {/* Counter selector (chọn sẵn từ ngoài giống bên gọi số) */}
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="text-slate-500 font-bold">Quầy làm việc:</span>
-              <select
-                value={selectedCounter}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedCounter(val);
-                  if (typeof window !== 'undefined') {
-                    window.localStorage.setItem('reception_selected_counter', val);
-                  }
-                }}
-                className="bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-blue-800 outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value="Quầy 01">Quầy 01</option>
-                <option value="Quầy 02">Quầy 02</option>
-                <option value="Quầy 03">Quầy 03</option>
-                <option value="Quầy 04">Quầy 04</option>
-              </select>
-            </div>
           </div>
 
           {/* Custom Date Inputs if preset == custom */}
@@ -1019,6 +995,17 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               app.appointmentType === 'follow_up' ||
                               app.bookingChannel === 'doctor_follow_up';
 
+                            if (isPending && app.bookingChannel === 'online' && !isFollowUp) {
+                              return (
+                                <span
+                                  className="w-[130px] h-8 px-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center justify-center"
+                                  title="Lịch online tự động xác nhận sau khi bệnh nhân thanh toán PayOS"
+                                >
+                                  Chờ BN thanh toán
+                                </span>
+                              );
+                            }
+
                             if (isPending && app.bookingChannel !== 'walk_in' && !isFollowUp) {
                               return (
                                 <button
@@ -1288,7 +1275,6 @@ export const ReceptionAppointmentsView: React.FC = () => {
       <ReceptionCheckInModal
         isOpen={!!selectedAppointmentForCheckIn}
         appointment={selectedAppointmentForCheckIn}
-        counterNumber={selectedCounter}
         onClose={() => setSelectedAppointmentForCheckIn(null)}
         onSuccess={(msg) => {
           showToast(msg);
