@@ -72,9 +72,6 @@ export const ReceptionWalkinBookingForm: React.FC<ReceptionWalkinBookingFormProp
       .then((res) => {
         const docs = Array.isArray(res) ? res : [];
         setDoctors(docs);
-        if (docs.length > 0) {
-          setSelectedDoctorId((prev) => prev || docs[0].doctorId);
-        }
       })
       .catch((err: any) => {
         console.error('Lỗi tải danh sách bác sĩ:', err);
@@ -144,21 +141,16 @@ export const ReceptionWalkinBookingForm: React.FC<ReceptionWalkinBookingFormProp
       return;
     }
 
-    if (!selectedDoctorId) {
-      setErrorMsg('Vui lòng chọn bác sĩ phụ trách ca khám.');
-      return;
-    }
-
     setIsSubmitting(true);
     try {
       // 1. Cấp số thứ tự vãng lai
       const newTicket = await queueTicketService.issueAtHospitalTicket();
       // 2. Chuyển sang called
       await queueTicketService.callTicket(newTicket.ticketId, '01');
-      // 3. Hoàn tất tiếp nhận gắn thông tin bệnh nhân & bác sĩ
+      // 3. Hoàn tất tiếp nhận gắn thông tin bệnh nhân & bác sĩ (bác sĩ tuỳ chọn)
       const doneRes = await queueTicketService.serveDoneTicket(newTicket.ticketId, {
         counterNumber: '01',
-        doctorId: selectedDoctorId,
+        ...(selectedDoctorId ? { doctorId: selectedDoctorId } : {}),
         patientId: selectedPatient.patientId,
         reasonForVisit: reasonForVisit.trim() || undefined,
         priority: priority as any,
@@ -590,7 +582,7 @@ export const ReceptionWalkinBookingForm: React.FC<ReceptionWalkinBookingFormProp
                 <Stethoscope className="w-4 h-4" />
               </div>
               <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">
-                Bác Sĩ Phụ Trách Ca Khám <span className="text-rose-500">*</span>
+                Bác Sĩ Phụ Trách Ca Khám <span className="text-slate-400 font-semibold normal-case">(Không bắt buộc)</span>
               </h3>
             </div>
             <select
@@ -598,7 +590,7 @@ export const ReceptionWalkinBookingForm: React.FC<ReceptionWalkinBookingFormProp
               onChange={(e) => setSelectedDoctorId(e.target.value)}
               className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl font-semibold text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
             >
-              <option value="" disabled>-- Chọn bác sĩ phụ trách ca khám --</option>
+              <option value="">-- Không chọn bác sĩ (Hệ thống tự điều phối) --</option>
               {doctors.map((doc) => (
                 <option key={doc.doctorId} value={doc.doctorId}>
                   {doc.title ? `${doc.title} ` : 'BS. '}{doc.fullName} ({doc.specialization || 'Khoa Tim Mạch'})

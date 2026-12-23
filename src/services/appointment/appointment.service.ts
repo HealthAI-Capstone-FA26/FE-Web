@@ -27,7 +27,7 @@ export interface CreateOnlineAppointmentPayload {
   patientId: string;
   relationship?: string;
   departmentId?: string;
-  doctorId: string;
+  doctorId?: string;
   slotId: string;
   reasonForVisit?: string;
   priority?: 'normal' | 'urgent' | 'emergency';
@@ -76,7 +76,7 @@ export interface GuestBookingPayload {
   fullName: string;
   dateOfBirth: string;
   gender: 'male' | 'female' | 'other';
-  doctorId: string;
+  doctorId?: string;
   slotId: string;
   reasonForVisit: string;
   priority?: 'normal' | 'urgent' | 'emergency';
@@ -216,7 +216,7 @@ export interface AppointmentItem {
   status: 'pending' | 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
   patientId: string | null;
   suggestedPatientId?: string | null;
-  doctorId: string;
+  doctorId?: string | null;
   departmentId: string;
   slotId?: string;
   bookedByUserId?: string;
@@ -340,6 +340,47 @@ export const appointmentService = {
     return apiFetch<AppointmentSlotResponse[]>(`/doctors/${doctorId}/slots?date=${encodeURIComponent(date)}`, {
       method: 'GET',
     });
+  },
+
+  // Lấy danh sách Slot còn trống theo ngày khi KHÔNG chọn bác sĩ cụ thể:
+  // Gọi slot trống của tất cả bác sĩ đang hoạt động, gom theo khung giờ (slotStartTime - slotEndTime),
+  // cộng tổng chỗ còn trống và chọn slotId đại diện có nhiều chỗ trống nhất trong khung giờ đó.
+  async getAggregatedFreeSlots(doctorIds: string[], date: string): Promise<AppointmentSlotResponse[]> {
+    if (!doctorIds.length || !date) return [];
+    const results = await Promise.all(
+      doctorIds.map((id) => this.getFreeSlots(id, date).catch(() => [] as AppointmentSlotResponse[])),
+    );
+    const allSlots = results
+      .flat()
+      .filter((s) => s && s.status === 'free' && s.capacity - s.bookedCount > 0);
+
+    const byWindow = new Map<
+      string,
+      { best: AppointmentSlotResponse; bestRemaining: number; totalRemaining: number }
+    >();
+
+    for (const slot of allSlots) {
+      const key = `${slot.slotStartTime}|${slot.slotEndTime}`;
+      const remaining = Math.max(0, slot.capacity - slot.bookedCount);
+      const existing = byWindow.get(key);
+      if (!existing) {
+        byWindow.set(key, { best: slot, bestRemaining: remaining, totalRemaining: remaining });
+      } else {
+        existing.totalRemaining += remaining;
+        if (remaining > existing.bestRemaining) {
+          existing.best = slot;
+          existing.bestRemaining = remaining;
+        }
+      }
+    }
+
+    return Array.from(byWindow.values())
+      .map(({ best, totalRemaining }) => ({
+        ...best,
+        capacity: totalRemaining,
+        bookedCount: 0,
+      }))
+      .sort((a, b) => new Date(a.slotStartTime).getTime() - new Date(b.slotStartTime).getTime());
   },
 
   // Đặt lịch khám online trả trước (bệnh nhân đã đăng nhập): trả về pending + invoice + payment QR

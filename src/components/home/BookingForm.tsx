@@ -168,7 +168,7 @@ export const BookingForm = () => {
           if (stateDoctorId && activeDocs.some((d) => d.doctorId === stateDoctorId)) {
             setSelectedDoctorId(stateDoctorId);
           } else {
-            setSelectedDoctorId(activeDocs[0].doctorId);
+            setSelectedDoctorId('');
           }
         } else {
           setSelectedDoctorId('');
@@ -199,30 +199,57 @@ export const BookingForm = () => {
 
 
 
-  // Load free slots when doctor or date changes
+  const loadSlotsForSelection = useCallback(
+    async (doctorId: string, date: string, docs: DoctorResponse[]) => {
+      if (!date || (!doctorId && docs.length === 0)) {
+        return [] as AppointmentSlotResponse[];
+      }
+      if (doctorId) {
+        const freeSlots = await appointmentService.getFreeSlots(doctorId, date);
+        return Array.isArray(freeSlots) ? freeSlots : [];
+      }
+      return appointmentService.getAggregatedFreeSlots(
+        docs.map((d) => d.doctorId),
+        date,
+      );
+    },
+    [],
+  );
+
+  // Load free slots when doctor, date, or active doctor list changes
   useEffect(() => {
-    if (!selectedDoctorId || !selectedDate) {
+    if (!selectedDate || (!selectedDoctorId && filteredDoctors.length === 0)) {
       setSlots([]);
       setSelectedSlotId('');
       return;
     }
 
+    let cancelled = false;
     const fetchSlots = async () => {
       try {
         setLoadingSlots(true);
         setSelectedSlotId('');
-        const freeSlots = await appointmentService.getFreeSlots(selectedDoctorId, selectedDate);
-        setSlots(Array.isArray(freeSlots) ? freeSlots : []);
+        const freeSlots = await loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors);
+        if (!cancelled) {
+          setSlots(freeSlots);
+        }
       } catch (err) {
-        setSlots([]);
-        setSelectedSlotId('');
+        if (!cancelled) {
+          setSlots([]);
+          setSelectedSlotId('');
+        }
       } finally {
-        setLoadingSlots(false);
+        if (!cancelled) {
+          setLoadingSlots(false);
+        }
       }
     };
 
     fetchSlots();
-  }, [selectedDoctorId, selectedDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDoctorId, selectedDate, filteredDoctors, loadSlotsForSelection]);
 
   // Form Validation
   const validateForm = () => {
@@ -251,7 +278,6 @@ export const BookingForm = () => {
       newErrors.email = 'Địa chỉ email không đúng định dạng';
     }
 
-    if (!selectedDoctorId) newErrors.selectedDoctorId = 'Vui lòng chọn bác sĩ khám';
     if (!selectedSlotId) {
       newErrors.selectedSlotId = 'Vui lòng chọn khung giờ khám còn trống';
     } else {
@@ -344,7 +370,7 @@ export const BookingForm = () => {
     email: email.trim(),
     dateOfBirth,
     gender,
-    doctorId: selectedDoctorId,
+    ...(selectedDoctorId ? { doctorId: selectedDoctorId } : {}),
     slotId: selectedSlotId,
     reasonForVisit: reasonForVisit.trim() || 'Chưa điền',
     priority: 'normal' as const,
@@ -373,11 +399,10 @@ export const BookingForm = () => {
         (err?.status === 409 && !msgLower.includes('cccd')) ||
         msgLower.includes('đầy') ||
         msgLower.includes('đã được đặt');
-      if (isSlotConflict && selectedDoctorId && selectedDate) {
+      if (isSlotConflict && selectedDate) {
         setSelectedSlotId('');
-        appointmentService
-          .getFreeSlots(selectedDoctorId, selectedDate)
-          .then((s) => setSlots(Array.isArray(s) ? s : []))
+        loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors)
+          .then((s) => setSlots(s))
           .catch(() => {});
       }
       setErrors({ submit: err?.message || 'Không thể gửi mã OTP đặt lịch. Vui lòng kiểm tra lại thông tin.' });
@@ -409,7 +434,7 @@ export const BookingForm = () => {
       const slotObj = slots.find((s) => s.slotId === selectedSlotId);
       const labels: SavedPendingBooking['labels'] = {
         patientLabel: `${fullName.trim()} (${phoneNumber.trim()})`,
-        doctorLabel: doctorObj ? doctorObj.fullName : 'Bác sĩ trực khoa',
+        doctorLabel: doctorObj ? doctorObj.fullName : 'Hệ thống tự điều phối',
         slotLabel: slotObj
           ? `${new Date(slotObj.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(slotObj.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
           : selectedDate,
@@ -434,11 +459,10 @@ export const BookingForm = () => {
         err?.status === 409 ||
         msgLower.includes('đầy') ||
         msgLower.includes('đã được đặt');
-      if (isSlotConflict && selectedDoctorId && selectedDate) {
+      if (isSlotConflict && selectedDate) {
         setSelectedSlotId('');
-        appointmentService
-          .getFreeSlots(selectedDoctorId, selectedDate)
-          .then((s) => setSlots(Array.isArray(s) ? s : []))
+        loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors)
+          .then((s) => setSlots(s))
           .catch(() => {});
       }
       setOtpError(err?.message || 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.');
@@ -662,12 +686,14 @@ export const BookingForm = () => {
                 {/* KHUNG 3: CHỌN BÁC SĨ TIM MẠCH & KHUNG GIỜ */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3 font-sans">
                   <span className="font-bold text-blue-100 uppercase tracking-wider block text-[11px]">
-                    * 3. Bác sĩ phụ trách & Lịch khám
+                    3. Bác sĩ phụ trách & Lịch khám
                   </span>
 
                   {/* Bác sĩ Tim mạch */}
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">Bác sĩ Tim Mạch phụ trách *</label>
+                    <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
+                      Bác sĩ Tim Mạch phụ trách (Không bắt buộc)
+                    </label>
                     <div className="relative">
                       <select
                         value={selectedDoctorId}
@@ -678,11 +704,14 @@ export const BookingForm = () => {
                         {filteredDoctors.length === 0 ? (
                           <option value="">Chưa có bác sĩ thuộc khoa này</option>
                         ) : (
-                          filteredDoctors.map((doc) => (
-                            <option key={doc.doctorId} value={doc.doctorId}>
-                              {doc.fullName}
-                            </option>
-                          ))
+                          <>
+                            <option value="">Không chọn bác sĩ (Hệ thống tự điều phối)</option>
+                            {filteredDoctors.map((doc) => (
+                              <option key={doc.doctorId} value={doc.doctorId}>
+                                {doc.fullName}
+                              </option>
+                            ))}
+                          </>
                         )}
                       </select>
                       <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
