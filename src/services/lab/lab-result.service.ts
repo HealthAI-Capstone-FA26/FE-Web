@@ -389,9 +389,16 @@ export const labResultService = {
    * Danh sách tệp đính kèm của kết quả
    */
   async getAttachments(labResultId: string): Promise<LabResultAttachmentItem[]> {
-    return apiFetch<LabResultAttachmentItem[]>(`/lab-results/${labResultId}/attachments`, {
-      method: 'GET',
-    });
+    const attachments = await apiFetch<Array<LabResultAttachmentItem & { accessUrl?: string }>>(
+      `/lab-results/${labResultId}/attachments`,
+      {
+        method: 'GET',
+      },
+    );
+    return attachments.map(({ accessUrl, ...attachment }) => ({
+      ...attachment,
+      fileUrl: accessUrl || attachment.fileUrl,
+    }));
   },
 
   /**

@@ -152,7 +152,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
       // 2.3 Ghi nhận cam kết y tế (Consent)
       if (patientId) {
         try {
-          await consentService.ensureMandatoryConsents(patientId, encId, intakeData.consents);
+          await consentService.ensureSelectedAiConsents(patientId, encId, intakeData.consents);
         } catch (csErr) {
           console.warn('Lỗi lưu cam kết bệnh nhân:', csErr);
         }

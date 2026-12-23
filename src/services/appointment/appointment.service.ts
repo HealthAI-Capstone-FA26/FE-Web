@@ -114,8 +114,13 @@ export interface CheckInAppointmentPayload {
   counterNumber?: string;
   reasonForVisit?: string;
   symptoms?: string;
-  consentAccepted?: boolean;
-  consentSignatureType?: 'checkbox_click' | 'electronic' | 'wet_ink' | 'verbal_witnessed';
+  consents?: Array<{
+    policyId?: string;
+    policyType?: 'ai_assisted_analysis' | 'ai_model_training';
+    accepted?: boolean;
+    signatureType?: 'checkbox_click' | 'e_signature_draw' | 'otp_confirmed';
+    signatureDataUrl?: string;
+  }>;
 }
 
 export interface StuckPaymentItem {

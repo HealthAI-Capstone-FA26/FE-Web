@@ -617,7 +617,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       // 3. Ghi nhận các cam kết/chính sách bắt buộc (Consents)
       if (pId) {
         try {
-          await consentService.ensureMandatoryConsents(
+          await consentService.ensureSelectedAiConsents(
             pId,
             encId,
             intakeData.consents

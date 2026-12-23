@@ -391,7 +391,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
 
       if (patientId) {
         try {
-          await consentService.ensureMandatoryConsents(patientId, encId, intakeData?.consents);
+          await consentService.ensureSelectedAiConsents(patientId, encId, intakeData?.consents);
         } catch (csErr) {
           console.warn('Lỗi lưu cam kết bệnh nhân tái khám:', csErr);
         }

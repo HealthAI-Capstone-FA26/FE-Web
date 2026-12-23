@@ -76,6 +76,7 @@ interface CurrentPatientInfo {
 }
 
 export interface DoctorDiagnosisViewProps {
+  selectedEncounterId?: string;
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
@@ -83,6 +84,7 @@ export interface DoctorDiagnosisViewProps {
 }
 
 export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
+  selectedEncounterId,
   onNavigateTab,
   dateFilterMode = 'today',
   customDate,
@@ -108,8 +110,14 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   );
 
   const [selectedPatientId, setSelectedPatientId] = useState(() => {
-    return localStorage.getItem('doctor_selected_patient_id') || '';
+    return selectedEncounterId || localStorage.getItem('doctor_selected_patient_id') || '';
   });
+
+  useEffect(() => {
+    if (selectedEncounterId && selectedEncounterId !== selectedPatientId) {
+      setSelectedPatientId(selectedEncounterId);
+    }
+  }, [selectedEncounterId]);
 
   const effectiveCustomDate = useMemo(() => {
     if (customDate) return customDate;
@@ -127,6 +135,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
   const [isEmrTimelineCollapsed, setIsEmrTimelineCollapsed] = useState(false);
   const [isEcgModalOpen, setIsEcgModalOpen] = useState(false);
+  const [selectedEcgRecordingId, setSelectedEcgRecordingId] = useState<string | undefined>(undefined);
   const [timelineLastUpdatedAt, setTimelineLastUpdatedAt] = useState<Date | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null);
@@ -190,10 +199,12 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       if (reqId !== fetchEncountersReqIdRef.current) return;
       if (Array.isArray(data)) {
         setApiEncounters(data);
-        const currentSaved = localStorage.getItem('doctor_selected_patient_id');
+        const currentSaved = selectedEncounterId || localStorage.getItem('doctor_selected_patient_id');
         const match = data.find((e) => e.encounterId === currentSaved || e.encounterCode === currentSaved);
         if (match) {
           setSelectedPatientId(match.encounterId);
+        } else if (currentSaved) {
+          setSelectedPatientId(currentSaved);
         } else if (data.length > 0) {
           setSelectedPatientId(data[0].encounterId);
           localStorage.setItem('doctor_selected_patient_id', data[0].encounterId);
@@ -971,16 +982,6 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {activeEncounterId && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEcgModalOpen(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 border border-blue-600 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
-                      >
-                        <Activity className="w-3.5 h-3.5" />
-                        <span>Điện tâm đồ &amp; ECG Anomaly</span>
-                      </button>
-                    )}
                     {activeEncounterId && !isEmrTimelineCollapsed && (
                       <button
                         type="button"
@@ -1054,6 +1055,15 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         })
                         .map((item, idx) => {
                           const handleStepClick = () => {
+                            if (item.event.type === 'ecg_recording' || item.event.type === 'ecg_ai_analysis') {
+                              const recId =
+                                (item.data as Record<string, any>)?.recordingId ||
+                                (item.data as Record<string, any>)?.ecgRecordingId ||
+                                (item.data as Record<string, any>)?.id;
+                              setSelectedEcgRecordingId(typeof recId === 'string' ? recId : undefined);
+                              setIsEcgModalOpen(true);
+                              return;
+                            }
                             if (item.event.type === 'lab_result' || item.event.type === 'diagnostic_result') {
                               setSelectedLabEvent(item.event);
                               return;
@@ -1090,6 +1100,25 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
                               if (matchingResult) {
                                 setSelectedLabEvent(matchingResult);
+                                return;
+                              }
+
+                              const isOrderEcg =
+                                /điện tâm đồ|electrocardiogram|\becg\b/i.test(targetName) ||
+                                String((singleOrderItem?.testType as any)?.modality || '').toLowerCase() === 'ecg';
+                              const matchingEcgEvent = isOrderEcg
+                                ? (validTl?.timeline || []).find(
+                                    (ev) => ev.type === 'ecg_recording' || ev.type === 'ecg_ai_analysis',
+                                  )
+                                : undefined;
+                              if (matchingEcgEvent) {
+                                const evData = matchingEcgEvent.data as Record<string, any> | undefined;
+                                const recId =
+                                  evData?.recordingId ||
+                                  evData?.ecgRecordingId ||
+                                  evData?.id;
+                                setSelectedEcgRecordingId(typeof recId === 'string' ? recId : undefined);
+                                setIsEcgModalOpen(true);
                                 return;
                               }
                             }
@@ -1565,16 +1594,23 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
       <Modal
         isOpen={isEcgModalOpen}
-        onClose={() => setIsEcgModalOpen(false)}
+        onClose={() => {
+          setIsEcgModalOpen(false);
+          setSelectedEcgRecordingId(undefined);
+        }}
         title="Điện tâm đồ & ECG Anomaly"
         subtitle="Kết quả cận lâm sàng chi tiết trong Tiến trình EMR"
         maxWidth="6xl"
       >
-        <EcgWorkspacePage
-          defaultMode="review"
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
-        />
+        {activeEncounterId && (
+          <EcgWorkspacePage
+            key={activeEncounterId}
+            defaultMode="anomaly"
+            encounterId={activeEncounterId}
+            initialRecordingId={selectedEcgRecordingId}
+            hideTaskSelector
+          />
+        )}
       </Modal>
 
       {/* Modal Chi tiết 1 Step trên EMR Timeline */}
@@ -1637,7 +1673,22 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
             }`
             : undefined
         }
-        maxWidth="4xl"
+        maxWidth={
+          selectedLabEvent &&
+          (selectedLabEvent.type === 'ecg_recording' ||
+            selectedLabEvent.type === 'ecg_ai_analysis' ||
+            String(selectedLabEvent.data?.modality || '').toLowerCase() === 'ecg' ||
+            /điện tâm đồ|electrocardiogram|\becg\b/i.test(
+              String(
+                selectedLabEvent.data?.serviceName ||
+                  selectedLabEvent.data?.testName ||
+                  selectedLabEvent.summary ||
+                  '',
+              ),
+            ))
+            ? '6xl'
+            : '4xl'
+        }
         footer={
           <div className="flex items-center justify-between w-full">
             <div className="text-[11px] text-slate-500 font-medium">
@@ -1657,12 +1708,15 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
           const labRes = selectedLabEvent.data?.result || selectedLabEvent.data?.labResult;
           const testTitle = selectedLabEvent.data?.serviceName || selectedLabEvent.data?.testName || selectedLabEvent.summary;
           const categoryName = selectedLabEvent.data?.modality || selectedLabEvent.data?.panelGroup || selectedLabEvent.data?.category || 'Chung';
+          const isEcgResult =
+            String(selectedLabEvent.data?.modality || '').toLowerCase() === 'ecg' ||
+            /điện tâm đồ|electrocardiogram|\becg\b/i.test(String(testTitle || ''));
           const values = labRes?.values || [];
           const attachments = labRes?.attachments || [];
           const abnormalCount = values.filter((v: any) => v.isAbnormal).length;
 
           return (
-            <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-0.5">
                   <span className="text-[10px] font-extrabold text-slate-500 uppercase">Tên xét nghiệm</span>
@@ -1701,6 +1755,24 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                 </div>
               </div>
 
+              {isEcgResult && activeEncounterId && (
+                <div className="space-y-2">
+                  <h5 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Sơ đồ Điện tâm đồ (ECG) &amp; Phân tích bất thường AI</span>
+                  </h5>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+                    <EcgWorkspacePage
+                      key={`${activeEncounterId}-${selectedLabEvent.occurredAt || 'ecg'}`}
+                      defaultMode="anomaly"
+                      encounterId={activeEncounterId}
+                      hideTaskSelector
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(!isEcgResult || values.length > 0) && (
               <div className="space-y-2">
                 <h5 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                   <Clipboard className="w-3.5 h-3.5 text-blue-600" />
@@ -1773,6 +1845,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
               {attachments.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-slate-100">
