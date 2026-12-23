@@ -119,10 +119,22 @@ const getLocalDateString = (d: Date = new Date()): string => {
   return `${year}-${month}-${day}`;
 };
 
+// Phiếu đang được quầy khác phục vụ ("Quầy 01", "01", "1" được coi là cùng một quầy)
+const isAtOtherCounter = (ticket: QueueTicketItem, counter: string) => {
+  const toNumber = (v?: string | null) => Number((v || '').replace(/\D/g, ''));
+  const owner = toNumber(ticket.counterNumber);
+  return ticket.status === 'called' && owner > 0 && owner !== toNumber(counter);
+};
+
 const ReceptionQueueCallingBoard: React.FC = () => {
   const todayStr = getLocalDateString();
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [selectedCounter, setSelectedCounter] = useState<string>('Quầy 01');
+  const [selectedCounter, setSelectedCounter] = useState<string>(
+    () => window.localStorage.getItem('reception_selected_counter') || 'Quầy 01'
+  );
+  useEffect(() => {
+    window.localStorage.setItem('reception_selected_counter', selectedCounter);
+  }, [selectedCounter]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<'all' | 'waiting' | 'called' | 'done' | 'closed'>('waiting');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
@@ -327,7 +339,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       closedCount: closed.length,
       totalCount: tickets.length,
       nextTicket: waiting[0] || null,
-      currentServingTicket: called.find((t) => t.counterNumber === selectedCounter) || called[0] || null,
+      currentServingTicket: called.find((t) => !isAtOtherCounter(t, selectedCounter)) || null,
     };
   }, [tickets, selectedCounter]);
 
@@ -527,6 +539,10 @@ const ReceptionQueueCallingBoard: React.FC = () => {
    * 2. Sau khi tạo Encounter thành công, handleIntakeSuccess sẽ tự động kiểm tra/tạo hóa đơn và mở modal thanh toán.
    */
   const handleServeTicket = (ticket: QueueTicketItem) => {
+    if (isAtOtherCounter(ticket, selectedCounter)) {
+      showToast(`Số này đang được phục vụ tại ${ticket.counterNumber}.`, 'error');
+      return;
+    }
     // Mở trực tiếp Modal Tiếp Đón & Khai Báo Lâm Sàng Ban Đầu (hỗ trợ cả Online A-xxx và Vãng lai B-xxx)
     setIntakeModalTicket(ticket);
   };
@@ -1669,7 +1685,13 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                             );
                           })()}
 
-                          {isCalled && (
+                          {isCalled && isAtOtherCounter(ticket, selectedCounter) && (
+                            <span className="text-[11px] font-semibold text-slate-400">
+                              Đang phục vụ tại {ticket.counterNumber}
+                            </span>
+                          )}
+
+                          {isCalled && !isAtOtherCounter(ticket, selectedCounter) && (
                             <>
                               <button
                                 onClick={() => handleReplayAudio(ticket)}
@@ -1778,6 +1800,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         isOpen={Boolean(intakeModalTicket)}
         onClose={() => setIntakeModalTicket(null)}
         ticket={intakeModalTicket}
+        counterNumber={selectedCounter}
         doctors={doctors}
         onSuccess={handleIntakeSuccess}
         showToast={showToast}

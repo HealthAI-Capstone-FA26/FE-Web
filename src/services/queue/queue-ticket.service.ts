@@ -37,6 +37,7 @@ export interface CallTicketPayload {
 }
 
 export interface ServeTicketPayload {
+  counterNumber?: string;
   doctorId?: string;
   patientId?: string;
   patient?: any;

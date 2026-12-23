@@ -12,7 +12,6 @@ import type { IntakeData } from './ReceptionIntakeModal';
 interface ReceptionCheckInModalProps {
   isOpen: boolean;
   appointment: AppointmentItem | null;
-  counterNumber?: string;
   onClose: () => void;
   onSuccess: (message: string) => void;
   onFollowUpCheckedIn?: (invoice: InvoiceData) => void;
@@ -21,7 +20,6 @@ interface ReceptionCheckInModalProps {
 export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
   isOpen,
   appointment,
-  counterNumber = 'Quầy 01',
   onClose,
   onSuccess,
   onFollowUpCheckedIn,
@@ -91,7 +89,6 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
       const res = await appointmentService.checkInAppointment(appointment.appointmentId, {
         identityNumber: identityNumber.trim(),
         phoneNumber: phoneNumber.trim(),
-        counterNumber: counterNumber || undefined,
         ...(!isFollowUp
           ? {
             reasonForVisit: reasonForVisit.trim(),
@@ -168,9 +165,6 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span>
               Bệnh nhân: <strong className="text-slate-900">{appointment.patient?.fullName || '---'}</strong>
-            </span>
-            <span className="px-2 py-0.5 rounded-lg bg-blue-100 text-blue-800 font-bold text-[11px]">
-              {counterNumber}
             </span>
           </div>
           <div className="text-[11px] text-slate-600">

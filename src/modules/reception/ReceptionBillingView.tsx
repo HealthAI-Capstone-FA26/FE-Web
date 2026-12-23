@@ -57,6 +57,26 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
   // ── State: phân loại hóa đơn (Tổng, Phí khám riêng, Phí xét nghiệm riêng, Khám + XN) ────
   const [selectedType, setSelectedType] = useState<'all' | 'consultation' | 'diagnostics' | 'combined'>('all');
 
+  // Kênh đặt của lịch hẹn gắn với hóa đơn phí khám đang chờ thu
+  const [apptChannelById, setApptChannelById] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = Array.from(
+      new Set(
+        invoices
+          .filter((i) => i.status === 'pending' && i.appointmentId)
+          .map((i) => i.appointmentId!)
+      )
+    );
+    if (ids.length === 0) return;
+    Promise.allSettled(ids.map((id) => appointmentService.getAppointmentById(id))).then((results) => {
+      const map: Record<string, string> = {};
+      results.forEach((r, index) => {
+        map[ids[index]] = r.status === 'fulfilled' ? r.value?.bookingChannel || 'unknown' : 'unknown';
+      });
+      setApptChannelById((prev) => ({ ...prev, ...map }));
+    });
+  }, [invoices]);
+
   // Reset filter khi đổi tab
   useEffect(() => {
     setSelectedType('all');
@@ -497,14 +517,26 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => openPaymentModal(row)}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>Thanh toán</span>
-              </button>
+              {(() => {
+                // Phí khám của lịch online chỉ thu qua PayOS do bệnh nhân tự thanh toán
+                if (row.appointmentId) {
+                  const channel = apptChannelById[row.appointmentId];
+                  if (!channel) return <Loader2 className="w-4 h-4 animate-spin text-slate-400" />;
+                  if (channel === 'online' && row.invoiceType === 'consultation') {
+                    return <span className="text-[11px] font-bold text-amber-700">Chờ BN trả PayOS</span>;
+                  }
+                }
+                return (
+                  <button
+                    type="button"
+                    onClick={() => openPaymentModal(row)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>{apptChannelById[row.appointmentId || ''] === 'online' ? 'QR chuyển khoản' : 'Thanh toán'}</span>
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => openCancelModal(row)}

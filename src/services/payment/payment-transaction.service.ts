@@ -39,6 +39,8 @@ export interface CreateBankTransferPayload {
 }
 
 export interface BankTransferResult {
+  type?: 'payos' | 'static'; // 'static': QR tĩnh khi PayOS lỗi, không có paymentId/checkoutUrl
+  qrData?: string;
   paymentId: string;
   checkoutUrl: string;
   qrCode?: string;
