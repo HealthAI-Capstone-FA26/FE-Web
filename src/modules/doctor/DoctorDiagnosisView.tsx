@@ -439,6 +439,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   // Chỉ định thêm CLS sau khi có kết quả xét nghiệm (tạo Order mới)
   const [isAddClsModalOpen, setIsAddClsModalOpen] = useState(false);
   const [clsServicesCatalog, setClsServicesCatalog] = useState<TestCatalogItem[]>([]);
+  const [orderedClsServiceIds, setOrderedClsServiceIds] = useState<Set<string>>(new Set());
   const [isLoadingClsServices, setIsLoadingClsServices] = useState(false);
   const [selectedClsTypeIds, setSelectedClsTypeIds] = useState<string[]>([]);
   const [clsOrderNotes, setClsOrderNotes] = useState('');
@@ -446,8 +447,27 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const [clsSuccessMsg, setClsSuccessMsg] = useState<string | null>(null);
   const [clsErrorMsg, setClsErrorMsg] = useState<string | null>(null);
 
+  const fetchOrderedClsServiceIds = useCallback(async (encounterId: string) => {
+    try {
+      const orders = await testOrderService.getTestOrdersByEncounter(encounterId);
+      const ids = new Set<string>();
+      for (const order of orders || []) {
+        if (order.status === 'cancelled') continue;
+        for (const item of order.items || []) {
+          if (item.status !== 'cancelled') {
+            const sid = item.service?.serviceId || item.serviceId || item.testTypeId;
+            if (sid) ids.add(sid);
+          }
+        }
+      }
+      setOrderedClsServiceIds(ids);
+    } catch {
+      setOrderedClsServiceIds(new Set());
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isAddClsModalOpen || clsServicesCatalog.length > 0) return;
+    if (clsServicesCatalog.length > 0) return;
     let mounted = true;
     setIsLoadingClsServices(true);
     testOrderService
@@ -462,7 +482,24 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [isAddClsModalOpen, clsServicesCatalog.length]);
+  }, [clsServicesCatalog.length]);
+
+  useEffect(() => {
+    if (!activeEncounterId) {
+      setOrderedClsServiceIds(new Set());
+      return;
+    }
+    void fetchOrderedClsServiceIds(activeEncounterId);
+  }, [activeEncounterId, fetchOrderedClsServiceIds]);
+
+  const allClsCatalogOrdered = useMemo(() => {
+    if (clsServicesCatalog.length === 0) return false;
+    return clsServicesCatalog.every(
+      (item) =>
+        orderedClsServiceIds.has(item.serviceId || item.testTypeId) ||
+        orderedClsServiceIds.has(item.testTypeId),
+    );
+  }, [clsServicesCatalog, orderedClsServiceIds]);
 
   const clsTotalEstimatedCost = useMemo(() => {
     return clsServicesCatalog
@@ -524,7 +561,11 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       setSelectedClsTypeIds([]);
       setClsOrderNotes('');
       setIsAddClsModalOpen(false);
-      await Promise.all([fetchTimeline(activeEncounterId, true), fetchEncounters()]);
+      await Promise.all([
+        fetchTimeline(activeEncounterId, true),
+        fetchEncounters(),
+        fetchOrderedClsServiceIds(activeEncounterId),
+      ]);
     } catch (err: any) {
       const errMsg = err?.data?.message || err?.message || 'Không thể tạo phiếu chỉ định mới.';
       setClsErrorMsg(errMsg);
@@ -822,6 +863,20 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
     };
   }, [followUpRequired, user?.doctorId, targetDateStr, bookedFollowUp, isRescheduling]);
 
+  const existingFinalDiagnosis = useMemo(() => {
+    const validTimeline = timelineData?.encounter?.encounterId === activeEncounterId ? timelineData : null;
+    if (!validTimeline?.timeline) return null;
+    const finalEvents = validTimeline.timeline.filter(
+      (ev) => ev.type === 'diagnosis' && ev.data?.diagnosisType === 'final' && ev.data?.diagnosisId,
+    );
+    if (finalEvents.length === 0) return null;
+    const primary = finalEvents.find((ev) => ev.data?.isPrimary) || finalEvents[finalEvents.length - 1];
+    return {
+      diagnosisId: primary.data.diagnosisId as string,
+      icd10Code: primary.data.icd10Code as string | undefined,
+    };
+  }, [timelineData, activeEncounterId]);
+
   // Lưu Chẩn đoán & Tư vấn điều trị
   const handleSaveDiagnosis = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -858,13 +913,30 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      // 1. Ghi nhận kết luận chẩn đoán chính thức (POST /post-test-consultation/encounters/:id/diagnosis-conclusion)
-      await postTestConsultationService.createDiagnosisConclusion(activeEncounterId, {
-        icd10Code: selectedIcd.code,
-        diagnosisName: selectedIcd.name,
-        isPrimary: isPrimaryDiagnosis,
-        notes: diagnosisNotes.trim() || undefined,
-      });
+      // 1. Giữ nguyên mã ICD-10 gần nhất -> PATCH cập nhật bản ghi đó; đổi mã ICD-10 khác -> POST tạo mới để giữ lịch sử
+      const isSameAsLatestFinal =
+        Boolean(existingFinalDiagnosis?.diagnosisId) &&
+        existingFinalDiagnosis?.icd10Code === selectedIcd.code;
+
+      if (isSameAsLatestFinal && existingFinalDiagnosis) {
+        await postTestConsultationService.updateDiagnosisConclusion(
+          activeEncounterId,
+          existingFinalDiagnosis.diagnosisId,
+          {
+            icd10Code: selectedIcd.code,
+            diagnosisName: selectedIcd.name,
+            isPrimary: isPrimaryDiagnosis,
+            notes: diagnosisNotes.trim(),
+          },
+        );
+      } else {
+        await postTestConsultationService.createDiagnosisConclusion(activeEncounterId, {
+          icd10Code: selectedIcd.code,
+          diagnosisName: selectedIcd.name,
+          isPrimary: isPrimaryDiagnosis,
+          notes: diagnosisNotes.trim() || undefined,
+        });
+      }
 
       // 2. Lưu tư vấn điều trị (PUT /post-test-consultation/encounters/:id/treatment-consultation)
       await postTestConsultationService.upsertTreatmentConsultation(activeEncounterId, {
@@ -881,9 +953,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       setIsRescheduling(false);
       await fetchBookedFollowUp(activeEncounterId).catch(() => null);
 
-      // Invalidate cache và refresh timeline
-      timelineCache.current.delete(activeEncounterId);
+      // Refresh timeline ngầm (giữ nguyên dữ liệu hiện tại trong lúc đồng bộ để không nháy trắng / nháy cảnh báo)
       await fetchTimeline(activeEncounterId, true);
+      window.dispatchEvent(new CustomEvent('workspace-refresh'));
 
       // Tự động chuyển tiếp sang Tab Kê đơn thuốc (Tab 3) sau 1.2s
       setTimeout(() => {
@@ -949,7 +1021,35 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
             const validTl =
               timelineData?.encounter?.encounterId === activeEncounterId ? timelineData : null;
             const indexedEvents = buildIndexedEvents(validTl?.timeline || []);
-            const eventCount = indexedEvents.length;
+            const splitEvents = indexedEvents.flatMap((item) => {
+              if (
+                (item.event.type === 'test_order' || item.event.type === 'diagnostic_order') &&
+                Array.isArray(item.data.items) &&
+                item.data.items.length >= 2
+              ) {
+                return item.data.items.map((subItem, subIdx) => {
+                  const subName = formatServiceName(
+                    subItem.service?.serviceName || subItem.testType?.testName || 'Xét nghiệm'
+                  );
+                  return {
+                    ...item,
+                    key: `${item.key}-sub-${subIdx}`,
+                    event: {
+                      ...item.event,
+                      summary: subName,
+                    },
+                    data: {
+                      ...item.data,
+                      items: [subItem],
+                      serviceName: subName,
+                      testName: subName,
+                    },
+                  };
+                });
+              }
+              return [item];
+            });
+            const eventCount = splitEvents.length;
             const updatedTimeText = timelineLastUpdatedAt
               ? timelineLastUpdatedAt.toLocaleTimeString('vi-VN', {
                 hour: '2-digit',
@@ -1024,36 +1124,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                 ) : (
                   <div className="max-h-[540px] overflow-y-auto custom-scrollbar pl-5 pr-1 py-1">
                     <div className="relative border-l-2 border-slate-200 space-y-2.5">
-                      {indexedEvents
-                        .flatMap((item) => {
-                          if (
-                            (item.event.type === 'test_order' || item.event.type === 'diagnostic_order') &&
-                            Array.isArray(item.data.items) &&
-                            item.data.items.length >= 2
-                          ) {
-                            return item.data.items.map((subItem, subIdx) => {
-                              const subName = formatServiceName(
-                                subItem.service?.serviceName || subItem.testType?.testName || 'Xét nghiệm'
-                              );
-                              return {
-                                ...item,
-                                key: `${item.key}-sub-${subIdx}`,
-                                event: {
-                                  ...item.event,
-                                  summary: subName,
-                                },
-                                data: {
-                                  ...item.data,
-                                  items: [subItem],
-                                  serviceName: subName,
-                                  testName: subName,
-                                },
-                              };
-                            });
-                          }
-                          return [item];
-                        })
-                        .map((item, idx) => {
+                      {splitEvents.map((item, idx) => {
                           const handleStepClick = () => {
                             if (item.event.type === 'ecg_recording' || item.event.type === 'ecg_ai_analysis') {
                               const recId =
@@ -1186,7 +1257,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         <span className="text-[10px] font-black text-emerald-800 bg-emerald-200/80 px-2 py-0.5 rounded-full">
                           100% Hoàn tất
                         </span>
-                        {!isEncounterFinished && (
+                        {!isEncounterFinished && !allClsCatalogOrdered && (
                           <button
                             type="button"
                             onClick={handleOpenAddClsModal}
@@ -1427,6 +1498,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                       </label>
                       <textarea
                         rows={2}
+                        maxLength={255}
                         value={diagnosisNotes}
                         onChange={(e) => setDiagnosisNotes(e.target.value)}
                         placeholder="Ví dụ: Siêu âm tim EF 48%, ST chênh xuống V4-V6, men tim Troponin I trong giới hạn an toàn..."
@@ -1541,7 +1613,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     </div>
                   ) : (
                     <>
-                      {!timelineData?.readyForConclusion && (
+                      {!isLoadingTimeline && !isSubmitting && !isSubmitSuccess && timelineData && !timelineData.readyForConclusion && (
                         <div className="text-xs text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-200 flex items-center gap-2">
                           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                           <span>Chưa đủ điều kiện: Cần hoàn tất tất cả cận lâm sàng để ra kết luận chính thức.</span>
@@ -1561,7 +1633,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         ) : (
                           <>
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>Ghi Nhận Kết Luận Chẩn Đoán &amp; Chuyển Kê Đơn</span>
+                            <span>{existingFinalDiagnosis ? 'Cập nhật' : 'Ghi nhận kết luận'}</span>
                           </>
                         )}
                       </button>
@@ -1980,6 +2052,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
           submitSuccessMsg={clsSuccessMsg}
           submitErrorMsg={clsErrorMsg}
           onSubmitOrder={handleSubmitAdditionalClsOrder}
+          disabledServiceIds={orderedClsServiceIds}
           titleOverride="Chọn dịch vụ Cận lâm sàng bổ sung"
           subtitleOverride="Các dịch vụ chỉ định tại đây sẽ được tạo thành một phiếu chỉ định mới và chuyển sang quầy thu phí."
           submitButtonLabel="Tạo phiếu chỉ định mới & Chuyển Thu phí"

@@ -12,6 +12,7 @@ import {
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
 import { EmrTimelineCard } from './components/EmrTimelineCard';
+import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import { BorderBeam } from '../../components/ui/border-beam';
 import { Mascot } from 'page-mascot';
 import { encounterService, formatPdfDeliveryNote, type EncounterItem } from '../../services/encounter/encounter.service';
@@ -421,6 +422,10 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
   useEffect(() => {
     void fetchPrescriptionTimeline();
   }, [fetchPrescriptionTimeline]);
+
+  useWorkspaceRefresh(() => {
+    void fetchPrescriptionTimeline();
+  });
 
   const currentPatient = useMemo<PrescriptionPatientInfo | null>(() => {
     if (!activeEncounter && !timelineData) return null;
