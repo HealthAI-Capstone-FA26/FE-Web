@@ -56,6 +56,7 @@ import {
   labResultService,
   resolveAttachmentUrl,
   type LabResultDetail,
+  type LabResultAttachmentItem,
   type LabOcrScanResult,
   type LabOcrScanIssue,
   type LabXrayScanResult,
@@ -106,6 +107,7 @@ export interface ThresholdAlertSummary {
   totalParameters: number;
   abnormalCount: number;
   items: ThresholdAlertSummaryItem[];
+  attachments?: LabResultAttachmentItem[];
 }
 
 function isEcgTask(task: LabTaskItem): boolean {
@@ -210,6 +212,81 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
   const [ecgUploadTask, setEcgUploadTask] = useState<LabTaskItem | null>(null);
   const [ecgViewTaskId, setEcgViewTaskId] = useState<string | null>(null);
   const [isEcgResultModalOpen, setIsEcgResultModalOpen] = useState(false);
+  const [ecgViewResult, setEcgViewResult] = useState<LabResultDetail | null>(
+    null,
+  );
+  const [ecgConclusionDraft, setEcgConclusionDraft] = useState("");
+  const [isSavingEcgConclusion, setIsSavingEcgConclusion] = useState(false);
+
+  // Tự động tải thông tin kết quả (trạng thái, thời gian cập nhật, kết luận tổng quát) khi mở modal Xem sóng ECG
+  useEffect(() => {
+    if (!isEcgResultModalOpen || !ecgViewTaskId) {
+      setEcgViewResult(null);
+      setEcgConclusionDraft("");
+      return;
+    }
+    let cancelled = false;
+    labResultService
+      .getLabResultByTaskId(ecgViewTaskId)
+      .then((res) => {
+        if (!cancelled) {
+          setEcgViewResult(res);
+          setEcgConclusionDraft(res?.overallConclusion || "");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setEcgViewResult(null);
+          setEcgConclusionDraft("");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEcgResultModalOpen, ecgViewTaskId]);
+
+  const handleSaveEcgConclusion = async (
+    taskId: string,
+  ): Promise<LabResultDetail | null> => {
+    const trimmed = ecgConclusionDraft.trim();
+    if (!trimmed) {
+      showToast("Vui lòng nhập kết luận tổng quát / ghi chú trước khi lưu.", "error");
+      return null;
+    }
+    setIsSavingEcgConclusion(true);
+    try {
+      let saved: LabResultDetail;
+      if (ecgViewResult?.labResultId) {
+        saved = await labResultService.updateLabResult(
+          ecgViewResult.labResultId,
+          {
+            overallConclusion: trimmed,
+            resultStatus: "preliminary",
+          },
+        );
+      } else {
+        saved = await labResultService.submitLabResult(taskId, {
+          values: [],
+          overallConclusion: trimmed,
+          resultStatus: "preliminary",
+        });
+      }
+      setEcgViewResult(saved);
+      setEcgConclusionDraft(saved.overallConclusion || trimmed);
+      showToast("Đã lưu kết luận tổng quát cho ca ECG.", "success");
+      window.dispatchEvent(new CustomEvent("lab-tasks-updated"));
+      await fetchTasks(true);
+      return saved;
+    } catch (err: any) {
+      showToast(
+        err?.message || "Không thể lưu kết luận tổng quát cho ca ECG.",
+        "error",
+      );
+      return null;
+    } finally {
+      setIsSavingEcgConclusion(false);
+    }
+  };
   const [paramValues, setParamValues] = useState<
     Record<
       string,
@@ -832,6 +909,52 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setSelectedFiles([]);
     setInputModalTab("entry");
     setIsInputModalOpen(true);
+
+    // Nếu mở chỉnh sửa từ bảng worklist mà task.labResult chưa kèm sẵn values, tải bổ sung để điền sẵn Bước 2
+    if (
+      existingId &&
+      (!existingResult?.values || existingResult.values.length === 0)
+    ) {
+      labResultService
+        .getLabResultByTaskId(task.labTaskId)
+        .then((fullResult) => {
+          if (!fullResult?.values?.length) return;
+          setParamValues((prev) => {
+            const next = { ...prev };
+            fullResult.values.forEach((v: any) => {
+              if (!v.parameterId) return;
+              const cur = prev[v.parameterId];
+              const hasCur =
+                cur &&
+                (cur.valueNumeric !== undefined ||
+                  typeof cur.valueBoolean === "boolean" ||
+                  (cur.valueText && cur.valueText.trim() !== ""));
+              if (!hasCur) {
+                next[v.parameterId] = {
+                  valueNumeric:
+                    v.valueNumeric !== null && v.valueNumeric !== undefined
+                      ? Number(v.valueNumeric)
+                      : undefined,
+                  valueText:
+                    v.valueText ||
+                    (v.parameter?.dataType === "positive_negative"
+                      ? "Âm tính (-)"
+                      : ""),
+                  valueBoolean:
+                    typeof v.valueBoolean === "boolean"
+                      ? v.valueBoolean
+                      : undefined,
+                };
+              }
+            });
+            return next;
+          });
+          if (fullResult.overallConclusion) {
+            setOverallConclusion((prev) => prev || fullResult.overallConclusion || "");
+          }
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSelectOcrFile = (
@@ -845,7 +968,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     setXrayScanResult(null);
     setXrayClassifyResult(null);
     setEchoClassifyResult(null);
-    if (resetParams) setParamValues({});
+    const shouldPreserveXrayParams = Boolean(
+      editingResultId && selectedTask && isXrayTask(selectedTask),
+    );
+    if (resetParams && !shouldPreserveXrayParams) setParamValues({});
 
     if (!file) {
       setOcrFile(null);
@@ -1113,25 +1239,35 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       if (effectiveType !== "CHEST_XRAY") {
         const msg = `Ảnh không phù hợp với X-quang ngực thẳng: hệ thống nhận diện là ${effectiveType} (${effectivePct}%), cần ảnh CHEST_XRAY.`;
         setXrayScanResult(null);
-        setParamValues({});
+        if (!editingResultId) setParamValues({});
         setModalError(msg);
         showToast(msg, "error");
         return;
       }
 
-      const nextParams: Record<
-        string,
-        { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }
-      > = {};
-      for (const f of res.form?.fields || []) {
-        nextParams[f.parameterId] = {
-          valueNumeric: undefined,
-          valueText: f.dataType === "positive_negative" ? "Âm tính (-)" : "",
-          valueBoolean: undefined,
-        };
-      }
       setXrayScanResult(res);
-      setParamValues(nextParams);
+      setParamValues((prev) => {
+        const nextParams: Record<
+          string,
+          { valueNumeric?: number; valueText?: string; valueBoolean?: boolean }
+        > = { ...prev };
+        for (const f of res.form?.fields || []) {
+          const existing = prev[f.parameterId];
+          const hasExistingValue =
+            existing &&
+            (existing.valueNumeric !== undefined ||
+              typeof existing.valueBoolean === "boolean" ||
+              (existing.valueText && existing.valueText.trim() !== ""));
+          if (!hasExistingValue) {
+            nextParams[f.parameterId] = {
+              valueNumeric: undefined,
+              valueText: f.dataType === "positive_negative" ? "Âm tính (-)" : "",
+              valueBoolean: undefined,
+            };
+          }
+        }
+        return nextParams;
+      });
       const xrayConfidenceText = `${effectivePct}%`;
       verifiedImageMetaRef.current.set(scanningTaskId, {
         imageType: "CHEST_XRAY",
@@ -1145,7 +1281,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       if (ocrRequestSeqRef.current !== seq || err?.name === "AbortError")
         return;
       setXrayScanResult(null);
-      setParamValues({});
+      if (!editingResultId) setParamValues({});
       const formatted = formatOcrError(err);
       setModalError(formatted.message);
       showToast(formatted.message, "error");
@@ -1499,21 +1635,28 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           editSelectedFiles,
           true,
         );
-        // Refresh lại chi tiết kết quả để lấy attachments mới
-        const refreshed = await labResultService
-          .getLabResultById(viewingResult.labResultId)
-          .catch(() => null);
-        if (refreshed) {
-          setViewingResult(refreshed);
-          populateEditData(selectedTask, refreshed);
-        } else {
-          setViewingResult(updated);
-          populateEditData(selectedTask, updated);
-        }
-      } else {
-        setViewingResult(updated);
-        populateEditData(selectedTask, updated);
       }
+
+      // Luôn đồng bộ lại chi tiết kết quả + danh sách attachments (kèm accessUrl) giống handleViewResult
+      const [refreshed, freshAttachments] = await Promise.all([
+        labResultService
+          .getLabResultById(viewingResult.labResultId)
+          .catch(() => null),
+        labResultService
+          .getAttachments(viewingResult.labResultId)
+          .catch(() => null),
+      ]);
+      const baseResult = refreshed ?? updated;
+      const mergedResult: LabResultDetail = {
+        ...baseResult,
+        attachments:
+          freshAttachments ??
+          baseResult.attachments ??
+          viewingResult.attachments ??
+          [],
+      };
+      setViewingResult(mergedResult);
+      populateEditData(selectedTask, mergedResult);
 
       setEditSelectedFiles([]);
       setIsEditingInViewModal(false);
@@ -1864,6 +2007,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         },
       );
 
+      const savedAttachments = result.labResultId
+        ? await labResultService
+            .getAttachments(result.labResultId)
+            .catch(() => result.attachments || [])
+        : result.attachments || [];
+
       const abnormalCount = summaryItems.filter((i) => i.isAbnormal).length;
       const summaryPayload: ThresholdAlertSummary = {
         task: selectedTask,
@@ -1871,11 +2020,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
         totalParameters: summaryItems.length,
         abnormalCount,
         items: summaryItems,
+        attachments: savedAttachments,
       };
 
       inputDraftsRef.current.delete(selectedTask.labTaskId);
       setIsInputModalOpen(false);
-      if (summaryPayload.totalParameters > 0) {
+      if (summaryPayload.totalParameters > 0 || savedAttachments.length > 0) {
         setAlertSummary(summaryPayload);
         setIsAlertSummaryModalOpen(true);
       }
@@ -2169,7 +2319,6 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           const alreadyUploadedEcg = hasEcgRecording(row);
           const hasSavedDraftResult = Boolean(
             row.status === "in_progress" &&
-            !alreadyUploadedEcg &&
             (row.labResult?.labResultId || row.labResult?.resultId),
           );
           const isPreparingSign = preparingSignTaskId === row.labTaskId;
@@ -2177,15 +2326,29 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
           if (hasSavedDraftResult) {
             return (
               <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                <button
-                  onClick={() => handleViewResult(row, false)}
-                  disabled={!isTaskExecutable || isPreparingSign}
-                  title="Xem hoặc chỉnh sửa kết quả tạm trước khi ký số"
-                  className="px-3 py-1.5 font-bold text-xs rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
-                >
-                  <Pencil className="w-3.5 h-3.5 shrink-0" />
-                  <span>Xem / Sửa</span>
-                </button>
+                {alreadyUploadedEcg && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartOrOpenInput(row)}
+                    disabled={isStarting || !isTaskExecutable}
+                    className="px-3 py-1.5 font-bold text-xs rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                    title="Xem sóng ECG đã tải lên"
+                  >
+                    <Activity className="w-3.5 h-3.5 shrink-0" />
+                    <span>Xem sóng ECG</span>
+                  </button>
+                )}
+                {!alreadyUploadedEcg && (
+                  <button
+                    onClick={() => handleViewResult(row, false)}
+                    disabled={!isTaskExecutable || isPreparingSign}
+                    title="Xem hoặc chỉnh sửa kết quả tạm trước khi ký số"
+                    className="px-3 py-1.5 font-bold text-xs rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5 shrink-0" />
+                    <span>Sửa</span>
+                  </button>
+                )}
                 <button
                   onClick={() => handleInitiateSign(row)}
                   disabled={!isTaskExecutable || isPreparingSign}
@@ -2200,7 +2363,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   ) : (
                     <>
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>Hoàn tất &amp; Ký số</span>
+                      <span>Hoàn tất</span>
                     </>
                   )}
                 </button>
@@ -2219,10 +2382,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                       ? "Xem kết quả ECG đã tải lên & tải lại bản ghi nếu cần"
                       : "Thực hiện xét nghiệm và nhập kết quả"
                 }
-                className={`px-3.5 py-1.5 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${
                   alreadyUploadedEcg
-                    ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
-                    : "bg-blue-600 hover:bg-blue-700 text-white border-none"
+                    ? "bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200"
+                    : "px-3.5 bg-blue-600 hover:bg-blue-700 text-white border-none shadow-xs"
                 }`}
               >
                 {isStarting ? (
@@ -2232,7 +2395,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   </>
                 ) : alreadyUploadedEcg ? (
                   <>
-                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    <Activity className="w-3.5 h-3.5 shrink-0" />
                     <span>Xem sóng ECG</span>
                   </>
                 ) : (
@@ -2260,9 +2423,10 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
 
         // 4. Đã hoàn tất (completed) -> Chỉ được phép xem (Read-only)
         if (row.status === "completed") {
+          const isEcg = isEcgTask(row);
           return (
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              {isEcgTask(row) && (
+              {isEcg ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -2270,19 +2434,20 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     setIsEcgResultModalOpen(true);
                   }}
                   className="px-3 py-1.5 font-bold text-xs rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                  title="Xem lại sóng ECG đã hoàn tất (Chỉ xem)"
+                  title="Xem lại sóng ECG và kết quả đã hoàn tất (Chỉ xem)"
                 >
                   <Activity className="w-3.5 h-3.5 shrink-0" />
-                  <span>Xem ECG</span>
+                  <span>Xem sóng ECG</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => handleViewResult(row, false)}
+                  className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  <span>Xem kết quả EMR</span>
                 </button>
               )}
-              <button
-                onClick={() => handleViewResult(row, false)}
-                className="px-3.5 py-1.5 font-bold text-xs rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Eye className="w-3.5 h-3.5 shrink-0" />
-                <span>Xem kết quả EMR</span>
-              </button>
             </div>
           );
         }
@@ -3468,28 +3633,77 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                                 </div>
                               </label>
 
-                              <button
-                                type="button"
-                                onClick={handleScanXrayImage}
-                                disabled={!ocrFile || isScanningOcr}
-                                className="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
-                              >
-                                {isScanningOcr ? (
-                                  <>
-                                    <Loader2 className="w-4 h-4 animate-spin" />
-                                    <span>Đang xác thực...</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <ScanLine className="w-4 h-4" />
-                                    <span>
-                                      {hasXrayOutput
-                                        ? "Xác thực lại"
-                                        : "Xác thực X-quang"}
-                                    </span>
-                                  </>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {ocrFile && (
+                                  <label
+                                    className={`px-3.5 py-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs border border-slate-300 shadow-2xs transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                                      isScanningOcr
+                                        ? "opacity-50 pointer-events-none"
+                                        : "cursor-pointer"
+                                    }`}
+                                    title="Chọn ảnh phim X-quang khác"
+                                  >
+                                    <input
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/webp"
+                                      disabled={isScanningOcr}
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0] || null;
+                                        e.target.value = "";
+                                        handleSelectOcrFile(
+                                          file,
+                                          20 * 1024 * 1024,
+                                        );
+                                      }}
+                                    />
+                                    <Upload className="w-3.5 h-3.5 text-blue-600" />
+                                    <span>Đổi ảnh</span>
+                                  </label>
                                 )}
-                              </button>
+
+                                {editingResultId && ocrFile && (
+                                  <button
+                                    type="button"
+                                    disabled={isScanningOcr}
+                                    onClick={() =>
+                                      handleSelectOcrFile(
+                                        null,
+                                        20 * 1024 * 1024,
+                                        false,
+                                      )
+                                    }
+                                    className="px-3 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs border border-slate-200 transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                    title="Hủy ảnh mới chọn và giữ lại ảnh X-quang đã lưu trước đó"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>Bỏ ảnh</span>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={handleScanXrayImage}
+                                  disabled={!ocrFile || isScanningOcr}
+                                  className="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer border-none disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                                >
+                                  {isScanningOcr ? (
+                                    <>
+                                      <Loader2 className="w-4 h-4 animate-spin" />
+                                      <span>Đang xác thực...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ScanLine className="w-4 h-4" />
+                                      <span>
+                                        {hasXrayOutput
+                                          ? "Xác thực lại"
+                                          : "Xác thực X-quang"}
+                                      </span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           </div>
 
@@ -5940,12 +6154,26 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   type="button"
                   onClick={() => {
                     setIsAlertSummaryModalOpen(false);
-                    handleViewResult(alertSummary.task);
+                    if (isEcgTask(alertSummary.task)) {
+                      setEcgViewTaskId(alertSummary.task.labTaskId);
+                      setIsEcgResultModalOpen(true);
+                    } else {
+                      handleViewResult(alertSummary.task);
+                    }
                   }}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center gap-1.5 cursor-pointer border-none"
                 >
-                  <Eye className="w-4 h-4" />
-                  <span>Xem phiếu kết quả EMR</span>
+                  {isEcgTask(alertSummary.task) ? (
+                    <>
+                      <Activity className="w-4 h-4" />
+                      <span>Xem sóng ECG</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-4 h-4" />
+                      <span>Xem phiếu kết quả EMR</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -6127,6 +6355,71 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 </tbody>
               </table>
             </div>
+
+            {/* Hình ảnh / Tệp đính kèm đã lưu */}
+            {alertSummary.attachments && alertSummary.attachments.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <ImageIcon className="w-4 h-4 text-indigo-600" />
+                  <span>
+                    Hình ảnh / Tệp đính kèm đã lưu ({alertSummary.attachments.length})
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {alertSummary.attachments.map((att) => {
+                    const resolvedUrl = resolveAttachmentUrl(
+                      (att as any).accessUrl || att.fileUrl,
+                    );
+                    const isImg =
+                      att.fileType === "image" ||
+                      /\.(jpg|jpeg|png|webp|gif|svg)(\?|$)/i.test(resolvedUrl);
+                    return (
+                      <div
+                        key={att.attachmentId}
+                        className="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex flex-col"
+                      >
+                        {isImg ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewModalUrl(resolvedUrl)}
+                            className="relative group w-full h-40 bg-slate-900/95 flex items-center justify-center overflow-hidden cursor-pointer border-none p-0"
+                            title="Bấm để phóng to ảnh"
+                          >
+                            <img
+                              src={resolvedUrl}
+                              alt={att.description || "Ảnh kết quả xét nghiệm"}
+                              className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform"
+                            />
+                            <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-bold flex items-center gap-1">
+                              <Eye className="w-3 h-3" />
+                              Phóng to
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="p-3 flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-700 truncate">
+                              {att.description || "Tệp đính kèm"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewModalUrl(resolvedUrl)}
+                              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer border-none shrink-0"
+                            >
+                              Xem tệp
+                            </button>
+                          </div>
+                        )}
+                        {isImg && att.description && (
+                          <div className="px-2.5 py-1.5 text-[11px] font-medium text-slate-600 border-t border-slate-200 truncate">
+                            {att.description}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </Modal>
       )}
@@ -6171,7 +6464,11 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                     />
                   );
                 }
-                if (/\.(jpg|jpeg|png|webp|gif|svg)$/i.test(cleanUrl)) {
+                if (
+                  previewModalUrl.startsWith("blob:") ||
+                  previewModalUrl.startsWith("data:image/") ||
+                  /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(cleanUrl)
+                ) {
                   return (
                     <img
                       src={previewModalUrl}
@@ -6381,7 +6678,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                 <div className="text-[11px] text-slate-500">
                   {isEcgCompleted
                     ? "Ca ECG đã hoàn tất & ký số — không thể chỉnh sửa."
-                    : 'Sau khi kiểm tra sóng ECG, bấm "Nhập kết luận & Hoàn tất EMR" để chốt và ký số.'}
+                    : "Có thể sửa trực tiếp kết luận tổng quát hoặc tải lại bản ghi ECG trước khi bấm Hoàn tất."}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -6398,30 +6695,139 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   {canCompleteEcg && ecgViewTask && (
                     <button
                       type="button"
-                      onClick={() => {
+                      disabled={isSavingEcgConclusion}
+                      onClick={async () => {
+                        const saved =
+                          !ecgViewResult ||
+                          ecgConclusionDraft.trim() !==
+                            (ecgViewResult.overallConclusion || "").trim()
+                            ? await handleSaveEcgConclusion(
+                                ecgViewTask.labTaskId,
+                              )
+                            : ecgViewResult;
+                        if (!saved) return;
                         setIsEcgResultModalOpen(false);
                         setEcgViewTaskId(null);
-                        handleOpenInputModal(ecgViewTask);
+                        await handleInitiateSign(ecgViewTask, saved);
                       }}
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs"
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs cursor-pointer border-none flex items-center gap-1.5 shadow-xs disabled:opacity-50"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Nhập kết luận &amp; Hoàn tất EMR</span>
+                      {isSavingEcgConclusion ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      <span>Hoàn tất &amp; Ký số</span>
                     </button>
                   )}
                 </div>
               </div>
             }
           >
-            <EcgWorkspacePage
-              key={ecgViewTaskId || "ecg-workspace"}
-              defaultMode="review"
-              initialTaskId={ecgViewTaskId ?? undefined}
-              initialTasks={allTasks}
-              dateFilterMode={dateFilterMode}
-              customDate={customDate}
-              readOnly={isEcgCompleted}
-            />
+            <div className="space-y-4">
+              {(ecgViewResult || canCompleteEcg) && (
+                <div className="space-y-3">
+                  {ecgViewResult && (
+                    <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div>
+                          <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                            Trạng thái kết quả
+                          </div>
+                          <div
+                            className={`text-xs font-extrabold uppercase mt-0.5 ${
+                              ecgViewResult.resultStatus === "final"
+                                ? "text-emerald-700"
+                                : "text-amber-700"
+                            }`}
+                          >
+                            {ecgViewResult.resultStatus === "final"
+                              ? "FINAL • Đã hoàn tất & ký số"
+                              : ecgViewResult.resultStatus === "corrected"
+                                ? "CORRECTED • Đã đính chính"
+                                : "PRELIMINARY • Kết quả tạm"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          Thời gian cập nhật
+                        </div>
+                        <div className="text-xs font-bold text-slate-800 mt-0.5 tabular-nums">
+                          {new Date(
+                            ecgViewResult.signedAt ||
+                              ecgViewResult.completedAt ||
+                              ecgViewResult.resultedAt ||
+                              ecgViewResult.createdAt,
+                          ).toLocaleString("vi-VN")}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {canCompleteEcg && ecgViewTask ? (
+                    <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[10px] font-extrabold text-blue-700 uppercase tracking-wider">
+                          Kết luận tổng quát / Ghi chú:
+                        </label>
+                        <button
+                          type="button"
+                          disabled={
+                            isSavingEcgConclusion || !ecgConclusionDraft.trim()
+                          }
+                          onClick={() =>
+                            void handleSaveEcgConclusion(ecgViewTask.labTaskId)
+                          }
+                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-[11px] flex items-center gap-1 cursor-pointer border-none disabled:opacity-50"
+                        >
+                          {isSavingEcgConclusion ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="w-3 h-3" />
+                          )}
+                          <span>
+                            {isSavingEcgConclusion ? "Đang lưu..." : "Lưu kết luận"}
+                          </span>
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={ecgConclusionDraft}
+                        onChange={(e) => setEcgConclusionDraft(e.target.value)}
+                        placeholder="Nhập kết luận tổng quát / nhận xét của KTV về sóng ECG..."
+                        className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs text-slate-800 font-medium outline-none focus:border-blue-500 resize-y"
+                      />
+                    </div>
+                  ) : (
+                    ecgViewResult?.overallConclusion && (
+                      <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-1">
+                        <div className="text-[10px] font-extrabold text-blue-700 uppercase tracking-wider">
+                          Kết luận tổng quát / Ghi chú:
+                        </div>
+                        <div className="text-xs text-slate-800 font-medium whitespace-pre-wrap leading-relaxed">
+                          {ecgViewResult.overallConclusion}
+                        </div>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
+
+              <EcgWorkspacePage
+                key={ecgViewTaskId || "ecg-workspace"}
+                defaultMode="anomaly"
+                initialTaskId={ecgViewTaskId ?? undefined}
+                initialTasks={allTasks}
+                encounterId={
+                  ecgViewTask?.orderItem?.order?.encounter?.encounterId
+                }
+                hideTaskSelector
+                dateFilterMode={dateFilterMode}
+                customDate={customDate}
+                readOnly={isEcgCompleted}
+              />
+            </div>
           </Modal>
         );
       })()}
