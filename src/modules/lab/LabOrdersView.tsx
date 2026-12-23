@@ -602,11 +602,15 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
     };
   }, [tasksForRoom, todayStr, yesterdayStr, sevenDaysAgoTime]);
 
-  // Lọc danh sách theo ngày
+  // Lọc danh sách theo ngày (đơn ngày giữ FIFO tới trước làm trước; nhiều ngày/tất cả sort giảm dần mới nhất lên đầu)
   const tasksForDate = useMemo(() => {
-    if (dateFilterMode === "all") return tasksForRoom;
+    if (dateFilterMode === "all") {
+      return [...tasksForRoom].sort(
+        (a, b) => getTaskTimestamp(b) - getTaskTimestamp(a),
+      );
+    }
 
-    return tasksForRoom.filter((t) => {
+    const filtered = tasksForRoom.filter((t) => {
       const dStr = getTaskDateStr(t);
       const time = getTaskTimestamp(t);
 
@@ -624,6 +628,14 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
       }
       return true;
     });
+
+    if (dateFilterMode === "7days") {
+      return [...filtered].sort(
+        (a, b) => getTaskTimestamp(b) - getTaskTimestamp(a),
+      );
+    }
+
+    return filtered;
   }, [
     tasksForRoom,
     dateFilterMode,
