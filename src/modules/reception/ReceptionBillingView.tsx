@@ -63,7 +63,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     const ids = Array.from(
       new Set(
         invoices
-          .filter((i) => i.status === 'pending' && i.invoiceType === 'consultation' && i.appointmentId)
+          .filter((i) => i.status === 'pending' && i.appointmentId)
           .map((i) => i.appointmentId!)
       )
     );
@@ -519,10 +519,10 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
               )}
               {(() => {
                 // Phí khám của lịch online chỉ thu qua PayOS do bệnh nhân tự thanh toán
-                if (row.invoiceType === 'consultation' && row.appointmentId) {
+                if (row.appointmentId) {
                   const channel = apptChannelById[row.appointmentId];
                   if (!channel) return <Loader2 className="w-4 h-4 animate-spin text-slate-400" />;
-                  if (channel === 'online') {
+                  if (channel === 'online' && row.invoiceType === 'consultation') {
                     return <span className="text-[11px] font-bold text-amber-700">Chờ BN trả PayOS</span>;
                   }
                 }
@@ -533,7 +533,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
                     className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    <span>Thanh toán</span>
+                    <span>{apptChannelById[row.appointmentId || ''] === 'online' ? 'QR chuyển khoản' : 'Thanh toán'}</span>
                   </button>
                 );
               })()}
