@@ -164,6 +164,7 @@ export interface StuckPaymentItem {
       paidAt?: string;
     }>;
   }>;
+  pendingIntakeData?: Record<string, any> | null;
 }
 
 export interface SyncPatientPayload {
@@ -608,6 +609,22 @@ export const appointmentService = {
     return res;
   },
 
+
+  // Lưu hoặc xóa nháp dữ liệu tiếp đón tại quầy (đồng bộ giữa máy Lễ tân và máy Thu ngân)
+  async saveIntakeDraft(
+    id: string,
+    intakeData: Record<string, any> | null
+  ): Promise<{ appointmentId: string; pendingIntakeData: Record<string, any> | null }> {
+    const res = await apiFetch<{ appointmentId: string; pendingIntakeData: Record<string, any> | null }>(
+      `/appointments/${id}/intake-draft`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ intakeData }),
+      }
+    );
+    this.invalidateCache();
+    return res;
+  },
 
   // Lễ tân đối chiếu CCCD cho case "matched" (appointment có suggestedPatientId, patientId=null)
   async syncPatient(payload: SyncPatientPayload): Promise<AppointmentItem> {

@@ -34,15 +34,9 @@ import { Badge } from '../../components/common/Badge';
 import { ConfirmMainPatientModal } from './components/ConfirmMainPatientModal';
 import { ReceptionCheckInModal } from './components/ReceptionCheckInModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
-import type { IntakeData } from './components/ReceptionIntakeModal';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
-import {
-  encounterService,
-  formatAssignedNurseMessage,
-  type CompleteRegistrationResponse,
-} from '../../services/encounter/encounter.service';
-import { patientService } from '../../services/patient/patient.service';
-import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
+import { formatAssignedNurseMessage } from '../../services/encounter/encounter.service';
+import { completePaidConsultationIntake } from './receptionIntake.utils';
 import { consentService } from '../../services/consent/consent.service';
 import {
   evaluateCheckInWindow,
@@ -324,87 +318,17 @@ export const ReceptionAppointmentsView: React.FC = () => {
     }
 
     try {
-      const createdEnc = await encounterService.createFromPaidAppointment(apptId);
-      const encId = createdEnc.encounterId;
-      let patientId = createdEnc.patientId;
-
-      if (!patientId) {
-        try {
-          const detail = await encounterService.getEncounterById(encId);
-          patientId = detail?.patientId;
-        } catch {
-          // Bỏ qua lỗi tra cứu patientId
-        }
-      }
-
-      let intakeData: IntakeData | null = null;
-      try {
-        const stored = localStorage.getItem(`pending_intake_${apptId}`);
-        if (stored) {
-          intakeData = JSON.parse(stored) as IntakeData;
-        }
-      } catch {
-        // Bỏ qua lỗi đọc localStorage
-      }
-
       const matchedAppt = appointments.find((a) => a.appointmentId === apptId);
-      const reasonForVisit =
-        intakeData?.chiefComplaint?.reasonForVisit ||
-        matchedAppt?.reasonForVisit ||
-        'Tái khám theo lịch hẹn của bác sĩ';
-
-      try {
-        await chiefComplaintService.upsert(encId, {
-          reasonForVisit,
-          symptoms: intakeData?.chiefComplaint?.symptoms,
-          inputChannel: 'receptionist_assisted',
-        });
-      } catch (ccErr) {
-        console.warn('Lỗi ghi nhận lý do tái khám:', ccErr);
-      }
-
-      try {
-        let idNum = intakeData?.identityVerification?.identityNumber || matchedAppt?.patient?.identityNumber;
-        let insNum = intakeData?.identityVerification?.insuranceNumber || matchedAppt?.patient?.insuranceNumber;
-        if ((!idNum || !insNum) && patientId) {
-          try {
-            const p = await patientService.getPatientById(patientId);
-            if (!idNum) idNum = p?.identityNumber || undefined;
-            if (!insNum) insNum = p?.insuranceNumber || undefined;
-          } catch {
-            // Bỏ qua lỗi tải hồ sơ bệnh nhân
-          }
-        }
-        await encounterService.recordIdentityVerification(encId, {
-          verificationMethod: intakeData?.identityVerification?.verificationMethod || 'national_id_card',
-          verificationStatus: 'verified',
-          identityNumber: idNum || undefined,
-          insuranceNumber: insNum || undefined,
-        });
-      } catch (idErr) {
-        console.warn('Lỗi ghi nhận xác minh danh tính tái khám:', idErr);
-      }
-
-      if (patientId) {
-        try {
-          await consentService.ensureSelectedAiConsents(patientId, encId, intakeData?.consents);
-        } catch (csErr) {
-          console.warn('Lỗi lưu cam kết bệnh nhân tái khám:', csErr);
-        }
-      }
-
-      let registrationResult: CompleteRegistrationResponse | null = null;
-      try {
-        registrationResult = await encounterService.completeRegistration(encId);
-      } catch (regErr) {
-        console.warn('Lỗi completeRegistration tái khám:', regErr);
-      }
-
-      try {
-        localStorage.removeItem(`pending_intake_${apptId}`);
-      } catch {
-        // Bỏ qua lỗi xóa storage
-      }
+      const { registrationResult } = await completePaidConsultationIntake({
+        appointmentId: apptId,
+        fallbackReasonForVisit: matchedAppt?.reasonForVisit || 'Tái khám theo lịch hẹn của bác sĩ',
+        fallbackPatient: matchedAppt?.patient
+          ? {
+              identityNumber: matchedAppt.patient.identityNumber || undefined,
+              insuranceNumber: matchedAppt.patient.insuranceNumber || undefined,
+            }
+          : null,
+      });
 
       showToast(
         formatAssignedNurseMessage(
@@ -568,7 +492,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-black text-slate-900">Danh Sách Lịch Hẹn & Tiếp Nhận</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
-                Quầy Lễ Tân
+                Quầy Tiếp Nhận
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1 font-medium">
@@ -814,10 +738,10 @@ export const ReceptionAppointmentsView: React.FC = () => {
                         <div className="mt-0.5">
                           <span
                             className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${app.bookingChannel === 'online'
-                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                                : app.bookingChannel === 'doctor_follow_up'
-                                  ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                              : app.bookingChannel === 'doctor_follow_up'
+                                ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
                               }`}
                           >
                             {app.bookingChannel === 'online' ? (
@@ -1066,11 +990,10 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                   type="button"
                                   onClick={() => !isTooEarly && handleCheckInAppointment(app)}
                                   disabled={isProcessing || isTooEarly}
-                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 ${
-                                    !isTooEarly
+                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 ${!isTooEarly
                                       ? 'text-white bg-emerald-600 hover:bg-emerald-700 border-none cursor-pointer disabled:opacity-50'
                                       : 'text-slate-500 bg-slate-100 cursor-not-allowed border border-slate-200'
-                                  }`}
+                                    }`}
                                   title={
                                     isTooEarly
                                       ? slotRange

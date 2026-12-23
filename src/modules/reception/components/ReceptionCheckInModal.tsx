@@ -8,6 +8,7 @@ import {
 import { consentService, type ConsentItem, type ConsentPolicyItem } from '../../../services/consent/consent.service';
 import type { InvoiceData } from '../../../services/payment/invoice.service';
 import type { IntakeData } from './ReceptionIntakeModal';
+import { savePendingIntakeDraft } from '../receptionIntake.utils';
 
 interface ReceptionCheckInModalProps {
   isOpen: boolean;
@@ -122,14 +123,7 @@ export const ReceptionCheckInModal: React.FC<ReceptionCheckInModalProps> = ({
             witnessedAtCounter: true,
           },
         };
-        try {
-          localStorage.setItem(
-            `pending_intake_${appointment.appointmentId}`,
-            JSON.stringify(intakePayload),
-          );
-        } catch {
-          // Bỏ qua nếu trình duyệt chặn localStorage
-        }
+        await savePendingIntakeDraft(appointment.appointmentId, intakePayload);
       }
 
       const nurseName = res?.assignedNurse?.fullName;
