@@ -8,7 +8,7 @@ import {
   Loader2,
   Stethoscope,
   ArrowRight,
-  FileText,
+  Eye,
   Phone,
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
@@ -469,24 +469,50 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                          {enc.status === 'awaiting_review' && (
-                            <button
-                              type="button"
-                              onClick={() => onSelectPatient(enc.encounterId, 'icd10-diagnosis')}
-                              className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer border-none shadow-xs"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                              <span>Chẩn đoán</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => onSelectPatient(enc.encounterId, 'emr-ai')}
-                            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer border-none shadow-xs"
-                          >
-                            <span>Chọn khám</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
+                          {(() => {
+                            const isViewOnlyStatus =
+                              enc.status === 'awaiting_diagnostics' ||
+                              enc.status === 'diagnostics_in_progress' ||
+                              enc.status === 'finished' ||
+                              enc.status === 'completed' ||
+                              enc.status === 'cancelled' ||
+                              enc.status === 'registered' ||
+                              enc.status === 'arrived';
+
+                            if (isViewOnlyStatus) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectPatient(enc.encounterId, 'emr-ai')}
+                                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer border border-slate-200"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Xem chi tiết</span>
+                                </button>
+                              );
+                            }
+
+                            const isPostTestReview = enc.status === 'awaiting_review';
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectPatient(
+                                    enc.encounterId,
+                                    isPostTestReview ? 'icd10-diagnosis' : 'emr-ai'
+                                  )
+                                }
+                                className={`px-3 py-1.5 rounded-xl text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer border-none shadow-xs ${
+                                  isPostTestReview
+                                    ? 'bg-purple-600 hover:bg-purple-700'
+                                    : 'bg-blue-600 hover:bg-blue-700'
+                                }`}
+                              >
+                                <span>Chọn khám</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            );
+                          })()}
                         </div>
                       </td>
                     </tr>

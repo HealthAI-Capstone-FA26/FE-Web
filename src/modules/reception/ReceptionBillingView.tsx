@@ -107,9 +107,6 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     setTimeout(() => setToast(null), 4000);
   };
 
-  const [isCreatingEncounterId, setIsCreatingEncounterId] = useState<string | null>(null);
-  const [apptStatusById, setApptStatusById] = useState<Record<string, string>>({});
-
   /** Xử lý hoàn tất đăng ký cho lịch hẹn đã thanh toán phí khám */
   const processPaidConsultationAppointment = async (apptId: string) => {
     // 1. Tạo Encounter từ appointment đã thanh toán
@@ -195,42 +192,6 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     return { encounter: createdEnc, registrationResult };
   };
 
-  /** Tự động tạo Encounter cho hóa đơn phí khám đã thanh toán */
-  const handleCreateEncounterForPaidInvoice = async (invoice: InvoiceData) => {
-    let apptId = invoice.appointmentId;
-    if (!apptId && invoice.invoiceId) {
-      try {
-        const fresh = await invoiceService.findById(invoice.invoiceId);
-        apptId = fresh?.appointmentId;
-      } catch (e) {
-        console.warn('Lỗi tải hóa đơn chi tiết:', e);
-      }
-    }
-
-    if (!apptId) {
-      showToast('Hóa đơn này không có mã lịch hẹn để khởi tạo ca khám.', 'error');
-      return;
-    }
-
-    setIsCreatingEncounterId(invoice.invoiceId);
-    try {
-      const { registrationResult } = await processPaidConsultationAppointment(apptId);
-      showToast(
-        formatAssignedNurseMessage(
-          registrationResult,
-          'Đã khởi tạo ca khám (Encounter) và chuyển sang phòng Điều dưỡng thành công!',
-        ),
-        'success',
-      );
-      await fetchInvoices();
-    } catch (err: any) {
-      console.error('Lỗi khởi tạo ca khám:', err);
-      showToast(err?.message || 'Không thể tạo ca khám cho hóa đơn này.', 'error');
-    } finally {
-      setIsCreatingEncounterId(null);
-    }
-  };
-
   // ─────────────────────────────────────────────────────────────────────────
   // Fetch danh sách hóa đơn
   // ─────────────────────────────────────────────────────────────────────────
@@ -268,31 +229,6 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         const data = await invoiceService.findMany({ status: filterStatus });
         setInvoices(data);
         setPendingLabEncounters([]);
-
-        if (filterStatus === 'paid') {
-          const orphanApptIds = Array.from(
-            new Set(
-              data
-                .filter((inv) => inv.appointmentId && !inv.encounterId)
-                .map((inv) => inv.appointmentId!)
-            )
-          );
-          if (orphanApptIds.length > 0) {
-            Promise.allSettled(
-              orphanApptIds.map((id) => appointmentService.getAppointmentById(id))
-            ).then((results) => {
-              const map: Record<string, string> = {};
-              results.forEach((r) => {
-                if (r.status === 'fulfilled' && r.value?.appointmentId) {
-                  map[r.value.appointmentId] = r.value.status;
-                }
-              });
-              setApptStatusById(map);
-            });
-          } else {
-            setApptStatusById({});
-          }
-        }
       }
     } catch (err: any) {
       setListError(err?.message || 'Không thể tải danh sách hóa đơn.');
@@ -573,22 +509,6 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
                 >
                   <Receipt className="w-3.5 h-3.5" />
                   <span>Xem hóa đơn</span>
-                </button>
-              )}
-              {row.appointmentId && !row.encounterId && apptStatusById[row.appointmentId] === 'confirmed' && (
-                <button
-                  type="button"
-                  onClick={() => handleCreateEncounterForPaidInvoice(row)}
-                  disabled={isCreatingEncounterId === row.invoiceId}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs disabled:opacity-50"
-                  title="Hóa đơn đã thu tiền nhưng chưa khởi tạo ca khám"
-                >
-                  {isCreatingEncounterId === row.invoiceId ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Stethoscope className="w-3.5 h-3.5" />
-                  )}
-                  <span>Khởi tạo ca khám</span>
                 </button>
               )}
             </div>

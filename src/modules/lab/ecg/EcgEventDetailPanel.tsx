@@ -122,8 +122,10 @@ export const EcgEventDetailPanel: React.FC<EcgEventDetailPanelProps> = ({
                     </div>
 
                     {timeText && <div className="text-[10px] text-slate-400 tabular-nums">{timeText}</div>}
-                    {a.errorCode && (
-                      <div className="text-[11px] text-red-600 font-medium">Mã lỗi: {a.errorCode}</div>
+                    {(a.status === 'failed' || a.errorCode) && (
+                      <div className="text-[11px] text-red-600 font-medium">
+                        Phân tích AI không hoạt động, quy trình khám vẫn tiếp tục.
+                      </div>
                     )}
                   </div>
 
