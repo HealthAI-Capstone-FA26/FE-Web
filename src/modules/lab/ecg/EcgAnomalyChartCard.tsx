@@ -231,7 +231,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
             <span>
-              Phân tích AI lỗi ({statusSource?.errorCode ?? 'ERR_INFERENCE'}). Quy trình khám vẫn tiếp tục.
+              Phân tích AI không hoạt động, quy trình khám vẫn tiếp tục.
             </span>
           </div>
           {canReanalyze && (

@@ -1201,6 +1201,15 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     return ids;
   }, [existingTestOrders]);
 
+  const allCatalogServicesOrdered = useMemo(() => {
+    if (servicesCatalog.length === 0) return false;
+    return servicesCatalog.every(
+      (item) =>
+        existingActiveServiceIds.has(item.serviceId || item.testTypeId) ||
+        existingActiveServiceIds.has(item.testTypeId),
+    );
+  }, [servicesCatalog, existingActiveServiceIds]);
+
   const canOrderAdditionalTests =
     !isEncounterClosed &&
     hasUnpaidOrder &&
@@ -1212,6 +1221,12 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
   useEffect(() => {
     setShowAdditionalOrderForm(false);
   }, [activeEncounterId]);
+
+  useEffect(() => {
+    if (allCatalogServicesOrdered) {
+      setShowAdditionalOrderForm(false);
+    }
+  }, [allCatalogServicesOrdered]);
 
   const handleToggleCatalogItem = (testTypeId: string) => {
     setSelectedTestTypeIds((prev) =>
@@ -1772,10 +1787,18 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                           {canOrderAdditionalTests && (
                             <button
                               type="button"
+                              disabled={allCatalogServicesOrdered}
+                              title={
+                                allCatalogServicesOrdered
+                                  ? 'Đã chỉ định đủ tất cả dịch vụ xét nghiệm trong danh mục'
+                                  : undefined
+                              }
                               onClick={() => setShowAdditionalOrderForm((prev) => !prev)}
-                              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:bg-slate-200 disabled:text-slate-400 disabled:hover:bg-slate-200 disabled:cursor-not-allowed"
                             >
-                              {showAdditionalOrderForm ? 'Ẩn form chỉ định' : '+ Thêm xét nghiệm vào phiếu'}
+                              {showAdditionalOrderForm && !allCatalogServicesOrdered
+                                ? 'Ẩn form chỉ định'
+                                : '+ Thêm xét nghiệm vào phiếu'}
                             </button>
                           )}
                           {currentWorkflowState === 'completed' && (
@@ -1790,7 +1813,7 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                         </div>
                       </div>
 
-                      {canOrderAdditionalTests && showAdditionalOrderForm && (
+                      {canOrderAdditionalTests && showAdditionalOrderForm && !allCatalogServicesOrdered && (
                         <TestOrderCreationCard
                           services={servicesCatalog}
                           isLoadingServices={isLoadingServices}

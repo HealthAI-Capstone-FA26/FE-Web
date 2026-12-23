@@ -19,7 +19,10 @@ import {
   Lock,
   ChevronDown,
   UserCheck,
-  AlertTriangle
+  AlertTriangle,
+  Mail,
+  UserPlus,
+  Link2
 } from 'lucide-react';
 import { Header } from '../components/layout/Header';
 import { Footer } from '../components/layout/Footer';
@@ -30,58 +33,58 @@ export const GuidePage: React.FC = () => {
   const steps = [
     {
       step: '01',
-      title: 'Nhận Mã Hồ Sơ & Giấy Tờ Khi Rời Phòng Khám',
-      subtitle: 'Giữ lại phiếu khám có mã QR hoặc tin nhắn kích hoạt',
-      icon: QrCode,
+      title: 'Nhận Email Hướng Dẫn Sau Buổi Khám',
+      subtitle: 'Chọn sử dụng ứng dụng Android hoặc trình duyệt web',
+      icon: Mail,
       color: 'blue',
-      badge: 'Tại phòng khám',
-      desc: 'Sau khi hoàn tất buổi khám, quý khách nhận Tờ tóm tắt bệnh án & Đơn thuốc có in sẵn Mã bệnh nhân (Patient ID) và mã QR tra cứu cá nhân. Đồng thời hệ thống sẽ gửi tin nhắn SMS/Zalo thông báo hồ sơ đã sẵn sàng.',
+      badge: 'Sau buổi khám',
+      desc: 'Sau khi hoàn tất lượt khám, hệ thống tự động gửi email hướng dẫn truy cập phần mềm về địa chỉ email quý khách đã đăng ký (vì lý do bảo mật, email không đính kèm thông tin y tế cá nhân). Quý khách có thể chọn tải ứng dụng di động Android hoặc truy cập trực tiếp qua trình duyệt web (iPhone, máy tính...).',
       highlights: [
-        'Giữ gìn phiếu khám hoặc chụp lại ảnh mã QR trên điện thoại',
-        'Tin nhắn SMS chứa đường link truy cập nhanh trực tiếp vào hồ sơ',
-        'Mỗi bệnh nhân có một mã hồ sơ định danh duy nhất bảo mật'
+        'Điện thoại Android: tải và cài đặt ứng dụng từ đường dẫn trong email (cho phép "Cài đặt ứng dụng không rõ nguồn gốc" nếu thiết bị yêu cầu)',
+        'iPhone hoặc máy tính: sử dụng trực tiếp trên trình duyệt web, không cần cài đặt ứng dụng',
+        'Nếu quý khách đã có tài khoản trước đó, chỉ cần đăng nhập để xem hồ sơ mới nhất'
       ]
     },
     {
       step: '02',
-      title: 'Quét Mã QR Hoặc Nhấp Link Bảo Mật',
-      subtitle: 'Truy cập bảo mật bằng thiết bị cá nhân',
-      icon: Smartphone,
+      title: 'Đăng Ký Tài Khoản & Xác Thực OTP Email',
+      subtitle: 'Tạo tài khoản bệnh nhân nhanh chóng tại nhà',
+      icon: UserPlus,
       color: 'indigo',
       badge: 'Thao tác tại nhà',
-      desc: 'Để bảo vệ dữ liệu y tế cá nhân và phòng tránh rò rỉ thông tin, quý khách quét trực tiếp mã QR được in trên Phiếu kết quả khám hoặc nhấp vào đường link tra cứu riêng gửi qua tin nhắn SMS/Zalo của phòng khám.',
+      desc: 'Nếu chưa có tài khoản, quý khách mở ứng dụng Android hoặc truy cập trang Đăng ký trên website, điền Họ tên, Email, Số điện thoại, Mật khẩu và nhập mã OTP được gửi về email để kích hoạt tài khoản.',
       highlights: [
-        'Mã QR và liên kết được mã hóa định danh riêng cho từng bệnh nhân',
-        'Xác thực an toàn bằng mã OTP gửi về số điện thoại đã đăng ký khám',
-        'Hoạt động trực tiếp trên trình duyệt điện thoại (Safari, Chrome), không cần tải app'
+        'Mã OTP xác thực được gửi trực tiếp về hộp thư email quý khách đăng ký',
+        'Một tài khoản dùng chung cho cả ứng dụng Android và trình duyệt web',
+        'Bảo mật thông tin cá nhân và bệnh án theo chuẩn truy cập định danh riêng'
       ]
     },
     {
       step: '03',
-      title: 'Tra Cứu Kết Quả & Đơn Thuốc Điện Tử',
-      subtitle: 'Xem toàn bộ chẩn đoán, ECG, siêu âm và chỉ dẫn dùng thuốc',
-      icon: FileText,
+      title: 'Tra Cứu & Liên Kết Hồ Sơ Bệnh Nhân',
+      subtitle: 'Đồng bộ hồ sơ đã khám tại quầy vào tài khoản của bạn',
+      icon: Link2,
       color: 'emerald',
-      badge: 'Tra cứu chi tiết',
-      desc: 'Tại mục "Hồ sơ y tế" và "Đơn thuốc", toàn bộ thông tin về đợt khám của bạn được số hóa minh bạch, trực quan theo chuẩn y tế quốc tế FHIR R4.',
+      badge: 'Liên kết hồ sơ',
+      desc: 'Đăng nhập vào hệ thống bằng tài khoản vừa kích hoạt, vào mục "Hồ sơ bệnh nhân" và chọn "Tra cứu & Liên kết hồ sơ". Nhập Số CCCD, Số BHYT hoặc Số điện thoại đã dùng khi đăng ký khám tại quầy để liên kết toàn bộ hồ sơ bệnh án.',
       highlights: [
-        'Đơn thuốc điện tử: Tên thuốc, số lượng, cách uống Sáng - Trưa - Chiều - Tối, lưu ý trước/sau ăn',
-        'Kết quả cận lâm sàng: Biểu đồ Điện tâm đồ (ECG), phiếu kết quả Siêu âm tim Doppler, Xét nghiệm men tim',
-        'Hỗ trợ tải phiếu kết quả dạng PDF hoặc in ra giấy khi cần hội chẩn'
+        'Hỗ trợ tra cứu linh hoạt bằng Số CCCD, Số BHYT hoặc Số điện thoại đã đăng ký tại quầy',
+        'Chỉ cần liên kết một lần để tự động đồng bộ toàn bộ lịch sử khám trước đó và các lần khám sau',
+        'Đảm bảo đúng hồ sơ định danh cá nhân, tránh nhầm lẫn thông tin y tế'
       ]
     },
     {
       step: '04',
-      title: 'Theo Dõi Sinh Hiệu & Nhắc Lịch Tái Khám',
-      subtitle: 'Tự động nhắc nhở uống thuốc và hẹn tái khám định kỳ',
+      title: 'Tra Cứu Kết Quả, Đơn Thuốc & Đặt Lịch Khám',
+      subtitle: 'Theo dõi điều trị và chủ động hẹn lịch tái khám trực tuyến',
       icon: CalendarCheck,
       color: 'amber',
       badge: 'Đồng hành dài hạn',
-      desc: 'Hệ thống tự động lên lịch nhắc tái khám trước 1 - 2 ngày qua SMS/Zalo. Quý khách cũng có thể ghi nhận chỉ số huyết áp, nhịp tim đo tại nhà để bác sĩ đánh giá trong lần khám kế tiếp.',
+      desc: 'Sau khi liên kết hồ sơ thành công, quý khách có thể xem lại toàn bộ kết quả khám, chỉ số sinh hiệu, kết quả cận lâm sàng, đơn thuốc điện tử và chủ động đặt lịch khám hoặc tái khám trực tuyến mọi lúc, mọi nơi.',
       highlights: [
-        'Nhận thông báo nhắc lịch tái khám theo chỉ định của Bác sĩ',
-        'Chủ động bấm xác nhận hoặc chọn lại giờ tái khám tiện lợi',
-        'Ghi chú nhật ký huyết áp tại nhà để theo dõi diễn tiến điều trị'
+        'Xem chi tiết đơn thuốc điện tử: tên thuốc, liều dùng, số lượng và hướng dẫn uống thuốc của bác sĩ',
+        'Tra cứu lại lịch sử khám, kết quả xét nghiệm và theo dõi tiến triển sức khỏe tim mạch',
+        'Đặt lịch khám / tái khám trực tuyến nhanh chóng ngay trên website hoặc ứng dụng Android'
       ]
     }
   ];
@@ -112,15 +115,15 @@ export const GuidePage: React.FC = () => {
   const faqs = [
     {
       q: 'Làm thế nào để tôi truy cập được hồ sơ kết quả khám của mình?',
-      a: 'Để bảo mật thông tin bệnh án và phòng ngừa rò rỉ dữ liệu, phòng khám không mở công khai cổng đăng nhập trực tiếp trên trang chủ. Quý khách vui lòng quét mã QR in trên Phiếu kết quả khám hoặc nhấp vào đường link tra cứu bảo mật được gửi qua tin nhắn SMS/Zalo sau buổi khám.'
+      a: 'Quý khách có thể nhấn nút "Đăng nhập" ở góc trên trang chủ (hoặc mở ứng dụng Android). Nếu chưa có tài khoản, vui lòng đăng ký bằng email và xác thực OTP, sau đó vào mục "Hồ sơ bệnh nhân" chọn "Tra cứu & Liên kết hồ sơ" bằng Số CCCD / Số BHYT / Số điện thoại đã đăng ký tại quầy.'
     },
     {
-      q: 'Sau khi rời phòng khám bao lâu thì có đầy đủ kết quả trên liên kết tra cứu?',
-      a: 'Chẩn đoán lâm sàng và Đơn thuốc điện tử của bác sĩ sẽ sẵn sàng ngay khi kết thúc buổi khám. Các kết quả xét nghiệm sinh hóa chuyên sâu (Troponin, Lipid...) và siêu âm tim sẽ được cập nhật tối đa trong vòng 30 - 60 phút.'
+      q: 'Sau khi rời phòng khám bao lâu thì có đầy đủ kết quả trên hệ thống?',
+      a: 'Chẩn đoán lâm sàng, kết quả cận lâm sàng đã hoàn tất và Đơn thuốc điện tử của bác sĩ sẽ sẵn sàng ngay khi bác sĩ kết thúc lượt khám. Đồng thời, nếu quý khách chưa liên kết tài khoản, hệ thống sẽ tự động gửi email hướng dẫn truy cập phần mềm.'
     },
     {
-      q: 'Tôi bị mất phiếu khám hoặc không nhận được tin nhắn thì làm sao?',
-      a: 'Quý khách vui lòng gọi ngay đến Tổng đài Hỗ trợ khách hàng 0287 102 6789. Sau khi nhân viên y tế đối chiếu họ tên và số CCCD để xác minh danh tính, hệ thống sẽ cấp lại đường link tra cứu bảo mật về điện thoại của quý khách.'
+      q: 'Tôi không nhận được email hướng dẫn hoặc không liên kết được hồ sơ thì làm sao?',
+      a: 'Quý khách vui lòng kiểm tra lại hộp thư Spam/Quảng cáo hoặc đăng ký trực tiếp tại trang Đăng ký của website. Nếu vẫn không tìm thấy hồ sơ khi liên kết, hãy gọi Tổng đài Hỗ trợ khách hàng 0287 102 6789 để nhân viên y tế kiểm tra lại thông tin CCCD, BHYT hoặc số điện thoại đã lưu tại quầy.'
     },
     {
       q: 'Nếu ở nhà uống thuốc gặp tác dụng phụ hoặc khó chịu thì liên hệ ai?',

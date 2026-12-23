@@ -640,7 +640,7 @@ export const PrepayQrPanel: React.FC<PrepayQrPanelProps> = ({
           isDark ? 'bg-black/15 border-white/10 text-blue-100' : 'bg-blue-50 border-blue-200 text-blue-800'
         }`}
       >
-        Sau khi thanh toán thành công, lịch hẹn sẽ tự động chuyển sang <strong>Đã xác nhận</strong> và gửi hóa đơn PDF + giấy hẹn qua email. Khi đến phòng khám, vui lòng mang theo <strong>CCCD</strong> để lễ tân check-in vào thẳng phòng đo sinh hiệu.
+        Sau khi thanh toán thành công, lịch hẹn sẽ tự động chuyển sang <strong>Đã xác nhận</strong> và gửi hóa đơn PDF + giấy hẹn qua email. Khi đến phòng khám, vui lòng mang theo <strong>CCCD</strong> để lễ tân check-in, sau đó đi thẳng vào gặp <strong>Y tá</strong> để đo sinh hiệu.
       </div>
 
       {cancelError && (

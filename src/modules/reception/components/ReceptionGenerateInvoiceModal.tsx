@@ -71,15 +71,22 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
     (enc: EncounterItem) => {
       const invs = allInvoicesForLookup.filter((i) => i.encounterId === enc.encounterId);
       const pendingInv = invs.find((i) => i.status === 'pending');
+      const orders = (enc as any).diagnosticOrders;
+      const hasOrdersField = Array.isArray(orders);
       const hasUnbilledDiagnostics =
-        Array.isArray((enc as any).diagnosticOrders) &&
-        (enc as any).diagnosticOrders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
+        hasOrdersField &&
+        orders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
+      const hasDiagnosticsInvoice = invs.some(
+        (i) => (i.invoiceType === 'diagnostics' || i.invoiceType === 'combined') && i.status !== 'cancelled'
+      );
 
-      // Ưu tiên kiểm tra chỉ định CLS chưa lập hoá đơn trước (kể cả khi ca đang có HĐ pending/paid từ lần chỉ định trước)
-      if (hasUnbilledDiagnostics || (!pendingInv && enc.status === 'awaiting_diagnostics')) {
-        const hasDiagnosticsInvoice = invs.some(
-          (i) => (i.invoiceType === 'diagnostics' || i.invoiceType === 'combined') && i.status !== 'cancelled'
-        );
+      // Ưu tiên kiểm tra chỉ định CLS chưa lập hoá đơn trước (kể cả khi ca đang có HĐ pending/paid từ lần chỉ định trước).
+      // Khi BE đã trả mảng diagnosticOrders thì chỉ căn cứ vào items chưa lập hoá đơn (tránh hiện lại ca đã thanh toán hết CLS).
+      const needsDiagnosticsInvoice = hasOrdersField
+        ? hasUnbilledDiagnostics
+        : !pendingInv && !hasDiagnosticsInvoice && enc.status === 'awaiting_diagnostics';
+
+      if (needsDiagnosticsInvoice) {
         return {
           status: 'awaiting_diagnostics' as const,
           label: hasDiagnosticsInvoice ? 'CLS bổ sung chờ thu phí' : 'Chỉ định CLS chờ thu phí',
@@ -263,7 +270,7 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
         <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-2xs">
           <div className="bg-slate-100/80 px-4 py-2.5 border-b border-slate-200 font-bold text-slate-600 text-[11px] grid grid-cols-12 gap-3 items-center">
             <div className="col-span-4">BỆNH NHÂN / MÃ CA</div>
-            <div className="col-span-3">KHOA KHÁM / BÁC SĨ</div>
+            <div className="col-span-3">BÁC SĨ</div>
             <div className="col-span-2">TIẾP NHẬN</div>
             <div className="col-span-3 text-right">TRẠNG THÁI / THAO TÁC</div>
           </div>
@@ -319,13 +326,10 @@ export const ReceptionGenerateInvoiceModal: React.FC<ReceptionGenerateInvoiceMod
                       </div>
                     </div>
 
-                    {/* Khoa khám / Bác sĩ */}
-                    <div className="col-span-3 space-y-0.5 text-[11px]">
+                    {/* Bác sĩ */}
+                    <div className="col-span-3 text-xs">
                       <div className="text-slate-800 font-medium truncate">
-                        {enc.department?.departmentName || '---'}
-                      </div>
-                      <div className="text-slate-500 text-[10px] truncate">
-                        {enc.doctor?.fullName ? `BS: ${enc.doctor.fullName}` : 'Chưa chỉ định BS'}
+                        {enc.doctor?.fullName || 'Chưa chỉ định BS'}
                       </div>
                     </div>
 

@@ -7,6 +7,8 @@ export interface SecurityConfig {
   maxLoginAttempts: number;
   lockoutDurationMins: number;
   mfaRequired: boolean;
+  extraSlotCapacity: number;
+  extraSlotBlock: boolean;
 }
 
 export interface UpdateSecurityConfigDto {
@@ -16,6 +18,8 @@ export interface UpdateSecurityConfigDto {
   maxLoginAttempts?: number;
   lockoutDurationMins?: number;
   mfaRequired?: boolean;
+  extraSlotCapacity?: number;
+  extraSlotBlock?: boolean;
 }
 
 export const securityConfigService = {
