@@ -19,12 +19,17 @@ import {
   CreditCard,
   SkipForward,
   XCircle,
+  Sparkles,
 } from 'lucide-react';
 import { io, type Socket } from 'socket.io-client';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { Modal } from '../../components/common/Modal';
 import { LiquidChromeButton } from '../../components/common/LiquidChromeButton';
-import { queueTicketService, type QueueTicketItem } from '../../services/queue/queue-ticket.service';
+import {
+  queueTicketService,
+  type QueueTicketItem,
+  type DailySlotSummary,
+} from '../../services/queue/queue-ticket.service';
 import { doctorService, type DoctorResponse } from '../../services/doctor/doctor.service';
 import {
   encounterService,
@@ -214,6 +219,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
   const [cancelApptTicket, setCancelApptTicket] = useState<QueueTicketItem | null>(null);
   const [cancelApptReason, setCancelApptReason] = useState<string>('');
   const [isCancellingAppt, setIsCancellingAppt] = useState<boolean>(false);
+  const [slotSummary, setSlotSummary] = useState<DailySlotSummary | null>(null);
 
 
   const [notification, setNotification] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
@@ -243,12 +249,14 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         date: queryDate,
         departmentId: selectedDepartmentId !== 'all' ? selectedDepartmentId : undefined,
       };
-      const [data, pendingInvs] = await Promise.all([
+      const [data, pendingInvs, summaryData] = await Promise.all([
         queueTicketService.getQueueTickets(query),
         invoiceService.findMany({ status: 'pending' }).catch(() => [] as InvoiceData[]),
+        queueTicketService.getSlotSummary(queryDate).catch(() => null),
       ]);
       setPendingPaymentInvoices(Array.isArray(pendingInvs) ? pendingInvs : []);
       setTickets(Array.isArray(data) ? data : []);
+      setSlotSummary(summaryData);
     } catch (err: any) {
       console.error('Lỗi tải danh sách hàng đợi:', err);
       showToast(err.message || 'Không thể tải danh sách hàng đợi', 'error');
@@ -1002,25 +1010,35 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                     </div>
                   </div>
 
-                  <span
-                    className={`self-start inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-lg font-bold uppercase tracking-wider border ${
-                      stats.currentServingTicket.ticketPrefix === 'A'
-                        ? 'bg-teal-50 text-teal-700 border-teal-200'
-                        : 'bg-amber-50 text-amber-700 border-amber-200'
-                    }`}
-                  >
-                    {stats.currentServingTicket.ticketPrefix === 'A' ? (
-                      <>
-                        <img src="/images/online_icon.png" alt="Online" className="w-4 h-4 object-contain" />
-                        <span>Đặt Online</span>
-                      </>
-                    ) : (
-                      <>
-                        <img src="/images/counter_icon.png" alt="Tại quầy" className="w-4 h-4 object-contain" />
-                        <span>Tại Quầy</span>
-                      </>
+                  <div className="self-start flex flex-wrap items-center justify-end gap-1.5">
+                    {stats.currentServingTicket.isExtraSlot && (
+                      <span
+                        title="Vé suất phụ — được phép gán vào cả bác sĩ có khung giờ đã đầy"
+                        className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg font-extrabold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-300 shadow-2xs"
+                      >
+                        <span>Suất phụ</span>
+                      </span>
                     )}
-                  </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-lg font-bold uppercase tracking-wider border ${
+                        stats.currentServingTicket.ticketPrefix === 'A'
+                          ? 'bg-teal-50 text-teal-700 border-teal-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {stats.currentServingTicket.ticketPrefix === 'A' ? (
+                        <>
+                          <img src="/images/online_icon.png" alt="Online" className="w-4 h-4 object-contain" />
+                          <span>Đặt Online</span>
+                        </>
+                      ) : (
+                        <>
+                          <img src="/images/counter_icon.png" alt="Tại quầy" className="w-4 h-4 object-contain" />
+                          <span>Tại Quầy</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Thông tin khám */}
@@ -1144,24 +1162,34 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                     </div>
                   </div>
 
-                  <span
-                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded ${stats.nextTicket.ticketPrefix === 'A'
-                      ? 'bg-teal-50 text-teal-700'
-                      : 'bg-amber-50 text-amber-700'
-                      }`}
-                  >
-                    {stats.nextTicket.ticketPrefix === 'A' ? (
-                      <>
-                        <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
-                        <span>Online</span>
-                      </>
-                    ) : (
-                      <>
-                        <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
-                        <span>Tại quầy</span>
-                      </>
+                  <div className="flex flex-wrap items-center justify-end gap-1">
+                    {stats.nextTicket.isExtraSlot && (
+                      <span
+                        title="Vé suất phụ — được phép gán vào cả bác sĩ có khung giờ đã đầy"
+                        className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300"
+                      >
+                        <span>Suất phụ</span>
+                      </span>
                     )}
-                  </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded ${stats.nextTicket.ticketPrefix === 'A'
+                        ? 'bg-teal-50 text-teal-700'
+                        : 'bg-amber-50 text-amber-700'
+                        }`}
+                    >
+                      {stats.nextTicket.ticketPrefix === 'A' ? (
+                        <>
+                          <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
+                          <span>Online</span>
+                        </>
+                      ) : (
+                        <>
+                          <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
+                          <span>Tại quầy</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1183,7 +1211,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
             <Clock className="w-5 h-5" />
@@ -1223,6 +1251,38 @@ const ReceptionQueueCallingBoard: React.FC = () => {
             <p className="text-xl font-bold text-slate-800">{stats.totalCount}</p>
           </div>
         </div>
+
+        {(() => {
+          const allocated = slotSummary?.extra?.allocated ?? 0;
+          const isBlocked = Boolean(slotSummary?.extra?.blocked);
+          const remaining = isBlocked
+            ? 0
+            : (slotSummary?.slots || []).reduce(
+                (sum, s) => sum + (s.extraLocked ? 0 : s.extraRemaining),
+                0,
+              );
+          return (
+            <div className="bg-white rounded-2xl border border-purple-200/80 p-4 shadow-xs flex items-center gap-3.5 col-span-2 sm:col-span-1">
+              <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs font-semibold text-slate-500 block">Suất phụ còn lại</span>
+                <div className="flex items-baseline gap-1.5">
+                  <p className="text-xl font-bold text-purple-700 tabular-nums">
+                    {remaining}
+                    <span className="text-sm font-semibold text-slate-400"> / {allocated}</span>
+                  </p>
+                  {isBlocked && (
+                    <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                      Đang khóa
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* DANH SÁCH HÀNG ĐỢI CHI TIẾT */}
@@ -1380,24 +1440,34 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${ticket.ticketPrefix === 'A'
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}
-                        >
-                          {ticket.ticketPrefix === 'A' ? (
-                            <>
-                              <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
-                              <span>Đặt Online</span>
-                            </>
-                          ) : (
-                            <>
-                              <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
-                              <span>Tại Quầy</span>
-                            </>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${ticket.ticketPrefix === 'A'
+                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              }`}
+                          >
+                            {ticket.ticketPrefix === 'A' ? (
+                              <>
+                                <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
+                                <span>Đặt Online</span>
+                              </>
+                            ) : (
+                              <>
+                                <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
+                                <span>Tại Quầy</span>
+                              </>
+                            )}
+                          </span>
+                          {ticket.isExtraSlot && (
+                            <span
+                              title="Vé suất phụ — được phép gán vào cả bác sĩ có khung giờ đã đầy"
+                              className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-extrabold bg-purple-100 text-purple-800 border border-purple-300 whitespace-nowrap"
+                            >
+                              Suất phụ
+                            </span>
                           )}
-                        </span>
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4">

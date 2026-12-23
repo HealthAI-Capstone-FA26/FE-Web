@@ -1,9 +1,10 @@
 import React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Users, Stethoscope, HeartPulse, CalendarDays, Building2 } from 'lucide-react';
+import { Users, Stethoscope, HeartPulse, CalendarDays, Building2, Sparkles } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { AdminDoctorsView } from './AdminDoctorsView';
 import { AdminDoctorSchedulesView } from './AdminDoctorSchedulesView';
+import { AdminExtraSlotsView } from './AdminExtraSlotsView';
 import { AdminUsersView } from './AdminUsersView';
 import { ReceptionPatientsView } from '../reception/ReceptionPatientsView';
 import { LabRoomsView } from '../lab/LabRoomsView';
@@ -35,6 +36,12 @@ export const AdminRealtimeWorkspaceView: React.FC = () => {
       label: 'Lịch Làm Của Bác Sĩ',
       icon: CalendarDays,
       component: <AdminDoctorSchedulesView />
+    },
+    {
+      id: 'extra-slots',
+      label: 'Điều phối Extra Slot',
+      icon: Sparkles,
+      component: <AdminExtraSlotsView />
     },
     {
       id: 'patient-management',

@@ -76,7 +76,9 @@ export const AdminSecuritySettingsView: React.FC = () => {
         config.maxSessionHours !== originalConfig.maxSessionHours ||
         config.maxLoginAttempts !== originalConfig.maxLoginAttempts ||
         config.lockoutDurationMins !== originalConfig.lockoutDurationMins ||
-        config.mfaRequired !== originalConfig.mfaRequired)
+        config.mfaRequired !== originalConfig.mfaRequired ||
+        config.extraSlotCapacity !== originalConfig.extraSlotCapacity ||
+        config.extraSlotBlock !== originalConfig.extraSlotBlock)
   );
 
   // 3. Khôi phục về giá trị đã tải từ server
@@ -113,6 +115,10 @@ export const AdminSecuritySettingsView: React.FC = () => {
       showToast('Thời gian khóa tài khoản phải từ 0 đến 1440 phút (24h)', 'error');
       return;
     }
+    if (config.extraSlotCapacity < 0) {
+      showToast('Hạn mức Extra Slot mỗi ngày phải lớn hơn hoặc bằng 0', 'error');
+      return;
+    }
 
     const payload: UpdateSecurityConfigDto = {
       accessTokenTtlMins: Number(config.accessTokenTtlMins),
@@ -121,6 +127,8 @@ export const AdminSecuritySettingsView: React.FC = () => {
       maxLoginAttempts: Number(config.maxLoginAttempts),
       lockoutDurationMins: Number(config.lockoutDurationMins),
       mfaRequired: Boolean(config.mfaRequired),
+      extraSlotCapacity: Math.floor(Number(config.extraSlotCapacity) || 0),
+      extraSlotBlock: Boolean(config.extraSlotBlock),
     };
 
     setIsSaving(true);
@@ -541,6 +549,83 @@ export const AdminSecuritySettingsView: React.FC = () => {
                   {config.mfaRequired ? '✓' : '✕'}
                 </div>
               </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: Suất phụ Walk-in (Extra Slot) */}
+        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-6 hover:border-blue-200 transition-all space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shadow-xs shrink-0 mt-0.5">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-extrabold text-slate-800 uppercase tracking-wide">
+                    Suất Phụ Walk-in Toàn Phòng Khám (Extra Slot)
+                  </h3>
+                  <span
+                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                      config.extraSlotBlock
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {config.extraSlotBlock ? 'ĐANG KHÓA TỔNG' : 'ĐANG MỞ TỔNG'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
+                  Công tắc tổng bật/tắt cơ chế cấp suất phụ walk-in khi khung giờ hết chỗ thường và hạn mức tối đa có thể phân bổ trong ngày.
+                </p>
+              </div>
+            </div>
+
+            {/* Toggle Mở / Khóa tổng */}
+            <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={!config.extraSlotBlock}
+                onClick={() => handleChange('extraSlotBlock', !config.extraSlotBlock)}
+                className={`w-14 h-8 flex items-center rounded-full p-1 cursor-pointer transition-colors duration-300 ease-in-out border ${
+                  !config.extraSlotBlock
+                    ? 'bg-emerald-600 border-emerald-600'
+                    : 'bg-rose-500 border-rose-500'
+                }`}
+              >
+                <div
+                  className={`bg-white w-6 h-6 rounded-full shadow-md transform transition-transform duration-300 ease-in-out flex items-center justify-center text-[10px] font-bold ${
+                    !config.extraSlotBlock ? 'translate-x-6 text-emerald-600' : 'translate-x-0 text-rose-600'
+                  }`}
+                >
+                  {!config.extraSlotBlock ? '✓' : '✕'}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <label className="text-xs font-bold text-slate-700 block">
+                Hạn mức Extra Slot tối đa mỗi ngày
+              </label>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Tổng số suất phụ phân bổ cho 6 khung giờ trong ngày không được vượt quá giá trị này.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                type="number"
+                min={0}
+                step={1}
+                value={config.extraSlotCapacity ?? 0}
+                onChange={(e) =>
+                  handleChange('extraSlotCapacity', Math.max(0, Number(e.target.value) || 0))
+                }
+                className="w-24 px-3 py-1.5 text-xs font-extrabold text-slate-800 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-center tabular-nums"
+              />
+              <span className="text-xs font-semibold text-slate-500">suất / ngày</span>
             </div>
           </div>
         </div>
