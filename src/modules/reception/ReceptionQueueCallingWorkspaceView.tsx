@@ -1253,14 +1253,9 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         </div>
 
         {(() => {
-          const allocated = slotSummary?.extra?.allocated ?? 0;
+          const capacity = slotSummary?.extra?.capacity ?? 0;
           const isBlocked = Boolean(slotSummary?.extra?.blocked);
-          const remaining = isBlocked
-            ? 0
-            : (slotSummary?.slots || []).reduce(
-                (sum, s) => sum + (s.extraLocked ? 0 : s.extraRemaining),
-                0,
-              );
+          const remaining = isBlocked ? 0 : (slotSummary?.extra?.remaining ?? 0);
           return (
             <div className="bg-white rounded-2xl border border-purple-200/80 p-4 shadow-xs flex items-center gap-3.5 col-span-2 sm:col-span-1">
               <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
@@ -1271,7 +1266,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                 <div className="flex items-baseline gap-1.5">
                   <p className="text-xl font-bold text-purple-700 tabular-nums">
                     {remaining}
-                    <span className="text-sm font-semibold text-slate-400"> / {allocated}</span>
+                    <span className="text-sm font-semibold text-slate-400"> / {capacity}</span>
                   </p>
                   {isBlocked && (
                     <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">

@@ -70,10 +70,7 @@ export interface SlotWindowSummary {
   followUpCount: number;
   walkInCount: number;
   walkInHoldingCount: number;
-  extraAllocated: number;
-  extraLocked: boolean;
   extraCount: number;
-  extraRemaining: number;
   remainingSeats: number;
 }
 
@@ -82,8 +79,6 @@ export interface DailySlotSummary {
   extra: {
     capacity: number;
     blocked: boolean;
-    allocated: number;
-    unallocated: number;
     used: number;
     remaining: number;
   };
@@ -96,36 +91,6 @@ export interface DailySlotSummary {
     remainingSeats: number;
   };
   slots: SlotWindowSummary[];
-}
-
-export interface AllocateExtraSlotPayload {
-  date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm (07:30 | 09:30 | 11:30 | 13:30 | 15:30 | 17:30)
-  allocatedCount: number;
-}
-
-export interface AllocateExtraSlotResponse {
-  date: string;
-  startTime: string;
-  allocation: {
-    allocationId: string;
-    workDate: string;
-    slotStartTime: string;
-    allocatedCount: number;
-    isLocked: boolean;
-    updatedBy?: string | null;
-    createdAt: string;
-    updatedAt: string;
-  };
-  dailyCapacity: number;
-  totalAllocated: number;
-  unallocated: number;
-}
-
-export interface LockExtraSlotPayload {
-  date: string; // YYYY-MM-DD
-  startTime?: string; // HH:mm — bỏ trống để khoá/mở toàn bộ khung đã cấp trong ngày
-  isLocked: boolean;
 }
 
 export const queueTicketService = {
@@ -205,22 +170,6 @@ export const queueTicketService = {
     const qs = date?.trim() ? `?date=${encodeURIComponent(date.trim())}` : '';
     return apiFetch<DailySlotSummary>(`/queue-tickets/slot-summary${qs}`, {
       method: 'GET',
-    });
-  },
-
-  // POST /queue-tickets/extra-slots/allocate — Admin phân bổ số chỗ extra cho 1 khung giờ cụ thể trong ngày
-  async allocateExtraSlot(payload: AllocateExtraSlotPayload): Promise<AllocateExtraSlotResponse> {
-    return apiFetch<AllocateExtraSlotResponse>('/queue-tickets/extra-slots/allocate', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  // PATCH /queue-tickets/extra-slots/lock — Admin khoá/mở khoá extra slot của 1 khung giờ hoặc toàn bộ khung trong ngày
-  async lockExtraSlot(payload: LockExtraSlotPayload): Promise<any> {
-    return apiFetch('/queue-tickets/extra-slots/lock', {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
     });
   },
 
