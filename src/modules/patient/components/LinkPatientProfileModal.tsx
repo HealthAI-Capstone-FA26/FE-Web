@@ -90,7 +90,12 @@ export const LinkPatientProfileModal: React.FC<LinkPatientProfileModalProps> = (
         setMatchedProfile(null);
       }
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Lỗi khi tra cứu hồ sơ tại bệnh viện');
+      const status = err?.status ?? err?.statusCode;
+      if (status === 400) {
+        setErrorMessage('Thông tin tra cứu chưa hợp lệ. Vui lòng kiểm tra lại số CCCD/CMND, BHYT hoặc số điện thoại.');
+      } else {
+        setErrorMessage('Không thể tra cứu hồ sơ lúc này. Vui lòng thử lại sau.');
+      }
       setMatchedProfile(null);
     } finally {
       setIsSearchingSelf(false);
@@ -99,17 +104,41 @@ export const LinkPatientProfileModal: React.FC<LinkPatientProfileModalProps> = (
 
   const handleConfirmLinkSelf = async () => {
     if (!matchedProfile?.patientId) return;
+
+    const cleanCccd = selfCccd.trim();
+    const cleanPhone = selfPhone.trim().replace(/\D/g, '');
+    if (!cleanCccd || !cleanPhone) {
+      setErrorMessage('Vui lòng nhập đầy đủ Số CCCD/CMND và Số điện thoại để xác thực liên kết hồ sơ');
+      return;
+    }
+
     setIsLinkingSelf(true);
     setErrorMessage(null);
     try {
-      await patientService.linkUser(matchedProfile.patientId);
+      await patientService.linkUser(matchedProfile.patientId, {
+        identityNumber: cleanCccd,
+        phoneNumber: cleanPhone,
+      });
       onSuccess(
         `Liên kết hồ sơ thành công! Đã kết nối hồ sơ ${matchedProfile.fullName || ''} với tài khoản của bạn.`,
         matchedProfile.patientId,
       );
       onClose();
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Không thể liên kết hồ sơ này. Vui lòng kiểm tra lại.');
+      const status = err?.status ?? err?.statusCode;
+      if (status === 409) {
+        setErrorMessage(
+          'Hồ sơ này đã được liên kết với một tài khoản khác, hoặc tài khoản của bạn đã có hồ sơ chính thức.',
+        );
+      } else if (status === 400) {
+        setErrorMessage(
+          'Số CCCD/CMND và số điện thoại không khớp với hồ sơ, hoặc hồ sơ chưa đủ điều kiện liên kết.',
+        );
+      } else if (status === 404) {
+        setErrorMessage('Không tìm thấy hồ sơ bệnh nhân cần liên kết.');
+      } else {
+        setErrorMessage('Không thể liên kết hồ sơ lúc này. Vui lòng thử lại sau.');
+      }
     } finally {
       setIsLinkingSelf(false);
     }
@@ -173,7 +202,9 @@ export const LinkPatientProfileModal: React.FC<LinkPatientProfileModalProps> = (
             <form onSubmit={handleSearchSelf} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Số CCCD / CMND</label>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Số CCCD / CMND <span className="text-rose-500">*</span>
+                  </label>
                   <div className="relative">
                     <CreditCard className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
@@ -202,7 +233,9 @@ export const LinkPatientProfileModal: React.FC<LinkPatientProfileModalProps> = (
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Số Điện Thoại Khai Báo Tại Viện</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Số Điện Thoại Khai Báo Tại Viện <span className="text-rose-500">*</span>
+                </label>
                 <div className="relative">
                   <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
@@ -283,7 +316,7 @@ export const LinkPatientProfileModal: React.FC<LinkPatientProfileModalProps> = (
 
                     <div className="pt-2 border-t border-blue-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                       <p className="text-[11px] text-slate-600 italic">
-                        Xác nhận để liên kết toàn bộ lịch sử khám bệnh và đơn thuốc về tài khoản này.
+                        Cần nhập đúng cả Số CCCD/CMND và SĐT ở trên để xác thực liên kết lịch sử khám bệnh về tài khoản này.
                       </p>
                       <button
                         type="button"
@@ -310,8 +343,7 @@ export const LinkPatientProfileModal: React.FC<LinkPatientProfileModalProps> = (
                     <AlertCircle className="w-6 h-6 text-slate-400 mx-auto" />
                     <p className="text-xs font-bold text-slate-700">Không tìm thấy hồ sơ khớp</p>
                     <p className="text-[11px] text-slate-500 max-w-sm mx-auto">
-                      Vui lòng kiểm tra lại số CCCD/SĐT hoặc nếu bạn chưa từng đến khám tại viện, hãy sử dụng tính năng{' '}
-                      <strong>&quot;Khai Báo Hồ Sơ Bản Thân&quot;</strong>.
+                      Vui lòng kiểm tra lại số CCCD/CMND và số điện thoại. Chỉ các hồ sơ đã hoàn thành ít nhất một lượt khám tại phòng khám mới có thể liên kết; nếu chưa từng khám, vui lòng đến quầy tiếp đón để đăng ký lần đầu.
                     </p>
                   </div>
                 )}
