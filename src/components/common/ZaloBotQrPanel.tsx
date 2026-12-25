@@ -19,7 +19,7 @@ export const ZaloBotQrPanel: React.FC = () => {
                 Mã QR Zalo Bot — Nhận Phiếu Khám Tự Động
               </h3>
               <p className="text-xs text-slate-500 font-medium">
-                Bot Healthcare AI · Hướng dẫn bệnh nhân quét mã để liên kết số điện thoại
+                Bot Healthcare AI · Hướng dẫn bệnh nhân quét mã để liên kết số điện thoại &amp; CCCD/CMND
               </p>
             </div>
           </div>
@@ -68,11 +68,11 @@ export const ZaloBotQrPanel: React.FC = () => {
                 <MessageCircle className="w-4 h-4 text-cyan-600 mt-0.5 shrink-0" />
                 <div className="text-xs text-slate-700 leading-relaxed">
                   <span className="font-extrabold text-slate-900">Bước 2:</span> Nhắn{' '}
-                  <span className="font-bold text-cyan-800">số điện thoại đã đăng ký khám</span> (ví dụ:{' '}
+                  <span className="font-bold text-cyan-800">cả số điện thoại và số CCCD/CMND đã đăng ký khám</span> (ví dụ:{' '}
                   <code className="px-1.5 py-0.5 rounded bg-white border border-cyan-200 font-mono text-[11px]">
-                    0912345678
+                    0912345678 079090001234
                   </code>
-                  ) vào khung chat với Bot để hệ thống liên kết hồ sơ.
+                  ) vào khung chat với Bot để hệ thống xác thực và liên kết hồ sơ.
                 </div>
               </div>
 

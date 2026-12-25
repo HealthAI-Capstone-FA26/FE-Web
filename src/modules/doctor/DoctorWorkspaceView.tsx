@@ -274,7 +274,7 @@ export const DoctorWorkspaceView: React.FC = () => {
         onClose={() => setIsZaloQrModalOpen(false)}
         maxWidth="4xl"
         title="Mã QR Zalo Bot — Nhận Phiếu Khám Tự Động"
-        subtitle="Hướng dẫn bệnh nhân quét mã QR để liên kết SĐT và nhận phiếu khám PDF qua Zalo"
+        subtitle="Hướng dẫn bệnh nhân quét mã QR để liên kết SĐT & CCCD/CMND và nhận phiếu khám PDF qua Zalo"
       >
         <ZaloBotQrPanel />
       </Modal>
