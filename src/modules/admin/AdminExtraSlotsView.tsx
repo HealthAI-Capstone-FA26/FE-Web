@@ -2,8 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   Calendar,
   Loader2,
-  Lock,
-  Unlock,
   Save,
   CheckCircle2,
   AlertCircle,
@@ -13,7 +11,6 @@ import {
   ShieldCheck,
   ShieldAlert,
   Clock,
-  Layers,
 } from 'lucide-react';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
@@ -23,7 +20,6 @@ import {
 import {
   queueTicketService,
   type DailySlotSummary,
-  type SlotWindowSummary,
 } from '../../services/queue/queue-ticket.service';
 
 const getTodayLocalDate = (): string => {
@@ -56,15 +52,10 @@ export const AdminExtraSlotsView: React.FC = () => {
   const [summary, setSummary] = useState<DailySlotSummary | null>(null);
   const [securityConfig, setSecurityConfig] = useState<SecurityConfig | null>(null);
 
-  // Tầng 1: cấu hình tổng
+  // Cấu hình tổng theo ngày (security_settings)
   const [capacityDraft, setCapacityDraft] = useState<number>(0);
   const [blockDraft, setBlockDraft] = useState<boolean>(false);
   const [isSavingGlobal, setIsSavingGlobal] = useState<boolean>(false);
-
-  // Tầng 2: phân bổ & khóa theo khung
-  const [windowDrafts, setWindowDrafts] = useState<Record<string, string>>({});
-  const [savingWindow, setSavingWindow] = useState<string | null>(null);
-  const [lockingTarget, setLockingTarget] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [toast, setToast] = useState<{
@@ -96,12 +87,6 @@ export const AdminExtraSlotsView: React.FC = () => {
         setSecurityConfig(cfgData);
         setCapacityDraft(cfgData.extraSlotCapacity ?? 0);
         setBlockDraft(Boolean(cfgData.extraSlotBlock));
-
-        const nextDrafts: Record<string, string> = {};
-        for (const s of slotData.slots || []) {
-          nextDrafts[s.startTime] = String(s.extraAllocated ?? 0);
-        }
-        setWindowDrafts(nextDrafts);
       } catch (err: any) {
         console.error('Lỗi tải dữ liệu Extra Slot:', err);
         showToast(
@@ -143,106 +128,15 @@ export const AdminExtraSlotsView: React.FC = () => {
       setBlockDraft(Boolean(updated.extraSlotBlock));
       showToast(
         blockDraft
-          ? `Đã lưu cấu hình: Khóa tổng Extra Slot (hạn mức ${normalizedCap} suất/ngày).`
-          : `Đã lưu cấu hình: Mở tổng Extra Slot với hạn mức ${normalizedCap} suất/ngày.`,
+          ? `Đã lưu cấu hình: Khóa Extra Slot (hạn mức ${normalizedCap} suất/ngày).`
+          : `Đã lưu cấu hình: Mở Extra Slot với hạn mức ${normalizedCap} suất/ngày.`,
         'success',
       );
       await fetchAll(true);
     } catch (err: any) {
-      showToast(err?.message || 'Không thể lưu cấu hình tổng Extra Slot.', 'error');
+      showToast(err?.message || 'Không thể lưu cấu hình Extra Slot.', 'error');
     } finally {
       setIsSavingGlobal(false);
-    }
-  };
-
-  const handleAllocateWindow = async (slot: SlotWindowSummary) => {
-    if (isSlotWindowPast(selectedDate, slot.endTime)) {
-      showToast(`Khung ${slot.startTime} - ${slot.endTime} đã qua giờ, không thể phân bổ Extra Slot.`, 'error');
-      return;
-    }
-    const raw = windowDrafts[slot.startTime];
-    const parsed = Number(raw);
-    if (raw === '' || Number.isNaN(parsed) || !Number.isInteger(parsed) || parsed < 0) {
-      showToast('Số suất Extra phải là số nguyên không âm (>= 0).', 'error');
-      return;
-    }
-    if (parsed < slot.extraCount) {
-      showToast(
-        `Khung ${slot.startTime} đã cấp ${slot.extraCount} vé Extra, không thể giảm phân bổ thấp hơn ${slot.extraCount}.`,
-        'error',
-      );
-      return;
-    }
-
-    setSavingWindow(slot.startTime);
-    try {
-      const res = await queueTicketService.allocateExtraSlot({
-        date: selectedDate,
-        startTime: slot.startTime,
-        allocatedCount: parsed,
-      });
-      showToast(
-        `Đã cập nhật khung ${slot.startTime}: phân bổ ${parsed} suất Extra (còn ${res.unallocated} suất chưa phân bổ).`,
-        'success',
-      );
-      await fetchAll(true);
-    } catch (err: any) {
-      showToast(
-        err?.data?.message || err?.message || `Không thể phân bổ Extra Slot cho khung ${slot.startTime}.`,
-        'error',
-      );
-    } finally {
-      setSavingWindow(null);
-    }
-  };
-
-  const handleToggleLockWindow = async (slot: SlotWindowSummary) => {
-    const nextLocked = !slot.extraLocked;
-    setLockingTarget(slot.startTime);
-    try {
-      await queueTicketService.lockExtraSlot({
-        date: selectedDate,
-        startTime: slot.startTime,
-        isLocked: nextLocked,
-      });
-      showToast(
-        nextLocked
-          ? `Đã khóa Extra Slot khung ${slot.startTime} - ${slot.endTime}.`
-          : `Đã mở khóa Extra Slot khung ${slot.startTime} - ${slot.endTime}.`,
-        'success',
-      );
-      await fetchAll(true);
-    } catch (err: any) {
-      showToast(
-        err?.data?.message || err?.message || 'Không thể thay đổi trạng thái khóa khung giờ.',
-        'error',
-      );
-    } finally {
-      setLockingTarget(null);
-    }
-  };
-
-  const handleLockAllDay = async (isLocked: boolean) => {
-    setLockingTarget('ALL');
-    try {
-      await queueTicketService.lockExtraSlot({
-        date: selectedDate,
-        isLocked,
-      });
-      showToast(
-        isLocked
-          ? `Đã khóa tất cả các khung Extra đã phân bổ trong ngày ${selectedDate}.`
-          : `Đã mở khóa tất cả các khung Extra đã phân bổ trong ngày ${selectedDate}.`,
-        'success',
-      );
-      await fetchAll(true);
-    } catch (err: any) {
-      showToast(
-        err?.data?.message || err?.message || 'Không thể khóa/mở khóa tất cả khung trong ngày.',
-        'error',
-      );
-    } finally {
-      setLockingTarget(null);
     }
   };
 
@@ -258,7 +152,6 @@ export const AdminExtraSlotsView: React.FC = () => {
   const extra = summary?.extra;
   const totals = summary?.totals;
   const slots = summary?.slots || [];
-  const hasAnyActiveOrUpcomingWindow = slots.some((s) => !isSlotWindowPast(selectedDate, s.endTime));
 
   return (
     <div className="space-y-5">
@@ -293,7 +186,7 @@ export const AdminExtraSlotsView: React.FC = () => {
         </div>
       )}
 
-      {/* Khối 1: Thanh điều khiển ngày & Tầng 1 (Cấu hình tổng trong ngày) */}
+      {/* Khối 1: Thanh điều khiển ngày & Cấu hình tổng trong ngày */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-5 space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
@@ -302,10 +195,10 @@ export const AdminExtraSlotsView: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Điều Phối &amp; Phân Bổ Suất Phụ Walk-in (Extra Slot)
+                Điều Phối Suất Phụ Walk-in (Extra Slot)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Tầng 1 kiểm soát hạn mức &amp; công tắc tổng toàn phòng khám; Tầng 2 phân bổ và khóa/mở riêng từng khung giờ.
+                Cấu hình hạn mức cố định theo ngày và bật/tắt công tắc cấp suất phụ toàn phòng khám.
               </p>
             </div>
           </div>
@@ -323,13 +216,13 @@ export const AdminExtraSlotsView: React.FC = () => {
           </div>
         </div>
 
-        {/* Form Tầng 1 */}
+        {/* Form cấu hình tổng */}
         <form
           onSubmit={handleSaveGlobalConfig}
           className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center bg-slate-50/80 border border-slate-200/70 rounded-2xl p-4"
         >
           {/* Công tắc tổng */}
-          <div className="lg:col-span-4 flex items-center justify-between gap-3 bg-white rounded-xl border border-slate-200/80 px-3.5 py-2.5">
+          <div className="lg:col-span-5 flex items-center justify-between gap-3 bg-white rounded-xl border border-slate-200/80 px-3.5 py-2.5">
             <div>
               <p className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                 {blockDraft ? (
@@ -337,12 +230,12 @@ export const AdminExtraSlotsView: React.FC = () => {
                 ) : (
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                 )}
-                <span>Công tắc tổng Extra Slot</span>
+                <span>Công tắc Extra Slot</span>
               </p>
               <p className="text-[11px] text-slate-500 mt-0.5">
                 {blockDraft
-                  ? 'Đang KHÓA tổng — Kiosk không cấp thêm suất phụ'
-                  : 'Đang MỞ tổng — cho phép cấp suất phụ theo khung'}
+                  ? 'Đang KHÓA (extraSlotBlock = true) — Kiosk không cấp thêm suất phụ'
+                  : 'Đang MỞ (extraSlotBlock = false) — cho phép cấp suất phụ khi khung đầy'}
               </p>
             </div>
             <button
@@ -355,7 +248,7 @@ export const AdminExtraSlotsView: React.FC = () => {
                   ? 'bg-emerald-600 border-emerald-600'
                   : 'bg-rose-500 border-rose-500'
               }`}
-              title={blockDraft ? 'Bấm để MỞ tổng Extra Slot' : 'Bấm để KHÓA tổng Extra Slot'}
+              title={blockDraft ? 'Bấm để MỞ Extra Slot' : 'Bấm để KHÓA Extra Slot'}
             >
               <div
                 className={`bg-white w-5 h-5 rounded-full shadow-sm transform transition-transform text-[10px] font-bold flex items-center justify-center ${
@@ -388,48 +281,26 @@ export const AdminExtraSlotsView: React.FC = () => {
             />
           </div>
 
-          {/* Nút lưu & thao tác nhanh cả ngày */}
-          <div className="lg:col-span-4 flex flex-wrap items-center justify-end gap-2">
+          {/* Nút lưu */}
+          <div className="lg:col-span-3 flex items-center justify-end">
             <button
               type="submit"
               disabled={isSavingGlobal || !hasGlobalChanges}
-              className={`px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 border-none transition-all cursor-pointer ${
+              className={`w-full lg:w-auto px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 border-none transition-all cursor-pointer ${
                 hasGlobalChanges && !isSavingGlobal
                   ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
               }`}
             >
               {isSavingGlobal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>Lưu cấu hình tổng</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={lockingTarget !== null || !extra || extra.allocated === 0 || !hasAnyActiveOrUpcomingWindow}
-              onClick={() => handleLockAllDay(true)}
-              className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Khóa tất cả khung đã phân bổ trong ngày"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Khóa cả ngày</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={lockingTarget !== null || !extra || extra.allocated === 0 || !hasAnyActiveOrUpcomingWindow}
-              onClick={() => handleLockAllDay(false)}
-              className="px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Mở khóa tất cả khung đã phân bổ trong ngày"
-            >
-              <Unlock className="w-3.5 h-3.5" />
-              <span>Mở cả ngày</span>
+              <span>Lưu cấu hình</span>
             </button>
           </div>
         </form>
       </div>
 
-      {/* Khối 2: 4 thẻ KPI tổng quan trong ngày */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Khối 2: 3 thẻ KPI tổng quan trong ngày */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -442,24 +313,11 @@ export const AdminExtraSlotsView: React.FC = () => {
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200'
               }`}
             >
-              {extra?.blocked ? 'Đang khóa tổng' : 'Đang mở'}
+              {extra?.blocked ? 'Đang khóa' : 'Đang mở'}
             </span>
           </div>
           <p className="text-2xl font-black text-slate-900 mt-2 tabular-nums">
             {extra?.capacity ?? 0} <span className="text-xs font-semibold text-slate-400">suất</span>
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Đã phân bổ / Chưa phân bổ
-            </span>
-            <Layers className="w-4 h-4 text-blue-600" />
-          </div>
-          <p className="text-2xl font-black text-blue-700 mt-2 tabular-nums">
-            {extra?.allocated ?? 0}{' '}
-            <span className="text-sm font-bold text-slate-400">/ còn {extra?.unallocated ?? 0}</span>
           </p>
         </div>
 
@@ -495,16 +353,16 @@ export const AdminExtraSlotsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Khối 3: Bảng theo dõi & phân bổ 6 khung giờ */}
+      {/* Khối 3: Bảng theo dõi 6 khung giờ */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
               <Clock className="w-4 h-4 text-blue-600" />
-              <span>Lưu Lượng &amp; Phân Bổ Extra Slot Theo Khung Giờ ({selectedDate})</span>
+              <span>Lưu Lượng Khám &amp; Vé Extra Theo Khung Giờ ({selectedDate})</span>
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Giảm phân bổ của khung chưa dùng hết sẽ trả suất dư về quỹ <strong>Chưa phân bổ</strong> để cấp cho khung khác.
+              Khi một khung giờ đầy chỗ thường và công tắc đang mở, Kiosk tự cấp vé Extra từ quỹ chung của ngày.
             </p>
           </div>
         </div>
@@ -516,15 +374,14 @@ export const AdminExtraSlotsView: React.FC = () => {
                 <th className="py-3.5 px-4">Khung giờ &amp; Ca</th>
                 <th className="py-3.5 px-4">Tải thường (Online / Tái khám / Walk-in)</th>
                 <th className="py-3.5 px-4 text-center">Chỗ thường còn</th>
-                <th className="py-3.5 px-4 text-center">Phân bổ Extra</th>
-                <th className="py-3.5 px-4 text-center">Extra đã dùng / còn</th>
-                <th className="py-3.5 px-4 text-center">Trạng thái &amp; Khóa khung</th>
+                <th className="py-3.5 px-4 text-center">Vé Extra đã phát</th>
+                <th className="py-3.5 px-4 text-center">Trạng thái Extra</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {slots.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-400 font-medium">
+                  <td colSpan={5} className="py-10 text-center text-slate-400 font-medium">
                     Không có dữ liệu khung giờ cho ngày {selectedDate}.
                   </td>
                 </tr>
@@ -534,9 +391,6 @@ export const AdminExtraSlotsView: React.FC = () => {
                     label: slot.session,
                     cls: 'bg-slate-100 text-slate-600 border-slate-200',
                   };
-                  const draftVal = windowDrafts[slot.startTime] ?? String(slot.extraAllocated);
-                  const isWindowChanged = Number(draftVal) !== slot.extraAllocated;
-                  const maxForWindow = slot.extraAllocated + (extra?.unallocated ?? 0);
                   const isFullNormal = slot.totalCapacity > 0 && slot.remainingSeats === 0;
                   const isNoSchedule = slot.totalCapacity === 0;
                   const isPastWindow = isSlotWindowPast(selectedDate, slot.endTime);
@@ -602,113 +456,36 @@ export const AdminExtraSlotsView: React.FC = () => {
                         )}
                       </td>
 
-                      {/* Phân bổ Extra */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <div className="inline-flex flex-col items-center gap-1">
-                          <div className="inline-flex items-center gap-1.5">
-                            <input
-                              type="number"
-                              min={slot.extraCount}
-                              max={Math.max(slot.extraCount, maxForWindow)}
-                              step={1}
-                              disabled={isPastWindow}
-                              title={isPastWindow ? 'Khung giờ đã qua — ngưng cấp Extra Slot' : undefined}
-                              value={draftVal}
-                              onChange={(e) =>
-                                setWindowDrafts((prev) => ({
-                                  ...prev,
-                                  [slot.startTime]: e.target.value,
-                                }))
-                              }
-                              className="w-16 px-2 py-1.5 rounded-lg border border-slate-200 text-center text-xs font-extrabold text-slate-900 bg-slate-50 focus:bg-white focus:border-blue-600 outline-none tabular-nums disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
-                            />
-                            <button
-                              type="button"
-                              disabled={isPastWindow || savingWindow === slot.startTime || !isWindowChanged}
-                              onClick={() => handleAllocateWindow(slot)}
-                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border-none transition-colors cursor-pointer inline-flex items-center gap-1 ${
-                                !isPastWindow && isWindowChanged && savingWindow !== slot.startTime
-                                  ? 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs'
-                                  : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                              }`}
-                            >
-                              {savingWindow === slot.startTime ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Save className="w-3 h-3" />
-                              )}
-                              <span>Lưu</span>
-                            </button>
-                          </div>
-                          <span className="text-[10px] text-slate-400 tabular-nums">
-                            {isPastWindow ? 'Đã qua giờ' : `Tối đa: ${maxForWindow}`}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Extra đã dùng / còn lại */}
+                      {/* Vé Extra đã phát */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap tabular-nums">
-                        {slot.extraAllocated === 0 ? (
-                          <span className="text-slate-400">0 / 0</span>
-                        ) : (
-                          <div className="inline-flex flex-col items-center">
-                            <span className="font-extrabold text-slate-900">
-                              {slot.extraCount}{' '}
-                              <span className="font-normal text-slate-400">/ {slot.extraAllocated}</span>
-                            </span>
-                            <span className="text-[10px] font-semibold text-amber-700">
-                              Còn {slot.extraRemaining} suất
-                            </span>
-                          </div>
-                        )}
+                        <span className={`font-extrabold ${slot.extraCount > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
+                          {slot.extraCount}
+                        </span>
                       </td>
 
-                      {/* Trạng thái & Khóa khung */}
+                      {/* Trạng thái Extra */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-2">
-                          {isPastWindow ? (
-                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-200/80 text-slate-600 border border-slate-300">
-                              Đã qua giờ
-                            </span>
-                          ) : slot.extraAllocated === 0 ? (
-                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
-                              Chưa phân bổ
-                            </span>
-                          ) : slot.extraLocked || extra?.blocked ? (
-                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                              {extra?.blocked && !slot.extraLocked ? 'Khóa do tổng' : 'Đang khóa'}
-                            </span>
-                          ) : (
-                            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Đang mở
-                            </span>
-                          )}
-
-                          <button
-                            type="button"
-                            disabled={
-                              isPastWindow ||
-                              slot.extraAllocated === 0 ||
-                              lockingTarget === slot.startTime ||
-                              lockingTarget === 'ALL'
-                            }
-                            onClick={() => handleToggleLockWindow(slot)}
-                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                              slot.extraLocked
-                                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                                : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                            }`}
-                          >
-                            {lockingTarget === slot.startTime ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : slot.extraLocked ? (
-                              <Unlock className="w-3 h-3" />
-                            ) : (
-                              <Lock className="w-3 h-3" />
-                            )}
-                            <span>{slot.extraLocked ? 'Mở' : 'Khóa'}</span>
-                          </button>
-                        </div>
+                        {isPastWindow ? (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-200/80 text-slate-600 border border-slate-300">
+                            Đã qua giờ
+                          </span>
+                        ) : isNoSchedule ? (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                            Chưa có lịch BS
+                          </span>
+                        ) : extra?.blocked ? (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                            Đang khóa
+                          </span>
+                        ) : (extra?.remaining ?? 0) <= 0 ? (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            Hết hạn mức ngày
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Sẵn sàng (còn {extra?.remaining ?? 0})
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
