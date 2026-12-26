@@ -105,8 +105,6 @@ export interface CaseTimelineResponse {
     allergyText?: string;
     allergenName?: string;
     reaction?: string;
-    severity?: string;
-    status: string;
   }>;
   medicalHistories?: Array<{
     historyId: string;

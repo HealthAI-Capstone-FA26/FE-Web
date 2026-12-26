@@ -13,8 +13,6 @@ import {
   parseAllergiesFromText,
   type PatientAllergyItem,
   type AllergyType,
-  type AllergySeverity,
-  type AllergyStatus,
 } from '../../../../services/patient/patient-allergy.service';
 
 const toFriendlyError = (err: unknown, fallback: string): string => {
@@ -78,7 +76,6 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
   // Form states: 3 bước tuần tự (khôi phục từ nháp nếu có)
   const [allergyType, setAllergyType] = useState<AllergyType | ''>(() => readDraft(draftKey)?.allergyType ?? '');
   const [allergenName, setAllergenName] = useState<string>(() => readDraft(draftKey)?.allergenName ?? '');
-  const [severity] = useState<AllergySeverity>('mild');
   const [reactionDescription, setReactionDescription] = useState<string>(
     () => readDraft(draftKey)?.reactionDescription ?? ''
   );
@@ -137,7 +134,6 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
       await patientAllergyService.createAllergy(patientId, {
         allergyType,
         allergenName: allergenName.trim(),
-        severity,
         reactionDescription: reactionDescription.trim() || undefined,
         encounterId,
       });
@@ -196,37 +192,6 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
     await executeSaveAllergy();
   };
 
-  const handleUpdateStatus = async (allergyId: string, newStatus: AllergyStatus) => {
-    if (readOnly) return;
-    try {
-      await patientAllergyService.updateStatus(allergyId, newStatus, encounterId);
-      const msg = 'Đã cập nhật trạng thái dị ứng!';
-      setLocalFeedback({ message: msg, type: 'success' });
-      if (onSuccess) onSuccess(msg);
-      fetchAllergies();
-    } catch (err: any) {
-      console.error('Lỗi khi đổi trạng thái dị ứng:', err);
-      const errMsg = toFriendlyError(err, 'Không thể đổi trạng thái dị ứng');
-      setLocalFeedback({ message: errMsg, type: 'error' });
-      if (onError) onError(errMsg);
-    }
-  };
-
-  const getSeverityBadge = (sev?: string) => {
-    switch (sev) {
-      case 'life_threatening':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">🔥 Nguy hiểm tính mạng</span>;
-      case 'severe':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">⚠️ Nặng</span>;
-      case 'moderate':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">🟡 Trung bình</span>;
-      case 'mild':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">🟢 Nhẹ</span>;
-      default:
-        return sev ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{sev}</span> : null;
-    }
-  };
-
   const getTypeBadge = (type: AllergyType) => {
     switch (type) {
       case 'drug':
@@ -237,19 +202,6 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">Môi trường</span>;
       default:
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">Tác nhân khác</span>;
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'active':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">Đang hiệu lực</span>;
-      case 'resolved':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">Đã khỏi</span>;
-      case 'entered_in_error':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">Ghi nhận nhầm</span>;
-      default:
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{status}</span>;
     }
   };
 
@@ -379,44 +331,12 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
               return (
                 <div
                   key={item.allergyId}
-                  className={`p-3 rounded-2xl border transition-all space-y-2 ${
-                    item.status === 'entered_in_error'
-                      ? 'bg-slate-100 border-slate-200 opacity-60'
-                      : item.status === 'resolved'
-                      ? 'bg-emerald-50/50 border-emerald-200'
-                      : 'bg-white border-slate-200 shadow-2xs'
-                  }`}
+                  className="p-3 rounded-2xl border transition-all space-y-2 bg-white border-slate-200 shadow-2xs"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {getStatusBadge(item.status)}
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        {new Date(item.recordedAt).toLocaleString('vi-VN')}
-                      </span>
-                    </div>
-
-                    {!readOnly && (
-                    <div className="flex items-center gap-1.5">
-                      {item.status === 'active' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(item.allergyId, 'resolved')}
-                          className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[10px] rounded-lg border border-emerald-200 cursor-pointer transition"
-                        >
-                          Đã khỏi
-                        </button>
-                      )}
-                      {item.status !== 'entered_in_error' && (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateStatus(item.allergyId, 'entered_in_error')}
-                          className="px-2 py-1 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 font-bold text-[10px] rounded-lg border border-slate-200 hover:border-rose-200 cursor-pointer transition"
-                        >
-                          Ghi nhầm
-                        </button>
-                      )}
-                    </div>
-                    )}
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {new Date(item.recordedAt).toLocaleString('vi-VN')}
+                    </span>
                   </div>
 
                   {parsedItems.length === 0 ? (
@@ -434,7 +354,6 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
                                 {p.name}
                               </span>
                             </div>
-                            {getSeverityBadge(p.severity)}
                           </div>
 
                           {p.reaction && (
@@ -489,7 +408,6 @@ export const EncounterDetailAllergiesTab: React.FC<EncounterDetailAllergiesTabPr
           <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
             <div><span className="font-bold text-slate-600">Loại dị ứng:</span> {allergyType ? getTypeBadge(allergyType) : null}</div>
             <div><span className="font-bold text-slate-600">Tác nhân:</span> <strong className="text-slate-900">{allergenName.trim()}</strong></div>
-            <div><span className="font-bold text-slate-600">Mức độ:</span> {getSeverityBadge(severity)}</div>
             {reactionDescription.trim() && (
               <div><span className="font-bold text-slate-600">Phản ứng:</span> {reactionDescription.trim()}</div>
             )}

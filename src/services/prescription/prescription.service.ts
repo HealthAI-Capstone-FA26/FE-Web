@@ -71,19 +71,6 @@ export interface PrescriptionDrugItem {
   };
 }
 
-export interface PrescriptionSafetyAlert {
-  alertId: string;
-  prescriptionId: string;
-  alertType: 'drug_allergy' | 'drug_interaction' | 'duplicate_class' | string;
-  severity: 'mild' | 'moderate' | 'severe' | 'contraindicated' | string;
-  message: string;
-  status: 'active' | 'confirmed';
-  overrideReason?: string | null;
-  confirmedByUserId?: string | null;
-  confirmedAt?: string | null;
-  createdAt: string;
-}
-
 export interface PrescriptionDetail {
   prescriptionId: string;
   prescriptionCode: string;
@@ -99,7 +86,6 @@ export interface PrescriptionDetail {
   createdAt: string;
   updatedAt: string;
   items: PrescriptionDrugItem[];
-  safetyAlerts: PrescriptionSafetyAlert[];
   doctor?: {
     doctorId: string;
     doctorCode?: string;
@@ -216,7 +202,7 @@ export const prescriptionService = {
   },
 
   /**
-   * Chi tiết đơn thuốc kèm items (tên thuốc) và safetyAlerts
+   * Chi tiết đơn thuốc kèm items (tên thuốc)
    */
   async getById(prescriptionId: string): Promise<PrescriptionDetail> {
     return apiFetch<PrescriptionDetail>(`/prescriptions/${prescriptionId}`, {
@@ -241,31 +227,7 @@ export const prescriptionService = {
   },
 
   /**
-   * Danh sách cảnh báo an toàn (Safety Check) của đơn thuốc
-   */
-  async getAlerts(prescriptionId: string): Promise<PrescriptionSafetyAlert[]> {
-    return apiFetch<PrescriptionSafetyAlert[]>(`/prescriptions/${prescriptionId}/alerts`, {
-      method: 'GET',
-    });
-  },
-
-  /**
-   * Bác sĩ xác nhận đã biết rủi ro của 1 cảnh báo an toàn (bắt buộc nêu lý do override)
-   */
-  async confirmAlert(
-    prescriptionId: string,
-    alertId: string,
-    payload: ConfirmAlertPayload
-  ): Promise<PrescriptionSafetyAlert> {
-    return apiFetch<PrescriptionSafetyAlert>(`/prescriptions/${prescriptionId}/alerts/${alertId}/confirm`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  /**
    * Ký số đơn thuốc (xác thực lại mật khẩu bác sĩ)
-   * Chặn ký nếu còn alert severe/contraindicated active chưa confirm
    * Khi hợp lệ: chuyển status -> signed, sinh serial và PDF chính thức
    */
   async sign(prescriptionId: string, payload: SignPrescriptionPayload): Promise<PrescriptionDetail> {
