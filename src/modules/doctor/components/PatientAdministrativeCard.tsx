@@ -38,11 +38,10 @@ interface PatientAdministrativeCardProps {
 
   activeAllergies: Array<PatientAllergyItem | {
     allergyId: string;
-    allergyType: string;
-    allergenName: string;
-    severity: string;
+    allergyText?: string;
+    allergyType?: string;
+    allergenName?: string;
     reactionDescription?: string;
-    status: string;
   }>;
   isLoadingAllergies: boolean;
   isLoadingOverview: boolean;
@@ -78,7 +77,7 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
 
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
-  const activeFilteredAllergies = activeAllergies.filter((a) => a.status === 'active');
+  const activeFilteredAllergies = activeAllergies;
   const hasDrugAllergy = activeFilteredAllergies.some((a) => {
     const parsed = parseAllergyText((a as any).allergyText);
     return parsed.drug.length > 0 || (a as any).allergyType === 'drug';
@@ -478,11 +477,6 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
                                   </span>
                                   <span className="font-extrabold text-rose-900">{p.name}</span>
                                 </div>
-                                {p.severity && (
-                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                                    {p.severityLabel || p.severity}
-                                  </span>
-                                )}
                               </div>
                               {p.reaction && (
                                 <p className="text-[10px] text-slate-500 italic pl-1 leading-snug">

@@ -82,11 +82,10 @@ export interface CaseOverviewData {
   };
   allergies?: Array<{
     allergyId: string;
-    allergyType: 'drug' | 'food' | 'environmental' | 'other' | string;
-    allergenName: string;
-    severity: 'mild' | 'moderate' | 'severe' | 'life_threatening' | string;
+    allergyText?: string;
+    allergyType?: 'drug' | 'food' | 'environmental' | 'other' | string;
+    allergenName?: string;
     reactionDescription?: string;
-    status: string;
   }>;
   medicalHistories?: Array<{
     historyId: string;
