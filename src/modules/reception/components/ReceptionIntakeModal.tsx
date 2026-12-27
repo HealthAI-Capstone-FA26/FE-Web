@@ -1058,7 +1058,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           {/* THÔNG TIN BỆNH NHÂN: VÃNG LAI (TÌM HOẶC TẠO MỚI) HOẶC ONLINE (ĐÃ CÓ SẴN) */}
           {isWalkIn ? (
             <div className="p-4 bg-gradient-to-br from-slate-50 to-teal-50/50 rounded-2xl border border-teal-200/90 space-y-3.5 shadow-2xs">
-              <div className="grid grid-cols-3 bg-slate-200/80 p-1 rounded-xl text-xs font-semibold gap-1">
+              <div className="grid grid-cols-2 bg-slate-200/80 p-1 rounded-xl text-xs font-semibold gap-1">
                 <button
                   type="button"
                   onClick={() => { setWalkinMode('search'); }}
@@ -1069,17 +1069,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 >
                   <Search className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Tìm hồ sơ cũ</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setWalkinMode('online_appointment'); }}
-                  className={`py-2 px-3 rounded-lg transition cursor-pointer flex items-center justify-center gap-1.5 text-xs font-bold ${walkinMode === 'online_appointment'
-                    ? 'bg-white text-teal-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/50'
-                    }`}
-                >
-                  <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Đã đặt lịch</span>
                 </button>
                 <button
                   type="button"
@@ -1684,7 +1673,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
               {activeConsents.length > 0 ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>Đã có {activeConsents.length} consent còn hiệu lực</span>
+                  <span>Đã có {activeConsents.length} đồng thuận còn hiệu lực</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
@@ -1718,8 +1707,8 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
                     const labelText =
                       p.policyType === 'ai_assisted_analysis' || p.policyCode === 'CONSENT-AI-ANALYSIS-V1'
-                        ? 'Đồng ý sử dụng công cụ AI hỗ trợ phân tích lâm sàng (CONSENT-AI-ANALYSIS-V1)'
-                        : 'Đồng ý sử dụng dữ liệu sức khỏe để huấn luyện & cải tiến mô hình AI (CONSENT-AI-TRAINING-V1)';
+                        ? 'Đồng ý sử dụng công cụ AI hỗ trợ phân tích lâm sàng'
+                        : 'Đồng ý sử dụng dữ liệu sức khỏe để huấn luyện & cải tiến mô hình AI';
 
                     return (
                       <label key={p.policyId} className="flex items-start gap-2.5 cursor-pointer text-xs py-1">
@@ -1765,7 +1754,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       onChange={() => setSignatureType('checkbox_click')}
                       className="text-teal-600 focus:ring-teal-500"
                     />
-                    <span>Xác nhận tại quầy (Counter Witness)</span>
+                    <span>Xác nhận tại quầy</span>
                   </label>
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -1777,7 +1766,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     />
                     <span className="flex items-center gap-1">
                       <PenTool className="w-3 h-3 text-teal-600" />
-                      <span>Ký chữ ký vẽ (Pad)</span>
+                      <span>Ký chữ ký vẽ</span>
                     </span>
                   </label>
                 </div>
@@ -1794,9 +1783,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     />
                     <span>Lễ tân xác nhận bệnh nhân / người giám hộ đã được phổ biến & đồng ý ký tại quầy.</span>
                   </label>
-                  <span className="text-[10px] text-teal-700 font-bold px-2 py-0.5 rounded bg-teal-50 border border-teal-200 shrink-0">
-                    Witnessed
-                  </span>
                 </div>
               ) : (
                 <div className="bg-white p-3 rounded-xl border border-slate-200/80 space-y-2">

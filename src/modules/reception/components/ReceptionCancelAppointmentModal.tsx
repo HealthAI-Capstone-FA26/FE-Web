@@ -15,7 +15,7 @@ const COMMON_CANCEL_REASONS = [
   'Bệnh nhân đổi lịch sang ngày khác',
   'Bác sĩ có lịch công tác / cấp cứu đột xuất',
   'Thông tin đăng ký không chính xác / trùng lặp',
-  'Lý do cá nhân của bệnh nhân',
+  'Hủy lịch hẹn (đã thông báo trước)',
 ];
 
 export const ReceptionCancelAppointmentModal: React.FC<ReceptionCancelAppointmentModalProps> = ({

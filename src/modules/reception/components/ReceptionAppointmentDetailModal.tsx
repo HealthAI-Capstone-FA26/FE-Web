@@ -36,6 +36,7 @@ import {
 } from '../../../services/encounter/encounter.service';
 import { queueTicketService } from '../../../services/queue/queue-ticket.service';
 import { doctorService } from '../../../services/doctor/doctor.service';
+import { evaluateCheckInWindow } from '../../../utils/booking.utils';
 
 interface ReceptionAppointmentDetailModalProps {
   isOpen: boolean;
@@ -948,7 +949,9 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
               </button>
             )}
 
-            {appointment.status === 'confirmed' && onNoShow && (
+            {appointment.status === 'confirmed' &&
+              onNoShow &&
+              evaluateCheckInWindow(appointment) !== 'too_early' && (
               <button
                 type="button"
                 onClick={() => {
