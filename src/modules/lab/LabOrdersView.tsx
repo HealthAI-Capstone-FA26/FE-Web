@@ -5006,7 +5006,12 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                   Thời gian cập nhật
                 </span>
                 <span className="font-bold text-slate-800">
-                  {new Date(viewingResult.resultedAt).toLocaleString("vi-VN")}
+                  {new Date(
+                    viewingResult.signedAt ||
+                      viewingResult.updatedAt ||
+                      viewingResult.resultedAt ||
+                      viewingResult.createdAt,
+                  ).toLocaleString("vi-VN")}
                 </span>
               </div>
             </div>
@@ -6803,6 +6808,7 @@ export const LabOrdersView: React.FC<LabOrdersViewProps> = ({
                         <div className="text-xs font-bold text-slate-800 mt-0.5 tabular-nums">
                           {new Date(
                             ecgViewResult.signedAt ||
+                              ecgViewResult.updatedAt ||
                               ecgViewResult.completedAt ||
                               ecgViewResult.resultedAt ||
                               ecgViewResult.createdAt,
