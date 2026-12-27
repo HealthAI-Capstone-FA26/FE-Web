@@ -496,7 +496,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1 font-medium">
-              Theo dõi danh sách bệnh nhân đặt khám online & tại quầy, xác nhận lịch hẹn và check-in phát số thứ tự khám tự động.
+              Theo dõi danh sách bệnh nhân đặt khám online & tại quầy, xác nhận lịch hẹn và tiếp nhận check-in khám bệnh.
             </p>
           </div>
         </div>
@@ -888,6 +888,15 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               </span>
                             );
                           })()
+                        ) : app.bookingChannel === 'online' ||
+                          app.bookingChannel === 'doctor_follow_up' ||
+                          app.appointmentType === 'follow_up' ? (
+                          <span
+                            className="inline-flex items-center px-2.5 py-1 rounded-lg bg-sky-50 text-sky-700 border border-sky-200/80 text-[11px] font-semibold"
+                            title="Lịch hẹn không cần bốc số thứ tự, bệnh nhân check-in trực tiếp tại quầy khi đến giờ khám"
+                          >
+                            Check-in trực tiếp
+                          </span>
                         ) : (
                           <span className="text-[11px] text-slate-400 italic font-normal">
                             Chưa cấp số
