@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
+  ChevronRight,
   ClipboardList,
   ExternalLink,
   Eye,
@@ -13,6 +14,7 @@ import {
   Image as ImageIcon,
   Pill,
   Sparkles,
+  Star,
   Stethoscope,
   TestTube,
 } from 'lucide-react';
@@ -20,13 +22,22 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { TimelineEvent, TimelineEventType } from '../../../services/doctor/case-timeline.service';
 import { resolveAttachmentUrl } from '../../../services/lab/lab-result.service';
 import { formatServiceName } from '../../../utils/serviceName';
-import { TIMELINE_TYPE_META, type IndexedTimelineEvent } from '../emrTimeline.utils';
+import {
+  sortVitalObservations,
+  TIMELINE_TYPE_META,
+  type IndexedTimelineEvent,
+} from '../emrTimeline.utils';
+import { formatFindingSentence, parseStepFindings } from './cardiacExamConfig';
+import type { ExamStep } from './cardiacExamConfig';
 
 interface EmrTimelineEventProps {
   item: IndexedTimelineEvent;
   index: number;
   forceExpanded: boolean | null;
+  defaultExpanded?: boolean;
+  compactMode?: boolean;
   highlighted?: boolean;
+  onCardClick?: () => void;
   onViewLabDetail: (event: TimelineEvent) => void;
   onOpenImageLightbox: (url: string, caption?: string) => void;
 }
@@ -57,12 +68,15 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
   item,
   index,
   forceExpanded,
+  defaultExpanded = true,
+  compactMode = false,
   highlighted = false,
+  onCardClick,
   onViewLabDetail,
   onOpenImageLightbox,
 }) => {
   const shouldReduceMotion = useReducedMotion();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(defaultExpanded);
 
   useEffect(() => {
     if (forceExpanded !== null) {
@@ -110,15 +124,45 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
         : event.summary;
     }
     if (event.type === 'clinical_examination') {
-      return (
-        data.auscultationFindings ||
-        data.examinationFindings ||
-        event.summary ||
-        'Đã ghi nhận khám lâm sàng'
-      );
+      return 'Phiếu thăm khám lâm sàng tim mạch';
+    }
+    if (event.type === 'ecg_recording') {
+      return 'Bản ghi ECG';
+    }
+    if (event.type === 'ecg_ai_analysis') {
+      return 'Bản ghi ECG (AI hỗ trợ)';
     }
     return event.summary || meta.label;
   })();
+
+  const clinicalSteps = (() => {
+    if (event.type !== 'clinical_examination') return [];
+    const defs: Array<{ step: ExamStep; label: string; raw?: string }> = [
+      { step: 'inspection', label: '1. Nhìn', raw: data.inspectionFindings },
+      { step: 'palpation', label: '2. Sờ', raw: data.palpationFindings },
+      { step: 'percussion', label: '3. Gõ', raw: data.percussionFindings },
+      {
+        step: 'auscultation',
+        label: '4. Nghe',
+        raw: data.auscultationFindings || data.examinationFindings,
+      },
+    ];
+    return defs
+      .filter((d) => Boolean(d.raw && d.raw.trim()))
+      .map((d) => ({
+        ...d,
+        parsed: parseStepFindings(d.step, d.raw || ''),
+      }));
+  })();
+
+  const clinicalAbnormalCount = clinicalSteps.reduce(
+    (sum, s) => sum + s.parsed.findings.filter((f) => f.isAbnormal).length,
+    0,
+  );
+  const clinicalParsedCount = clinicalSteps.reduce(
+    (sum, s) => sum + s.parsed.findings.length,
+    0,
+  );
 
   const hasDetails = (() => {
     switch (event.type) {
@@ -131,6 +175,8 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
           data.inspectionFindings ||
             data.palpationFindings ||
             data.percussionFindings ||
+            data.auscultationFindings ||
+            data.examinationFindings ||
             data.patientPosition ||
             data.clinicalNotes,
         );
@@ -177,10 +223,30 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
         </span>
       );
     }
+    if (event.type === 'clinical_examination' && clinicalParsedCount > 0) {
+      return clinicalAbnormalCount > 0 ? (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-orange-700 border border-orange-200">
+          {clinicalAbnormalCount} dấu hiệu bất thường
+        </span>
+      ) : (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          Bình thường
+        </span>
+      );
+    }
     if (event.type === 'diagnosis') {
+      const isFinal = data.diagnosisType === 'final';
       return (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-          {data.diagnosisType === 'final' ? 'Chẩn đoán chính thức' : 'Chẩn đoán sơ bộ'}
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+            {isFinal ? 'Chẩn đoán chính thức' : 'Chẩn đoán sơ bộ'}
+          </span>
+          {data.isPrimary && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-600 text-white">
+              <Star className="w-2.5 h-2.5 fill-current" />
+              <span>{isFinal ? 'Chính thức chính' : 'Sơ bộ chính'}</span>
+            </span>
+          )}
         </span>
       );
     }
@@ -209,9 +275,20 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
         }`}
       >
         {/* Card header */}
-        <div className="px-4 py-3 flex items-start justify-between gap-2">
+        <div
+          onClick={() => {
+            if (onCardClick) {
+              onCardClick();
+            } else if (hasDetails) {
+              setExpanded((v) => !v);
+            }
+          }}
+          className={`${compactMode ? 'px-3.5 py-2.5' : 'px-4 py-3'} flex items-start justify-between gap-2 ${
+            onCardClick || hasDetails ? 'cursor-pointer select-none' : ''
+          }`}
+        >
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {timeStr && (
                 <span className="text-[11px] font-bold text-slate-500 tabular-nums">{timeStr}</span>
               )}
@@ -224,7 +301,7 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
             </div>
 
             <p
-              className={`text-sm font-extrabold tracking-tight leading-snug break-words ${
+              className={`${compactMode ? 'text-xs' : 'text-sm'} font-extrabold tracking-tight leading-snug break-words ${
                 isEcgAbnormal ? 'text-rose-700' : 'text-slate-900'
               }`}
             >
@@ -236,25 +313,40 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
             {(event.type === 'lab_result' || event.type === 'diagnostic_result') && (
               <button
                 type="button"
-                onClick={() => onViewLabDetail(event)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition cursor-pointer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onViewLabDetail(event);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-semibold transition cursor-pointer"
               >
                 <Eye className="w-3 h-3" />
                 <span>Xem chi tiết</span>
               </button>
             )}
-            {hasDetails && (
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={expanded}
-                aria-label={expanded ? 'Thu gọn chi tiết' : 'Mở rộng chi tiết'}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            {onCardClick ? (
+              <span
+                className="p-1.5 rounded-lg text-slate-400 group-hover:text-blue-600 transition"
+                aria-hidden="true"
               >
-                <ChevronDown
-                  className={`w-4 h-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-                />
-              </button>
+                <ChevronRight className="w-4 h-4" />
+              </span>
+            ) : (
+              hasDetails && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpanded((v) => !v);
+                  }}
+                  aria-expanded={expanded}
+                  aria-label={expanded ? 'Thu gọn chi tiết' : 'Mở rộng chi tiết'}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              )
             )}
           </div>
         </div>
@@ -276,7 +368,7 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
 
                 {event.type === 'vital_sign_session' && data.observations && (
                   <div className="flex flex-wrap gap-1.5">
-                    {data.observations.map((obs, idx) => {
+                    {sortVitalObservations(data.observations).map((obs, idx) => {
                       const abn = Boolean(obs.isAbnormal);
                       const flag = (obs.abnormalFlag || '').toLowerCase();
                       const showDown = flag === 'low' || flag === 'l';
@@ -307,32 +399,61 @@ export const EmrTimelineEvent: React.FC<EmrTimelineEventProps> = ({
                 )}
 
                 {event.type === 'clinical_examination' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                    {data.inspectionFindings && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Nhìn:</span> {data.inspectionFindings}
-                      </p>
-                    )}
-                    {data.palpationFindings && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Sờ:</span> {data.palpationFindings}
-                      </p>
-                    )}
-                    {data.percussionFindings && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Gõ:</span> {data.percussionFindings}
-                      </p>
-                    )}
+                  <div className="space-y-2.5 text-xs">
                     {data.patientPosition && (
-                      <p>
-                        <span className="font-semibold text-slate-500">Tư thế:</span> {data.patientPosition}
-                      </p>
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100/90 border border-slate-200/80 text-[11px] font-medium text-slate-700">
+                        <span className="font-bold text-slate-500">Tư thế:</span>
+                        <span>{data.patientPosition}</span>
+                      </div>
                     )}
+
+                    {clinicalSteps.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {clinicalSteps.map(({ step, label, parsed }) => (
+                          <div
+                            key={step}
+                            className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1.5"
+                          >
+                            <div className="text-[11px] font-extrabold text-slate-700">
+                              {label}
+                            </div>
+                            {parsed.findings.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {parsed.findings.map((finding) => (
+                                  <span
+                                    key={finding.siteId}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                                      finding.isAbnormal
+                                        ? 'bg-orange-50 text-orange-800 border-orange-200'
+                                        : 'bg-emerald-50/80 text-emerald-800 border-emerald-200/80'
+                                    }`}
+                                  >
+                                    <span className="font-bold">
+                                      {finding.isAbnormal ? '!' : '✓'}
+                                    </span>
+                                    <span>{formatFindingSentence(finding)}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            {parsed.extraNote && (
+                              <p className="text-[11px] text-slate-600 leading-relaxed">
+                                {parsed.findings.length > 0 && (
+                                  <span className="font-semibold text-slate-500">Ghi chú thêm: </span>
+                                )}
+                                {parsed.extraNote}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {data.clinicalNotes && (
-                      <p className="sm:col-span-2 italic text-slate-600">
-                        <span className="font-semibold not-italic text-slate-500">Ghi chú:</span>{' '}
-                        {data.clinicalNotes}
-                      </p>
+                      <div className="p-2.5 rounded-xl bg-purple-50/50 border border-purple-200/70 text-[11px] text-slate-700 leading-relaxed">
+                        <span className="font-bold text-purple-800">Nhận định lâm sàng: </span>
+                        <span>{data.clinicalNotes}</span>
+                      </div>
                     )}
                   </div>
                 )}

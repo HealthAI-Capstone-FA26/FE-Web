@@ -17,22 +17,36 @@ import {
   Stethoscope,
   Ticket,
   CreditCard,
+  SkipForward,
+  XCircle,
+  Sparkles,
 } from 'lucide-react';
+import { io, type Socket } from 'socket.io-client';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
+import { Modal } from '../../components/common/Modal';
 import { LiquidChromeButton } from '../../components/common/LiquidChromeButton';
-import { queueTicketService, type QueueTicketItem } from '../../services/queue/queue-ticket.service';
+import {
+  queueTicketService,
+  type QueueTicketItem,
+  type DailySlotSummary,
+} from '../../services/queue/queue-ticket.service';
 import { doctorService, type DoctorResponse } from '../../services/doctor/doctor.service';
-import { encounterService } from '../../services/encounter/encounter.service';
+import {
+  encounterService,
+  formatAssignedNurseMessage,
+} from '../../services/encounter/encounter.service';
 import { getVietnameseVoice, speakVietnameseText } from '../../utils/vietnameseTts';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
 import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
-import { patientService } from '../../services/patient/patient.service';
-import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
-import { consentService } from '../../services/consent/consent.service';
 import { IdentityVerificationHistoryModal } from './components/IdentityVerificationHistoryModal';
 import { ReceptionIntakeModal, type IntakeData } from './components/ReceptionIntakeModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
 import { ReceptionAppointmentDetailModal } from './components/ReceptionAppointmentDetailModal';
+import {
+  applyIntakeAndCompleteRegistration,
+  completePaidConsultationIntake,
+  loadPendingIntakeDraft,
+} from './receptionIntake.utils';
 
 // Helper phát tiếng chuông phát thanh bệnh viện (3 nốt nhạc) dùng Web Audio API
 const playQueueChime = (): Promise<void> => {
@@ -111,11 +125,25 @@ const getLocalDateString = (d: Date = new Date()): string => {
   return `${year}-${month}-${day}`;
 };
 
+// Phiếu đang được quầy khác phục vụ ("Quầy 01", "01", "1" được coi là cùng một quầy)
+const isAtOtherCounter = (ticket: QueueTicketItem, counter: string) => {
+  const toNumber = (v?: string | null) => Number((v || '').replace(/\D/g, ''));
+  const owner = toNumber(ticket.counterNumber);
+  return ticket.status === 'called' && owner > 0 && owner !== toNumber(counter);
+};
+
 const ReceptionQueueCallingBoard: React.FC = () => {
-  const [selectedDate, setSelectedDate] = useState<string>(getLocalDateString());
-  const [selectedCounter, setSelectedCounter] = useState<string>('Quầy 01');
+  const todayStr = getLocalDateString();
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [selectedCounter, setSelectedCounter] = useState<string>(() => {
+    const saved = window.localStorage.getItem('reception_selected_counter');
+    return saved === 'Quầy 01' || saved === 'Quầy 02' ? saved : 'Quầy 01';
+  });
+  useEffect(() => {
+    window.localStorage.setItem('reception_selected_counter', selectedCounter);
+  }, [selectedCounter]);
   const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'all' | 'waiting' | 'called' | 'done'>('waiting');
+  const [activeTab, setActiveTab] = useState<'all' | 'waiting' | 'called' | 'done' | 'closed'>('waiting');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
   const [isAudioEnabled, setIsAudioEnabled] = useState<boolean>(true);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -178,6 +206,21 @@ const ReceptionQueueCallingBoard: React.FC = () => {
   const [detailModalAppointment, setDetailModalAppointment] = useState<AppointmentItem | null>(null);
   const [detailModalTicket, setDetailModalTicket] = useState<QueueTicketItem | null>(null);
 
+  // State Modal Hủy số thứ tự (PATCH /queue-tickets/:id/cancel)
+  const [cancelModalTicket, setCancelModalTicket] = useState<QueueTicketItem | null>(null);
+  const [cancelReason, setCancelReason] = useState<string>('');
+  const [isCancellingTicket, setIsCancellingTicket] = useState<boolean>(false);
+
+  // State Modal xác nhận Bỏ số thứ tự (PATCH /queue-tickets/:id/skip)
+  const [skipModalTicket, setSkipModalTicket] = useState<QueueTicketItem | null>(null);
+  const [isSkippingTicket, setIsSkippingTicket] = useState<boolean>(false);
+
+  // State Modal Hủy lịch hẹn chưa thanh toán ngay tại bảng Gọi số (PATCH /appointments/:id/cancel)
+  const [cancelApptTicket, setCancelApptTicket] = useState<QueueTicketItem | null>(null);
+  const [cancelApptReason, setCancelApptReason] = useState<string>('');
+  const [isCancellingAppt, setIsCancellingAppt] = useState<boolean>(false);
+  const [slotSummary, setSlotSummary] = useState<DailySlotSummary | null>(null);
+
 
   const [notification, setNotification] = useState<{ type: 'success' | 'info' | 'error'; message: string } | null>(null);
 
@@ -206,12 +249,14 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         date: queryDate,
         departmentId: selectedDepartmentId !== 'all' ? selectedDepartmentId : undefined,
       };
-      const [data, pendingInvs] = await Promise.all([
+      const [data, pendingInvs, summaryData] = await Promise.all([
         queueTicketService.getQueueTickets(query),
         invoiceService.findMany({ status: 'pending' }).catch(() => [] as InvoiceData[]),
+        queueTicketService.getSlotSummary(queryDate).catch(() => null),
       ]);
       setPendingPaymentInvoices(Array.isArray(pendingInvs) ? pendingInvs : []);
       setTickets(Array.isArray(data) ? data : []);
+      setSlotSummary(summaryData);
     } catch (err: any) {
       console.error('Lỗi tải danh sách hàng đợi:', err);
       showToast(err.message || 'Không thể tải danh sách hàng đợi', 'error');
@@ -230,22 +275,81 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     return () => clearInterval(interval);
   }, [fetchTickets]);
 
+  // Realtime Socket.IO (/queue-display) đồng bộ khi có vé mới, gọi số, hoàn tất, hủy số hoặc bỏ số
+  useEffect(() => {
+    const rawApiUrl: string = import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
+    let socketBaseUrl = 'http://localhost:3000';
+    try {
+      const parsed = new URL(rawApiUrl);
+      socketBaseUrl = `${parsed.protocol}//${parsed.host}`;
+    } catch {
+      // giữ fallback
+    }
+
+    const queryDate = selectedDate || getLocalDateString();
+    const socket: Socket = io(`${socketBaseUrl}/queue-display`, {
+      transports: ['websocket', 'polling'],
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 2000,
+    });
+
+    const handleTicketRemovedOrUpdated = (payload: { ticketId?: string; status?: QueueTicketItem['status'] }) => {
+      if (payload?.ticketId && (payload.status === 'cancelled' || payload.status === 'skipped')) {
+        setTickets((prev) =>
+          prev.map((t) => (t.ticketId === payload.ticketId ? { ...t, status: payload.status! } : t))
+        );
+      }
+      fetchTickets(true);
+    };
+
+    socket.on('connect', () => {
+      socket.emit('subscribe', { date: queryDate });
+    });
+    socket.on('queue-ticket-issued', () => fetchTickets(true));
+    socket.on('queue-ticket-called', () => fetchTickets(true));
+    socket.on('queue-ticket-done', () => fetchTickets(true));
+    socket.on('queue-ticket-cancelled', handleTicketRemovedOrUpdated);
+    socket.on('queue-ticket-skipped', handleTicketRemovedOrUpdated);
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [selectedDate, fetchTickets]);
+
   const formatTicketCode = (ticket: QueueTicketItem) => {
     const numStr = String(ticket.ticketNumber).padStart(3, '0');
     return `${ticket.ticketPrefix}${numStr}`;
+  };
+
+  // BE trả slotStartTime / slotEndTime dạng UTC giả (giờ bệnh viện), nên đọc theo UTC
+  const formatSlotTimeUtc = (iso?: string | null): string => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  };
+
+  const formatSlotEndFallbackUtc = (startIso: string, endIso?: string | null): string => {
+    if (endIso) return formatSlotTimeUtc(endIso);
+    const d = new Date(startIso);
+    if (Number.isNaN(d.getTime())) return '';
+    const end = new Date(d.getTime() + 120 * 60_000);
+    return `${String(end.getUTCHours()).padStart(2, '0')}:${String(end.getUTCMinutes()).padStart(2, '0')}`;
   };
 
   const stats = useMemo(() => {
     const waiting = tickets.filter((t) => t.status === 'waiting');
     const called = tickets.filter((t) => t.status === 'called');
     const done = tickets.filter((t) => t.status === 'done');
+    const closed = tickets.filter((t) => t.status === 'skipped' || t.status === 'cancelled');
     return {
       waitingCount: waiting.length,
       calledCount: called.length,
       doneCount: done.length,
+      closedCount: closed.length,
       totalCount: tickets.length,
       nextTicket: waiting[0] || null,
-      currentServingTicket: called.find((t) => t.counterNumber === selectedCounter) || called[0] || null,
+      currentServingTicket: called.find((t) => !isAtOtherCounter(t, selectedCounter)) || null,
     };
   }, [tickets, selectedCounter]);
 
@@ -254,6 +358,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       if (activeTab === 'waiting' && t.status !== 'waiting') return false;
       if (activeTab === 'called' && t.status !== 'called') return false;
       if (activeTab === 'done' && t.status !== 'done') return false;
+      if (activeTab === 'closed' && t.status !== 'skipped' && t.status !== 'cancelled') return false;
 
       if (searchKeyword.trim()) {
         const kw = searchKeyword.toLowerCase();
@@ -354,6 +459,88 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     }
   };
 
+  const handleSkipTicket = (ticket: QueueTicketItem) => {
+    setSkipModalTicket(ticket);
+  };
+
+  const handleConfirmSkipTicket = async () => {
+    if (!skipModalTicket) return;
+    const code = formatTicketCode(skipModalTicket);
+    setIsSkippingTicket(true);
+    try {
+      await queueTicketService.skipTicket(skipModalTicket.ticketId);
+      showToast(`Đã bỏ số ${code} (khách không đến). Chỗ của khung giờ đã được trả lại.`, 'info');
+      setSkipModalTicket(null);
+      fetchTickets(true);
+    } catch (err: any) {
+      showToast(err?.message || `Không thể bỏ số ${code}. Vui lòng tải lại danh sách.`, 'error');
+      setSkipModalTicket(null);
+      fetchTickets(true);
+    } finally {
+      setIsSkippingTicket(false);
+    }
+  };
+
+  const handleOpenCancelModal = (ticket: QueueTicketItem) => {
+    setCancelModalTicket(ticket);
+    setCancelReason('');
+  };
+
+  const handleConfirmCancelTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelModalTicket) return;
+    const trimmedReason = cancelReason.trim();
+    if (!trimmedReason) {
+      showToast('Vui lòng nhập lý do hủy số (tối đa 255 ký tự).', 'error');
+      return;
+    }
+
+    const code = formatTicketCode(cancelModalTicket);
+    setIsCancellingTicket(true);
+    try {
+      await queueTicketService.cancelTicket(cancelModalTicket.ticketId, trimmedReason);
+      showToast(`Đã hủy số ${code}. Chỗ của khung giờ đã được trả lại.`, 'info');
+      setCancelModalTicket(null);
+      setCancelReason('');
+      fetchTickets(true);
+    } catch (err: any) {
+      showToast(err?.message || `Không thể hủy số ${code}.`, 'error');
+      fetchTickets(true);
+    } finally {
+      setIsCancellingTicket(false);
+    }
+  };
+
+  const handleOpenCancelApptModal = (ticket: QueueTicketItem) => {
+    setCancelApptTicket(ticket);
+    setCancelApptReason('Bệnh nhân từ chối khám do không phù hợp chi phí');
+  };
+
+  const handleConfirmCancelAppt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const apptId = cancelApptTicket?.appointmentId || cancelApptTicket?.appointment?.appointmentId;
+    if (!cancelApptTicket || !apptId) return;
+    const reason = cancelApptReason.trim();
+    if (!reason) {
+      showToast('Vui lòng nhập lý do hủy lịch hẹn.', 'error');
+      return;
+    }
+
+    const code = formatTicketCode(cancelApptTicket);
+    setIsCancellingAppt(true);
+    try {
+      await appointmentService.cancelAppointment(apptId, reason);
+      showToast(`Đã hủy lịch hẹn của số ${code} và trả lại chỗ trống cho slot.`, 'info');
+      setCancelApptTicket(null);
+      setCancelApptReason('');
+      fetchTickets(true);
+    } catch (err: any) {
+      showToast(err?.message || `Không thể hủy lịch hẹn của số ${code}.`, 'error');
+    } finally {
+      setIsCancellingAppt(false);
+    }
+  };
+
   /**
    * Điểm vào chính khi lễ tân bấm "Tiếp nhận xong" trên một ticket đang ở 'called'.
    *
@@ -362,6 +549,10 @@ const ReceptionQueueCallingBoard: React.FC = () => {
    * 2. Sau khi tạo Encounter thành công, handleIntakeSuccess sẽ tự động kiểm tra/tạo hóa đơn và mở modal thanh toán.
    */
   const handleServeTicket = (ticket: QueueTicketItem) => {
+    if (isAtOtherCounter(ticket, selectedCounter)) {
+      showToast(`Số này đang được phục vụ tại ${ticket.counterNumber}.`, 'error');
+      return;
+    }
     // Mở trực tiếp Modal Tiếp Đón & Khai Báo Lâm Sàng Ban Đầu (hỗ trợ cả Online A-xxx và Vãng lai B-xxx)
     setIntakeModalTicket(ticket);
   };
@@ -385,101 +576,6 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     } finally {
       setIsIssuingWalkinTicket(false);
     }
-  };
-
-  /**
-   * Helper nạp đầy đủ thông tin lâm sàng, xác minh danh tính và chính sách cam kết (Consent)
-   * vào Encounter trước khi gọi completeRegistration để chuyển sang hàng đợi Điều dưỡng
-   */
-  const completeEncounterRegistration = async (
-    targetEncounter: { encounterId: string; patientId?: string },
-    intakeData?: IntakeData | null
-  ) => {
-    const encId = targetEncounter.encounterId;
-    let pId = targetEncounter.patientId || intakeData?.patientId;
-    let patientDetail: any = null;
-
-    if (!pId) {
-      try {
-        const encDetail = await encounterService.getEncounterById(encId);
-        pId = encDetail?.patientId;
-        patientDetail = encDetail?.patient;
-      } catch (e) {
-        console.warn('Không thể tra cứu chi tiết encounter để lấy patientId:', e);
-      }
-    }
-
-    if (pId && !patientDetail) {
-      try {
-        patientDetail = await patientService.getPatientById(pId);
-      } catch (pErr) {
-        console.warn('Không thể tải chi tiết bệnh nhân:', pErr);
-      }
-    }
-
-    const patientIdentityNumber =
-      intakeData?.identityVerification?.identityNumber ||
-      patientDetail?.identityNumber ||
-      undefined;
-    const patientInsuranceNumber =
-      intakeData?.identityVerification?.insuranceNumber ||
-      patientDetail?.insuranceNumber ||
-      undefined;
-
-    if (intakeData) {
-      // 1. Ghi nhận lý do khám & triệu chứng ban đầu (Chief Complaint)
-      if (intakeData.chiefComplaint?.reasonForVisit) {
-        try {
-          await chiefComplaintService.upsert(encId, intakeData.chiefComplaint);
-        } catch (ccErr) {
-          console.warn('Lỗi ghi nhận lý do khám ban đầu:', ccErr);
-        }
-      }
-
-      // 2. Ghi nhận log xác minh danh tính
-      if (intakeData.identityVerification) {
-        try {
-          await encounterService.recordIdentityVerification(encId, {
-            ...intakeData.identityVerification,
-            identityNumber: patientIdentityNumber,
-            insuranceNumber: patientInsuranceNumber,
-          });
-        } catch (idErr) {
-          console.warn('Lỗi ghi nhận xác minh danh tính:', idErr);
-        }
-      }
-
-      // 3. Ghi nhận các cam kết/chính sách bắt buộc (Consents)
-      if (pId) {
-        try {
-          await consentService.ensureMandatoryConsents(
-            pId,
-            encId,
-            intakeData.consents
-          );
-        } catch (csErr) {
-          console.warn('Lỗi lưu chính sách cam kết của bệnh nhân:', csErr);
-        }
-      }
-    } else {
-      // Nếu không có intakeData (vd: thanh toán lại từ danh sách phiếu)
-      if (patientIdentityNumber) {
-        try {
-          await encounterService.recordIdentityVerification(encId, {
-            verificationMethod: 'national_id_card',
-            verificationStatus: 'verified',
-            identityNumber: patientIdentityNumber,
-            insuranceNumber: patientInsuranceNumber,
-          });
-        } catch (idErr) {
-          console.warn('Lỗi ghi nhận xác minh danh tính bổ sung:', idErr);
-        }
-      }
-    }
-
-    // 4. Kiểm tra đầy đủ điều kiện và chuyển trạng thái Encounter: arrived -> registered
-    // (Backend tự động chuyển Patient.status từ draft -> main và đẩy vào TriageQueueEntry)
-    await encounterService.completeRegistration(encId);
   };
 
   /** Sau khi tiếp nhận thành công -> tự động mở hóa đơn phí khám để thu tiền */
@@ -523,13 +619,25 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       } else if (finalInvoice && finalInvoice.status === 'paid') {
         // Nếu đã thanh toán từ trước (online)
         if (appointmentId) {
-          const createdEnc = await encounterService.createFromPaidAppointment(appointmentId);
-          await completeEncounterRegistration(createdEnc, intakeData);
-          showToast('Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!', 'success');
+          const { registrationResult: regRes } = await completePaidConsultationIntake({
+            appointmentId,
+            intakeDataOverride: intakeData,
+          });
+          showToast(
+            formatAssignedNurseMessage(regRes, 'Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!'),
+            'success',
+          );
           fetchTickets(true);
         } else if (encounterId) {
-          await completeEncounterRegistration({ encounterId, patientId: intakeData?.patientId }, intakeData);
-          showToast('Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!', 'success');
+          const regRes = await applyIntakeAndCompleteRegistration({
+            encounterId,
+            patientId: intakeData?.patientId,
+            intakeData,
+          });
+          showToast(
+            formatAssignedNurseMessage(regRes, 'Hồ sơ đã thanh toán, đã tự động chuyển sang phòng Điều dưỡng đo sinh hiệu!'),
+            'success',
+          );
           fetchTickets(true);
         }
       }
@@ -585,15 +693,9 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         if (apptId) setPendingAppointmentId(apptId);
         setPendingPaymentTicket(ticket);
         setConsultationInvoice(unpaidInvoice);
-        try {
-          if (apptId) {
-            const stored = localStorage.getItem(`pending_intake_${apptId}`);
-            if (stored) {
-              setPendingIntakeData(JSON.parse(stored));
-            }
-          }
-        } catch (e) {
-          console.warn('Lỗi khôi phục intakeData từ localStorage:', e);
+        if (apptId) {
+          const draft = await loadPendingIntakeDraft(apptId);
+          if (draft) setPendingIntakeData(draft);
         }
         setIsPaymentModalOpen(true);
       } else {
@@ -612,36 +714,35 @@ const ReceptionQueueCallingBoard: React.FC = () => {
     const encId = pendingEncounterId || consultationInvoice?.encounterId;
     const pId = consultationInvoice?.patientId || pendingIntakeData?.patientId;
 
-    let intakeToApply = pendingIntakeData;
-    if (!intakeToApply && apptId) {
-      try {
-        const stored = localStorage.getItem(`pending_intake_${apptId}`);
-        if (stored) {
-          intakeToApply = JSON.parse(stored);
-        }
-      } catch (e) {
-        console.warn('Lỗi đọc intakeData từ localStorage:', e);
-      }
-    }
-
     try {
       if (apptId) {
-        // Tạo Encounter chính thức sau khi examination fee của Appointment đã thanh toán
-        const createdEnc = await encounterService.createFromPaidAppointment(apptId);
-        // Chỉ gọi complete-registration nếu encounter đang ở trạng thái arrived
-        if (!createdEnc?.status || createdEnc.status === 'arrived') {
-          await completeEncounterRegistration(createdEnc, intakeToApply);
-        }
-        try {
-          localStorage.removeItem(`pending_intake_${apptId}`);
-        } catch { }
+        const { registrationResult: regRes } = await completePaidConsultationIntake({
+          appointmentId: apptId,
+          intakeDataOverride: pendingIntakeData,
+        });
         if (pendingPaymentTicket?.ticketId) {
           setPaidTicketIds((prev) => new Set(prev).add(pendingPaymentTicket.ticketId));
         }
-        showToast('Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.', 'success');
+        showToast(
+          formatAssignedNurseMessage(
+            regRes,
+            'Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.',
+          ),
+          'success',
+        );
       } else if (encId) {
-        await completeEncounterRegistration({ encounterId: encId, patientId: pId }, intakeToApply);
-        showToast('Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.', 'success');
+        const regRes = await applyIntakeAndCompleteRegistration({
+          encounterId: encId,
+          patientId: pId,
+          intakeData: pendingIntakeData,
+        });
+        showToast(
+          formatAssignedNurseMessage(
+            regRes,
+            'Thu tiền viện phí thành công! Bệnh nhân đã được chuyển sang phòng Điều dưỡng đo sinh hiệu.',
+          ),
+          'success',
+        );
       } else {
         showToast('Thu tiền viện phí thành công!', 'success');
       }
@@ -699,7 +800,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                 </h2>
                 <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
                   <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Ưu tiên vé Đặt Online (A) trước 15 phút so với vé Đăng ký tại quầy (B)</span>
+                  <span>Hàng đợi gọi số theo thứ tự FIFO thuần (ai cấp số trước được gọi trước)</span>
                 </div>
               </div>
             </div>
@@ -717,8 +818,6 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               >
                 <option value="Quầy 01">Quầy 01</option>
                 <option value="Quầy 02">Quầy 02</option>
-                <option value="Quầy 03">Quầy 03</option>
-                <option value="Quầy 04">Quầy 04</option>
               </select>
             </div>
 
@@ -728,10 +827,18 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               <input
                 type="date"
                 value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
+                max={todayStr}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  if (!nextDate || nextDate > todayStr) {
+                    setSelectedDate(todayStr);
+                    return;
+                  }
+                  setSelectedDate(nextDate);
+                }}
                 aria-label="Chọn ngày hàng đợi"
                 className="bg-transparent text-xs font-semibold text-slate-700 outline-none cursor-pointer tabular-nums"
-                title="Chọn ngày hàng đợi khám"
+                title="Chọn ngày hàng đợi khám (tối đa hôm nay)"
               />
             </div>
 
@@ -903,25 +1010,35 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                     </div>
                   </div>
 
-                  <span
-                    className={`self-start inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-lg font-bold uppercase tracking-wider border ${
-                      stats.currentServingTicket.ticketPrefix === 'A'
-                        ? 'bg-teal-50 text-teal-700 border-teal-200'
-                        : 'bg-amber-50 text-amber-700 border-amber-200'
-                    }`}
-                  >
-                    {stats.currentServingTicket.ticketPrefix === 'A' ? (
-                      <>
-                        <img src="/images/online_icon.png" alt="Online" className="w-4 h-4 object-contain" />
-                        <span>Đặt Online</span>
-                      </>
-                    ) : (
-                      <>
-                        <img src="/images/counter_icon.png" alt="Tại quầy" className="w-4 h-4 object-contain" />
-                        <span>Tại Quầy</span>
-                      </>
+                  <div className="self-start flex flex-wrap items-center justify-end gap-1.5">
+                    {stats.currentServingTicket.isExtraSlot && (
+                      <span
+                        title="Vé suất phụ — được phép gán vào cả bác sĩ có khung giờ đã đầy"
+                        className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg font-extrabold uppercase tracking-wider bg-purple-100 text-purple-800 border border-purple-300 shadow-2xs"
+                      >
+                        <span>Suất phụ</span>
+                      </span>
                     )}
-                  </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-lg font-bold uppercase tracking-wider border ${
+                        stats.currentServingTicket.ticketPrefix === 'A'
+                          ? 'bg-teal-50 text-teal-700 border-teal-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      {stats.currentServingTicket.ticketPrefix === 'A' ? (
+                        <>
+                          <img src="/images/online_icon.png" alt="Online" className="w-4 h-4 object-contain" />
+                          <span>Đặt Online</span>
+                        </>
+                      ) : (
+                        <>
+                          <img src="/images/counter_icon.png" alt="Tại quầy" className="w-4 h-4 object-contain" />
+                          <span>Tại Quầy</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Thông tin khám */}
@@ -1045,24 +1162,34 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                     </div>
                   </div>
 
-                  <span
-                    className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded ${stats.nextTicket.ticketPrefix === 'A'
-                      ? 'bg-teal-50 text-teal-700'
-                      : 'bg-amber-50 text-amber-700'
-                      }`}
-                  >
-                    {stats.nextTicket.ticketPrefix === 'A' ? (
-                      <>
-                        <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
-                        <span>Online</span>
-                      </>
-                    ) : (
-                      <>
-                        <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
-                        <span>Tại quầy</span>
-                      </>
+                  <div className="flex flex-wrap items-center justify-end gap-1">
+                    {stats.nextTicket.isExtraSlot && (
+                      <span
+                        title="Vé suất phụ — được phép gán vào cả bác sĩ có khung giờ đã đầy"
+                        className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-300"
+                      >
+                        <span>Suất phụ</span>
+                      </span>
                     )}
-                  </span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded ${stats.nextTicket.ticketPrefix === 'A'
+                        ? 'bg-teal-50 text-teal-700'
+                        : 'bg-amber-50 text-amber-700'
+                        }`}
+                    >
+                      {stats.nextTicket.ticketPrefix === 'A' ? (
+                        <>
+                          <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
+                          <span>Online</span>
+                        </>
+                      ) : (
+                        <>
+                          <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
+                          <span>Tại quầy</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1084,7 +1211,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
             <Clock className="w-5 h-5" />
@@ -1124,6 +1251,33 @@ const ReceptionQueueCallingBoard: React.FC = () => {
             <p className="text-xl font-bold text-slate-800">{stats.totalCount}</p>
           </div>
         </div>
+
+        {(() => {
+          const capacity = slotSummary?.extra?.capacity ?? 0;
+          const isBlocked = Boolean(slotSummary?.extra?.blocked);
+          const remaining = isBlocked ? 0 : (slotSummary?.extra?.remaining ?? 0);
+          return (
+            <div className="bg-white rounded-2xl border border-purple-200/80 p-4 shadow-xs flex items-center gap-3.5 col-span-2 sm:col-span-1">
+              <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs font-semibold text-slate-500 block">Suất phụ còn lại</span>
+                <div className="flex items-baseline gap-1.5">
+                  <p className="text-xl font-bold text-purple-700 tabular-nums">
+                    {remaining}
+                    <span className="text-sm font-semibold text-slate-400"> / {capacity}</span>
+                  </p>
+                  {isBlocked && (
+                    <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
+                      Đang khóa
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* DANH SÁCH HÀNG ĐỢI CHI TIẾT */}
@@ -1157,6 +1311,15 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                 }`}
             >
               Đã xong ({stats.doneCount})
+            </button>
+            <button
+              onClick={() => setActiveTab('closed')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${activeTab === 'closed'
+                ? 'bg-white text-rose-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
+            >
+              Đã bỏ / Hủy ({stats.closedCount})
             </button>
             <button
               onClick={() => setActiveTab('all')}
@@ -1216,14 +1379,19 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                   const isWaiting = ticket.status === 'waiting';
                   const isCalled = ticket.status === 'called';
                   const isDone = ticket.status === 'done';
+                  const isSkipped = ticket.status === 'skipped';
+                  const isCancelled = ticket.status === 'cancelled';
                   const ticketApptId = ticket.appointmentId || ticket.appointment?.appointmentId;
                   const ticketPatientId = ticket.appointment?.patientId || ticket.appointment?.patient?.patientId;
-                  const hasUnpaidInvoice = pendingPaymentInvoices.some(
-                    (inv) =>
-                      inv.status === 'pending' &&
-                      ((ticketApptId && inv.appointmentId === ticketApptId) ||
-                        (ticketPatientId && inv.patientId === ticketPatientId && inv.invoiceType === 'consultation'))
-                  );
+                  const isAppointmentCancelled = ticket.appointment?.status === 'cancelled';
+                  const hasUnpaidInvoice =
+                    !isAppointmentCancelled &&
+                    pendingPaymentInvoices.some(
+                      (inv) =>
+                        inv.status === 'pending' &&
+                        ((ticketApptId && inv.appointmentId === ticketApptId) ||
+                          (ticketPatientId && inv.patientId === ticketPatientId && inv.invoiceType === 'consultation'))
+                    );
 
                   const isAlreadyPaid = Boolean(
                     ticket.appointment?.encounter?.encounterId ||
@@ -1267,24 +1435,34 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${ticket.ticketPrefix === 'A'
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}
-                        >
-                          {ticket.ticketPrefix === 'A' ? (
-                            <>
-                              <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
-                              <span>Đặt Online</span>
-                            </>
-                          ) : (
-                            <>
-                              <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
-                              <span>Tại Quầy</span>
-                            </>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${ticket.ticketPrefix === 'A'
+                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                              : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              }`}
+                          >
+                            {ticket.ticketPrefix === 'A' ? (
+                              <>
+                                <img src="/images/online_icon.png" alt="Online" className="w-3.5 h-3.5 object-contain" />
+                                <span>Đặt Online</span>
+                              </>
+                            ) : (
+                              <>
+                                <img src="/images/counter_icon.png" alt="Tại quầy" className="w-3.5 h-3.5 object-contain" />
+                                <span>Tại Quầy</span>
+                              </>
+                            )}
+                          </span>
+                          {ticket.isExtraSlot && (
+                            <span
+                              title="Vé suất phụ — được phép gán vào cả bác sĩ có khung giờ đã đầy"
+                              className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-extrabold bg-purple-100 text-purple-800 border border-purple-300 whitespace-nowrap"
+                            >
+                              Suất phụ
+                            </span>
                           )}
-                        </span>
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -1333,6 +1511,17 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                             ? `Gọi: ${new Date(ticket.calledAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
                             : `Cấp: ${new Date(ticket.issuedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`}
                         </div>
+                        {ticket.slotStartTime && (
+                          <div className="mt-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 border border-teal-200/80 text-[10px] font-bold">
+                              <Clock className="w-2.5 h-2.5" />
+                              <span>
+                                Khung: {formatSlotTimeUtc(ticket.slotStartTime)} –{' '}
+                                {formatSlotEndFallbackUtc(ticket.slotStartTime, ticket.slotEndTime)}
+                              </span>
+                            </span>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3.5 px-4">
@@ -1349,9 +1538,29 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                           </span>
                         )}
                         {isDone && (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>Đã xong</span>
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Đã xong</span>
+                            </span>
+                            {isAppointmentCancelled && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">
+                                <XCircle className="w-2.5 h-2.5" />
+                                <span>Lịch đã hủy</span>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {isSkipped && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700">
+                            <SkipForward className="w-3 h-3" />
+                            <span>Đã bỏ số</span>
+                          </span>
+                        )}
+                        {isCancelled && (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700">
+                            <XCircle className="w-3 h-3" />
+                            <span>Đã hủy</span>
                           </span>
                         )}
                       </td>
@@ -1392,27 +1601,53 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                           {isWaiting && (() => {
                             const isHeadTicket = stats.nextTicket?.ticketId === ticket.ticketId;
                             return (
-                              <button
-                                onClick={() => handleCallSpecificTicket(ticket)}
-                                disabled={!isHeadTicket || actionLoadingId === ticket.ticketId}
-                                title={
-                                  isHeadTicket
-                                    ? 'Gọi số đầu hàng đợi'
-                                    : `Cần gọi số đầu hàng đợi (${stats.nextTicket ? formatTicketCode(stats.nextTicket) : ''}) trước`
-                                }
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-xs ${
-                                  isHeadTicket
-                                    ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer disabled:opacity-50'
-                                    : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                }`}
-                              >
-                                <Volume2 className="w-3.5 h-3.5" />
-                                <span>Gọi số</span>
-                              </button>
+                              <>
+                                <button
+                                  onClick={() => handleCallSpecificTicket(ticket)}
+                                  disabled={!isHeadTicket || actionLoadingId === ticket.ticketId}
+                                  title={
+                                    isHeadTicket
+                                      ? 'Gọi số đầu hàng đợi'
+                                      : `Cần gọi số đầu hàng đợi (${stats.nextTicket ? formatTicketCode(stats.nextTicket) : ''}) trước`
+                                  }
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-xs ${
+                                    isHeadTicket
+                                      ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer disabled:opacity-50'
+                                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                  }`}
+                                >
+                                  <Volume2 className="w-3.5 h-3.5" />
+                                  <span>Gọi số</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSkipTicket(ticket)}
+                                  disabled={actionLoadingId === ticket.ticketId}
+                                  title="Bỏ số (khách không đến)"
+                                  className="p-1.5 text-amber-700 hover:text-white bg-amber-50 hover:bg-amber-600 rounded-lg transition cursor-pointer disabled:opacity-50"
+                                >
+                                  <SkipForward className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenCancelModal(ticket)}
+                                  disabled={actionLoadingId === ticket.ticketId}
+                                  title="Hủy số thứ tự"
+                                  className="p-1.5 text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 rounded-lg transition cursor-pointer disabled:opacity-50"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                              </>
                             );
                           })()}
 
-                          {isCalled && (
+                          {isCalled && isAtOtherCounter(ticket, selectedCounter) && (
+                            <span className="text-[11px] font-semibold text-slate-400">
+                              Đang phục vụ tại {ticket.counterNumber}
+                            </span>
+                          )}
+
+                          {isCalled && !isAtOtherCounter(ticket, selectedCounter) && (
                             <>
                               <button
                                 onClick={() => handleReplayAudio(ticket)}
@@ -1438,6 +1673,24 @@ const ReceptionQueueCallingBoard: React.FC = () => {
                                     <span>Nhập thông tin</span>
                                   </>
                                 )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSkipTicket(ticket)}
+                                disabled={actionLoadingId === ticket.ticketId}
+                                title="Bỏ số (khách không đến)"
+                                className="p-1.5 text-amber-700 hover:text-white bg-amber-50 hover:bg-amber-600 rounded-lg transition cursor-pointer disabled:opacity-50"
+                              >
+                                <SkipForward className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCancelModal(ticket)}
+                                disabled={actionLoadingId === ticket.ticketId}
+                                title="Hủy số thứ tự"
+                                className="p-1.5 text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 rounded-lg transition cursor-pointer disabled:opacity-50"
+                              >
+                                <XCircle className="w-4 h-4" />
                               </button>
                             </>
                           )}
@@ -1503,6 +1756,7 @@ const ReceptionQueueCallingBoard: React.FC = () => {
         isOpen={Boolean(intakeModalTicket)}
         onClose={() => setIntakeModalTicket(null)}
         ticket={intakeModalTicket}
+        counterNumber={selectedCounter}
         doctors={doctors}
         onSuccess={handleIntakeSuccess}
         showToast={showToast}
@@ -1549,9 +1803,159 @@ const ReceptionQueueCallingBoard: React.FC = () => {
               ? () => handleCallSpecificTicket(detailModalTicket)
               : undefined
           }
+          onCancelAppointment={
+            detailModalTicket &&
+            detailModalTicket.status === 'done' &&
+            detailModalAppointment.status === 'pending' &&
+            !paidTicketIds.has(detailModalTicket.ticketId)
+              ? () => handleOpenCancelApptModal(detailModalTicket)
+              : undefined
+          }
           queueTicketCode={detailModalTicket ? formatTicketCode(detailModalTicket) : undefined}
+          queueTicketId={detailModalTicket?.ticketId}
         />
       )}
+      {/* Modal Hủy lịch hẹn chưa thanh toán ngay tại bảng Gọi số */}
+      <Modal
+        isOpen={!!cancelApptTicket}
+        onClose={() => {
+          if (!isCancellingAppt) {
+            setCancelApptTicket(null);
+            setCancelApptReason('');
+          }
+        }}
+        title={`Hủy lịch hẹn của số ${cancelApptTicket ? formatTicketCode(cancelApptTicket) : ''}`}
+      >
+        <form onSubmit={handleConfirmCancelAppt} className="space-y-4">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Bệnh nhân chưa thanh toán phí khám. Khi xác nhận hủy, lịch hẹn sẽ chuyển sang trạng thái đã hủy và{' '}
+            <strong>trả lại 1 chỗ trống</strong> cho khung giờ của bác sĩ.
+          </p>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-700">
+              Lý do hủy lịch hẹn <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              value={cancelApptReason}
+              onChange={(e) => setCancelApptReason(e.target.value)}
+              maxLength={255}
+              rows={3}
+              required
+              placeholder="Ví dụ: Bệnh nhân từ chối khám do không phù hợp chi phí..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-100"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={isCancellingAppt}
+              onClick={() => {
+                setCancelApptTicket(null);
+                setCancelApptReason('');
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              disabled={isCancellingAppt || !cancelApptReason.trim()}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {isCancellingAppt ? 'Đang hủy...' : 'Xác nhận hủy lịch hẹn'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal xác nhận Bỏ số thứ tự (skip) */}
+      <Modal
+        isOpen={!!skipModalTicket}
+        onClose={() => {
+          if (!isSkippingTicket) setSkipModalTicket(null);
+        }}
+        title={`Xác nhận bỏ số ${skipModalTicket ? formatTicketCode(skipModalTicket) : ''}`}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Bạn có chắc chắn muốn bỏ số{' '}
+            <strong className="text-slate-900">
+              {skipModalTicket ? formatTicketCode(skipModalTicket) : ''}
+            </strong>{' '}
+            (bệnh nhân không đến khi gọi)? Chỗ của khung giờ sẽ được trả lại ngay cho người khác bốc số.
+          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={isSkippingTicket}
+              onClick={() => setSkipModalTicket(null)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              disabled={isSkippingTicket}
+              onClick={handleConfirmSkipTicket}
+              className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {isSkippingTicket ? 'Đang xử lý...' : 'Xác nhận bỏ số'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal nhập lý do hủy số thứ tự */}
+      <Modal
+        isOpen={!!cancelModalTicket}
+        onClose={() => {
+          if (!isCancellingTicket) {
+            setCancelModalTicket(null);
+            setCancelReason('');
+          }
+        }}
+        title={`Hủy số thứ tự ${cancelModalTicket ? formatTicketCode(cancelModalTicket) : ''}`}
+      >
+        <form onSubmit={handleConfirmCancelTicket} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-slate-700">
+              Lý do hủy số <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              maxLength={255}
+              rows={3}
+              required
+              placeholder="Ví dụ: Bệnh nhân đổi ý không khám nữa..."
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-100"
+            />
+            <div className="text-right text-[11px] text-slate-400">
+              {cancelReason.length}/255 ký tự
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={isCancellingTicket}
+              onClick={() => {
+                setCancelModalTicket(null);
+                setCancelReason('');
+              }}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              disabled={isCancellingTicket || !cancelReason.trim()}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              {isCancellingTicket ? 'Đang hủy...' : 'Xác nhận hủy số'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };
@@ -1570,7 +1974,7 @@ export const ReceptionQueueCallingWorkspaceView: React.FC = () => {
   return (
     <WorkspaceContainer
       title="Điều Phối & Gọi Số Hồ Sơ"
-      subtitle="Hệ thống gọi số thứ tự tiếp nhận bệnh nhân thông minh, ưu tiên theo kênh đặt và ca cấp cứu"
+      subtitle="Hệ thống gọi số thứ tự tiếp nhận bệnh nhân theo thứ tự FIFO thuần"
       icon={Megaphone}
       tabs={tabs}
       defaultTabId="calling-board"

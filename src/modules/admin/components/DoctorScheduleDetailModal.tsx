@@ -203,9 +203,6 @@ export const DoctorScheduleDetailModal: React.FC<DoctorScheduleDetailModalProps>
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Dữ liệu chi tiết thời gian thực từ <code className="bg-slate-100 px-1 py-0.5 rounded text-[10px] font-mono text-slate-700">GET /doctor-schedules/{activeSchedule.scheduleId.slice(0, 8)}...</code>
-            </p>
           </div>
 
           <div className="flex items-center gap-1">
@@ -268,7 +265,7 @@ export const DoctorScheduleDetailModal: React.FC<DoctorScheduleDetailModalProps>
             <div className="min-w-0">
               <div className="text-[10px] text-slate-400 font-medium">Địa điểm khám</div>
               <div className="font-bold text-slate-900 truncate">
-                {activeSchedule.roomLocation || 'Phòng khám Chuyên khoa Tim mạch'}
+                Phòng khám Chuyên khoa Tim mạch
               </div>
             </div>
           </div>

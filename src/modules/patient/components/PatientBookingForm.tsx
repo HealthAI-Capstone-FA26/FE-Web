@@ -28,7 +28,9 @@ import {
   appointmentService,
   type AppointmentSlotResponse,
   type AppointmentItem,
+  type OnlineBookingResponse,
 } from '../../../services/appointment/appointment.service';
+import { PrepayQrPanel } from '../../../components/common/PrepayQrPanel';
 import { getLocalDateString, isSlotPassed } from '../../../utils/booking.utils';
 
 interface PatientBookingFormProps {
@@ -58,7 +60,7 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successBooking, setSuccessBooking] = useState<AppointmentItem | null>(null);
+  const [successBooking, setSuccessBooking] = useState<OnlineBookingResponse | null>(null);
 
   // Load initial patients & doctors
   useEffect(() => {
@@ -102,54 +104,71 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
     return doc.specialization === selectedSpecialization;
   });
 
-  // Auto-select first doctor when specialization filter changes
+  // Reset selectedDoctorId if current selection is no longer in filtered list (keep '' optional)
   useEffect(() => {
-    if (filteredDoctors.length > 0) {
-      if (!filteredDoctors.some((d) => d.doctorId === selectedDoctorId)) {
-        setSelectedDoctorId(filteredDoctors[0].doctorId);
-      }
-    } else {
+    if (selectedDoctorId && !filteredDoctors.some((d) => d.doctorId === selectedDoctorId)) {
       setSelectedDoctorId('');
-      setSlots([]);
-      setSelectedSlotId('');
     }
-  }, [selectedSpecialization, doctors, filteredDoctors]);
+  }, [selectedSpecialization, doctors, filteredDoctors, selectedDoctorId]);
 
-  // Load slots whenever doctor or date changes
+  const loadSlotsForSelection = useCallback(
+    async (doctorId: string, date: string, docs: DoctorResponse[]) => {
+      if (!date || (!doctorId && docs.length === 0)) {
+        return [] as AppointmentSlotResponse[];
+      }
+      if (doctorId) {
+        const freeSlots = await appointmentService.getFreeSlots(doctorId, date);
+        return Array.isArray(freeSlots) ? freeSlots : [];
+      }
+      return appointmentService.getAggregatedFreeSlots(
+        docs.map((d) => d.doctorId),
+        date,
+      );
+    },
+    [],
+  );
+
+  // Load slots whenever doctor, date, or available doctor list changes
   useEffect(() => {
-    if (!selectedDoctorId || !selectedDate) {
+    if (!selectedDate || (!selectedDoctorId && filteredDoctors.length === 0)) {
       setSlots([]);
       setSelectedSlotId('');
       return;
     }
 
+    let cancelled = false;
     const fetchSlots = async () => {
       try {
         setLoadingSlots(true);
         setErrorMsg(null);
         setSelectedSlotId('');
-        const freeSlots = await appointmentService.getFreeSlots(selectedDoctorId, selectedDate);
-        setSlots(Array.isArray(freeSlots) ? freeSlots : []);
+        const freeSlots = await loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors);
+        if (!cancelled) {
+          setSlots(freeSlots);
+        }
       } catch (err: any) {
-        setSlots([]);
-        setSelectedSlotId('');
+        if (!cancelled) {
+          setSlots([]);
+          setSelectedSlotId('');
+        }
       } finally {
-        setLoadingSlots(false);
+        if (!cancelled) {
+          setLoadingSlots(false);
+        }
       }
     };
 
     fetchSlots();
-  }, [selectedDoctorId, selectedDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDoctorId, selectedDate, filteredDoctors, loadSlotsForSelection]);
 
   // Handle submit appointment
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatientId) {
       setErrorMsg('Vui lòng chọn hồ sơ bệnh nhân khám');
-      return;
-    }
-    if (!selectedDoctorId) {
-      setErrorMsg('Vui lòng chọn bác sĩ Tim mạch phụ trách');
       return;
     }
     if (!selectedSlotId) {
@@ -177,23 +196,21 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
       const res = await appointmentService.createOnlineAppointment({
         patientId: selectedPatientId,
         relationship: rel,
-        doctorId: selectedDoctorId,
+        ...(selectedDoctorId ? { doctorId: selectedDoctorId } : {}),
         slotId: selectedSlotId,
         reasonForVisit: reasonForVisit.trim() || undefined,
       });
 
       setSuccessBooking(res);
-      if (onSuccess) onSuccess(res);
     } catch (err: any) {
       const isConflict =
         err?.status === 409 ||
         err?.message?.toLowerCase()?.includes('đầy') ||
         err?.message?.toLowerCase()?.includes('đã được đặt');
-      if (isConflict && selectedDoctorId && selectedDate) {
+      if (isConflict && selectedDate) {
         setSelectedSlotId('');
-        appointmentService
-          .getFreeSlots(selectedDoctorId, selectedDate)
-          .then((s) => setSlots(Array.isArray(s) ? s : []))
+        loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors)
+          .then((s) => setSlots(s))
           .catch(() => {});
       }
       setErrorMsg(err?.message || 'Đặt lịch không thành công. Vui lòng kiểm tra lại thông tin.');
@@ -223,79 +240,31 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
   const currentDoctor = doctors.find((d) => d.doctorId === selectedDoctorId);
   const currentSlot = slots.find((s) => s.slotId === selectedSlotId);
 
-  // Success view
+  // Prepay QR view (after creating pending online appointment)
   if (successBooking) {
     return (
       <div className="bg-slate-100/60 p-3 rounded-[2rem] border border-slate-200/50 shadow-md w-full max-w-2xl mx-auto relative animate-in zoom-in-95 duration-300">
-        <div className="text-white rounded-[calc(2rem-0.625rem)] flex flex-col relative z-10 overflow-hidden bg-[#0b3c8f]">
-          <div className="bg-gradient-to-b from-blue-600 to-blue-700 p-8 text-center space-y-6">
-            <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto border border-white/20">
-              <Check className="w-8 h-8 text-yellow-400 stroke-[3]" />
-            </div>
-            <div>
-              <h4 className="text-xl font-bold uppercase tracking-tight mb-1 text-white">Đăng ký khám thành công</h4>
-              <p className="text-blue-100 text-xs max-w-sm mx-auto">
-                Mã số đặt lịch của bạn là:
-                <strong className="text-yellow-400 font-mono text-lg block mt-1 tracking-wider">{successBooking.appointmentCode}</strong>
-              </p>
-            </div>
-
-            <div className="space-y-2.5 text-left bg-white/10 p-5 rounded-2xl border border-white/15 text-xs text-blue-50">
-              <div className="flex justify-between border-b border-white/10 pb-2">
-                <span className="opacity-75">Bệnh nhân:</span>
-                <span className="font-bold text-white">{currentPatient?.fullName} ({currentPatient?.patientCode})</span>
-              </div>
-              <div className="flex justify-between border-b border-white/10 pb-2">
-                <span className="opacity-75">Bác sĩ khám:</span>
-                <span className="font-bold text-white">
-                  {currentDoctor ? currentDoctor.fullName : 'Bác sĩ Tim mạch trực'}
-                </span>
-              </div>
-              <div className="flex justify-between border-b border-white/10 pb-2">
-                <span className="opacity-75">Ngày khám:</span>
-                <span className="font-bold text-white">
-                  {new Date(selectedDate).toLocaleDateString('vi-VN', { weekday: 'long', year: 'numeric', month: 'numeric', day: 'numeric' })}
-                </span>
-              </div>
-              <div className="flex justify-between pb-1">
-                <span className="opacity-75">Khung giờ hẹn:</span>
-                <span className="font-bold text-yellow-300">
-                  {currentSlot
-                    ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}`
-                    : 'Theo khung giờ đã chọn'}
-                </span>
-              </div>
-            </div>
-
-            {/* Timeline hướng dẫn tiếp theo */}
-            <div className="bg-black/15 p-4 rounded-2xl border border-white/10 space-y-2.5 text-left">
-              <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
-                📋 Các bước tiếp theo:
-              </span>
-              <div className="space-y-2 text-[11px] text-blue-100">
-                <div className="flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">1</span>
-                  <span><strong>Chờ xác nhận:</strong> Nhân viên tiếp đón sẽ kiểm tra và xác nhận lịch hẹn của bạn.</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">2</span>
-                  <span><strong>Đến quầy Tiếp đón:</strong> Có mặt trước 15 phút, xuất trình CCCD/BHYT để check-in và đo sinh hiệu ban đầu.</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">3</span>
-                  <span><strong>Nhận số thứ tự A:</strong> Nhận phiếu khám và di chuyển đến phòng khám chuyên khoa theo hướng dẫn.</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              className="bg-white hover:bg-slate-50 text-[#0b3c8f] font-bold px-6 py-2.5 rounded-xl uppercase tracking-wider text-xs shadow-md transition-all active:scale-95 cursor-pointer border-none"
-            >
-              Đặt thêm lịch khám khác
-            </button>
-          </div>
+        <div className="text-white rounded-[calc(2rem-0.625rem)] flex flex-col relative z-10 overflow-hidden bg-gradient-to-b from-blue-600 to-blue-800">
+          <PrepayQrPanel
+            booking={successBooking}
+            patientLabel={`${currentPatient?.fullName ?? ''} (${currentPatient?.patientCode ?? ''})`}
+            doctorLabel={currentDoctor ? currentDoctor.fullName : 'Bác sĩ Tim mạch trực'}
+            slotLabel={
+              currentSlot
+                ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
+                : selectedDate
+            }
+            onReset={handleReset}
+            resetLabel="Đặt thêm lịch khám khác"
+            variant="dark"
+            enablePaymentPolling
+            onPaymentSuccess={() => {
+              if (onSuccess) onSuccess(successBooking);
+            }}
+            onCancelSuccess={() => {
+              if (onSuccess) onSuccess(successBooking);
+            }}
+          />
         </div>
       </div>
     );
@@ -369,7 +338,7 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
               {/* Chọn bác sĩ tim mạch */}
               <div className="space-y-2">
                 <span className="font-bold text-blue-100 uppercase tracking-wider block text-[11px]">
-                  * 2. Chọn bác sĩ Tim mạch phụ trách
+                  2. Chọn bác sĩ Tim mạch phụ trách (Không bắt buộc)
                 </span>
                 <div className="relative">
                   <select
@@ -381,11 +350,16 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
                     {filteredDoctors.length === 0 ? (
                       <option value="">Không có bác sĩ khả dụng</option>
                     ) : (
-                      filteredDoctors.map((doc) => (
-                        <option key={doc.doctorId} value={doc.doctorId} className="text-slate-800">
-                          {doc.fullName}
+                      <>
+                        <option value="" className="text-slate-800">
+                          Không chọn bác sĩ (Hệ thống tự điều phối)
                         </option>
-                      ))
+                        {filteredDoctors.map((doc) => (
+                          <option key={doc.doctorId} value={doc.doctorId} className="text-slate-800">
+                            {doc.fullName}
+                          </option>
+                        ))}
+                      </>
                     )}
                   </select>
                   <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />

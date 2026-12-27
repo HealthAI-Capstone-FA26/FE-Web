@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  MapPin, User, Headphones, Calendar, Menu, LogIn, X,
-  Info, Stethoscope, UserCheck, HelpCircle, Newspaper
+  MapPin, User, Headphones, Calendar, Menu, X, LogIn,
+  Info, Microscope, UserCheck, HelpCircle, Newspaper
 } from 'lucide-react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
@@ -13,7 +13,7 @@ import { NotificationDropdown } from './NotificationDropdown';
 
 const NAV_ITEMS = [
   { id: 'gioi-thieu', label: 'Giới thiệu', path: '/gioi-thieu', icon: Info },
-  { id: 'chuyen-khoa', label: 'Chuyên khoa', path: '/chuyen-khoa', icon: Stethoscope },
+  { id: 'chuyen-khoa', label: 'Dịch vụ xét nghiệm', path: '/chuyen-khoa', icon: Microscope },
   { id: 'chuyen-gia', label: 'Chuyên gia - Bác sĩ', path: '/chuyen-gia', icon: UserCheck },
   { id: 'huong-dan', label: 'Hướng dẫn', path: '/huong-dan', icon: HelpCircle },
   { id: 'tin-tuc', label: 'Tin tức', path: '/tin-tuc', icon: Newspaper },
@@ -100,7 +100,15 @@ export const Header = () => {
                     [Thoát]
                   </button>
                 </div>
-              ) : null}
+              ) : (
+                <Link
+                  to="/login"
+                  className="flex items-center space-x-1.5 text-xs text-[#0b3c8f] bg-white hover:bg-blue-50 transition-all font-bold uppercase tracking-wider px-3.5 py-1.5 rounded-full shadow-2xs border border-[#0b3c8f]/30 hover:border-[#0b3c8f]"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Đăng nhập</span>
+                </Link>
+              )}
 
               <button
                 type="button"

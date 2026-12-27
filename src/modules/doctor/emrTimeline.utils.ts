@@ -71,6 +71,7 @@ export interface TypedTimelineEventData {
   diagnosisType?: string;
   diagnosisName?: string;
   icd10Code?: string;
+  isPrimary?: boolean;
   notes?: string;
   conditionExplanation?: string;
   treatmentPlan?: string;
@@ -213,7 +214,27 @@ export function toTypedEventData(raw: unknown): TypedTimelineEventData {
 }
 
 export function buildIndexedEvents(timeline: TimelineEvent[]): IndexedTimelineEvent[] {
-  return timeline.map((event, idx) => {
+  const aiAnalysisEvents = timeline.filter((ev) => ev.type === 'ecg_ai_analysis');
+  const aiRecordingIds = new Set(
+    aiAnalysisEvents
+      .map((ev) => {
+        const d = ev.data as Record<string, any> | undefined;
+        return d?.recordingId || d?.ecgRecordingId || null;
+      })
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  );
+  const hasAnyAiAnalysis = aiAnalysisEvents.length > 0;
+
+  const filteredTimeline = timeline.filter((ev) => {
+    if (ev.type !== 'ecg_recording') return true;
+    if (!hasAnyAiAnalysis) return true;
+    if (aiRecordingIds.size === 0) return false;
+    const d = ev.data as Record<string, any> | undefined;
+    const recId = d?.recordingId || d?.ecgRecordingId || d?.id;
+    return typeof recId === 'string' ? !aiRecordingIds.has(recId) : false;
+  });
+
+  return filteredTimeline.map((event, idx) => {
     const meta = TIMELINE_TYPE_META[event.type];
     return {
       key: `${event.type}-${event.occurredAt}-${idx}`,
@@ -381,6 +402,16 @@ export function extractLatestVitals(items: IndexedTimelineEvent[]): LatestVitalS
   return snap.hr || snap.bp || snap.spo2 || snap.temp ? snap : null;
 }
 
+export function sortVitalObservations(observations: VitalObservationItem[]): VitalObservationItem[] {
+  return [...observations].sort((a, b) => {
+    const codeA = (a.item?.itemCode ?? '').toUpperCase();
+    const codeB = (b.item?.itemCode ?? '').toUpperCase();
+    const codeDiff = codeA.localeCompare(codeB);
+    if (codeDiff !== 0) return codeDiff;
+    return (a.item?.itemName ?? '').localeCompare(b.item?.itemName ?? '', 'vi');
+  });
+}
+
 export interface ParaclinicalSummaryItem {
   name: string;
   done: boolean;
@@ -449,6 +480,8 @@ export function formatEncounterStatus(status?: string): { label: string; cls: st
       return { label: 'Đang làm CLS', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
     case 'in_progress':
       return { label: 'Đang khám', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
+    case 'waiting_for_doctor':
+      return { label: 'Chờ khám', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
     default:
       return { label: status || 'Đang xử lý', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
   }

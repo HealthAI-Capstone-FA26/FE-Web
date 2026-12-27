@@ -21,6 +21,7 @@ export const PatientPrescriptionsView: React.FC = () => {
 
   // Reschedule state
   const [reschedulingAppointment, setReschedulingAppointment] = useState<AppointmentItem | null>(null);
+  const [successToast, setSuccessToast] = useState<string | null>(null);
 
   // Active view tab: 'all' | 'prescriptions' | 'followup'
   const [subTab, setSubTab] = useState<'prescriptions' | 'followup'>('prescriptions');
@@ -430,9 +431,17 @@ export const PatientPrescriptionsView: React.FC = () => {
           onSuccess={() => {
             fetchData();
             setReschedulingAppointment(null);
-            alert('Đổi ngày hẹn tái khám thành công!');
+            setSuccessToast('Đổi ngày hẹn tái khám thành công!');
+            setTimeout(() => setSuccessToast(null), 4000);
           }}
         />
+      )}
+
+      {successToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in slide-in-from-bottom-5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-100 shrink-0" />
+          <span>{successToast}</span>
+        </div>
       )}
     </div>
   );

@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { FlaskConical, Activity, Calendar } from 'lucide-react';
+import { FlaskConical, Calendar } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { LabOrdersView, type LabDateFilterMode } from './LabOrdersView';
-import { EcgWorkspacePage } from './ecg/EcgWorkspacePage';
 
 export const LabWorkspaceView: React.FC = () => {
   const [dateFilterMode, setDateFilterMode] = useState<LabDateFilterMode>('today');
@@ -24,19 +23,6 @@ export const LabWorkspaceView: React.FC = () => {
           dateFilterMode={dateFilterMode}
           customDate={customDate}
           onChangeDateFilterMode={setDateFilterMode}
-        />
-      )
-    },
-    {
-      id: 'ecg-ai',
-      label: 'Điện tâm đồ ECG & AI Anomaly',
-      icon: Activity,
-      badge: 'Live',
-      component: (
-        <EcgWorkspacePage
-          defaultMode="anomaly"
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
         />
       )
     }
@@ -82,13 +68,30 @@ export const LabWorkspaceView: React.FC = () => {
     </div>
   );
 
+  const workspaceTitle = (
+    <div className="flex items-center gap-2.5">
+      <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200/80 text-blue-700 flex items-center justify-center shrink-0">
+        <FlaskConical className="w-5 h-5" />
+      </div>
+      <div>
+        <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">
+          Bàn Làm Việc Kỹ Thuật Viên Xét Nghiệm (Lab Worklist)
+        </h2>
+        <p className="text-[11px] text-slate-500">
+          Thực hiện chỉ định đã thanh toán, xác thực ảnh cận lâm sàng và trả kết quả EMR
+        </p>
+      </div>
+    </div>
+  );
+
   return (
     <WorkspaceContainer
       title="Phòng Xét Nghiệm & Chẩn Đoán Hình Ảnh (Lab Workspace)"
-      subtitle="Tiếp nhận chỉ định xét nghiệm, tải lên ảnh DICOM và xử lý phân tích tự động từ AI"
+      subtitle="Tiếp nhận chỉ định, xác thực ảnh cận lâm sàng và trả kết quả EMR"
       icon={FlaskConical}
       tabs={tabs}
       defaultTabId="lab-orders"
+      leftActions={workspaceTitle}
       actions={dateFilterAction}
     />
   );

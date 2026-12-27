@@ -12,6 +12,7 @@ export interface LabParameterThreshold {
   riskLevel: 'normal' | 'low' | 'medium' | 'high' | 'critical';
   rangeMin?: string | number | null;
   rangeMax?: string | number | null;
+  effectiveFrom?: string | null;
   isActive: boolean;
 }
 
@@ -73,6 +74,11 @@ export interface LabTaskItem {
   createdAt: string;
   labRoom?: LabRoomItem;
   assignedLabStaff?: LabTaskDoctor | null;
+  ecgRecordings?: Array<{
+    ecgRecordingId: string;
+    status: string;
+    signalFileUrl?: string | null;
+  }>;
   orderItem?: {
     orderItemId: string;
     orderId: string;
@@ -84,6 +90,7 @@ export interface LabTaskItem {
       testCode: string;
       testName: string;
       category: string;
+      modality?: string;
       specimenType?: string;
       price: string | number;
       labResultParameters?: LabParameterItem[];
@@ -148,6 +155,7 @@ export function normalizeLabTask(raw: any): LabTaskItem {
           testCode: service.serviceCode || service.testCode,
           testName: formatServiceName(service.serviceName || service.testName),
           category: service.category || service.modality || 'blood_test',
+          modality: service.modality,
           resultKind: service.resultKind,
           specimenType: service.specimenType || 'Máu tĩnh mạch',
           price: service.price ?? orderItem.unitPrice,
@@ -171,6 +179,7 @@ export function normalizeLabTask(raw: any): LabTaskItem {
               riskLevel: th.riskLevel || 'normal',
               rangeMin: th.rangeMin,
               rangeMax: th.rangeMax,
+              effectiveFrom: th.effectiveFrom ?? null,
               isActive: th.isActive ?? true,
             })),
           })),
@@ -288,12 +297,11 @@ export const labTaskService = {
 
   /**
    * POST /api/v1/lab-tasks/:id/receive
-   * KTV tiếp nhận mẫu xét nghiệm (chuyển ready -> in_progress)
+   * KTV bắt đầu thực hiện xét nghiệm (chuyển ready -> in_progress)
    */
-  async receiveLabTask(id: string, data?: { specimenCode?: string; specimenCollectedAt?: string }): Promise<LabTaskItem> {
+  async receiveLabTask(id: string): Promise<LabTaskItem> {
     const raw = await apiFetch<any>(`/lab-tasks/${id}/receive`, {
       method: 'POST',
-      body: JSON.stringify(data || {}),
     });
     return normalizeLabTask(raw);
   },

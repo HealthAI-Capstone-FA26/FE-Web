@@ -19,24 +19,24 @@ const categories = {
 const homeNews = [
   {
     id: "featured",
-    title: "Các dấu hiệu mang thai sớm ngay trong 1 tuần đầu tiên",
-    desc: "Nếu đang trong hành trình chờ đón con yêu, chị em đừng bỏ qua các dấu hiệu có thai sớm tuần đầu mà cơ thể đang khẽ nhắn gửi...",
+    title: "Các dấu hiệu cảnh báo sớm bệnh lý tim mạch không nên bỏ qua",
+    desc: "Bệnh lý tim mạch thường tiến triển âm thầm nhưng là nguyên nhân gây tử vong hàng đầu tại Việt Nam. Nhận biết sớm đau thắt ngực, khó thở, đánh trống ngực...",
     date: "15/08/2026",
     category: categories.featured,
-    image: "/images/news_featured.png"
+    image: "/images/hero_cardio.png"
   },
   {
     id: "1",
-    title: "Nhận biết viêm da quanh miệng và cách xử lý hiệu quả",
-    desc: "Dù không đe dọa đến sức khỏe toàn thân nhưng viêm da quanh miệng có thể gây ảnh hưởng đáng kể đến thẩm mỹ...",
+    title: "6 biện pháp phòng chống bệnh tim mạch hiệu quả theo khuyến cáo ngành Y tế",
+    desc: "Phần lớn yếu tố nguy cơ tim mạch bắt nguồn từ lối sống và hoàn toàn có thể thay đổi được: ăn nhạt dưới 5g muối/ngày, vận động 30–60 phút mỗi ngày...",
     date: "12/08/2026",
     category: categories.ykhoa,
-    image: "/images/news_thumb_1.png"
+    image: "/images/hero_general.png"
   },
   {
     id: "2",
-    title: "Tưởng nhồi máu cơ tim, đột quỵ hóa rối loạn tâm thần",
-    desc: "Chị Hoa, 26 tuổi, nhập viện cấp cứu nhiều lần do hoảng hốt, nghĩ mình mắc bệnh tim, đột quỵ...",
+    title: "Tăng huyết áp thầm lặng: Cách theo dõi tại nhà và phòng ngừa biến chứng tim mạch",
+    desc: "Được mệnh danh là 'kẻ giết người thầm lặng', tăng huyết áp thường không có triệu chứng ở giai đoạn đầu nhưng là nguyên nhân hàng đầu gây đột quỵ...",
     date: "10/08/2026",
     category: categories.ykhoa,
     image: "/images/service_customer.png"

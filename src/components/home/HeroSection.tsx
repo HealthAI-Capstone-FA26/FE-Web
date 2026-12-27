@@ -1,53 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
-import { ChevronLeft, ChevronRight, ArrowRight, ShieldCheck, Activity, Award, HeartPulse, Clock } from 'lucide-react';
+import { ArrowRight, ShieldCheck, Activity, HeartPulse } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { animate, splitText, stagger } from 'animejs';
 
 const slides = [
   {
     id: 1,
-    topLabel: "PHÒNG KHÁM TIM MẠCH 4AM",
-    title: "HỆ THỐNG Y TẾ CHUẨN QUỐC TẾ",
-    highlight: "CHẤT LƯỢNG TỐT NHẤT",
-    subtitle: "CÔNG BỐ CỦA SỞ Y TẾ THÀNH PHỐ",
+    topLabel: "PHÒNG KHÁM NGOẠI TRÚ TIM MẠCH",
+    title: "CHĂM SÓC SỨC KHỎE TIM MẠCH",
+    highlight: "THĂM KHÁM & THEO DÕI",
+    subtitle: "ĐẶT LỊCH KHÁM VÀ THỰC HIỆN DỊCH VỤ CẬN LÂM SÀNG",
     badges: [
-      { text: "Chuyên gia Bác sĩ giỏi", icon: Award },
-      { text: "Thiết bị hiện đại", icon: Activity },
-      { text: "Hiệu quả điều trị cao", icon: ShieldCheck },
-      { text: "Chi phí hợp lý", icon: HeartPulse }
+      { text: "Khám tim mạch ngoại trú", icon: HeartPulse },
+      { text: "Xét nghiệm máu", icon: Activity },
+      { text: "ECG & siêu âm tim", icon: ShieldCheck }
     ],
-    cta: "ĐĂNG KÝ KHÁM BỆNH",
-    image: "/images/hero_general.png",
-    bgTheme: "from-[#002f87] via-[#0042b3] to-[#001a52]"
-  },
-  {
-    id: 2,
-    topLabel: "CHUYÊN KHOA TIM MẠCH",
-    title: "CHĂM SÓC & CAN THIỆP TIM MẠCH",
-    highlight: "ÍT XÂM LẤN - HỒI PHỤC NHANH",
-    subtitle: "PHÒNG XÉT NGHIỆM ĐẠT TIÊU CHUẨN QUỐC TẾ CỰC KỲ NGHIÊM NGẶT",
-    badges: [
-      { text: "Cá thể hóa 100%", icon: HeartPulse },
-      { text: "Chuẩn xác từng milimet", icon: Activity },
-      { text: "Tránh biến chứng", icon: ShieldCheck }
-    ],
-    cta: "TÌM HIỂU CHUYÊN KHOA",
+    cta: "ĐẶT LỊCH KHÁM",
     image: "/images/hero_cardio.png",
-    bgTheme: "from-[#004aad] via-[#005cce] to-[#002366]"
-  },
-  {
-    id: 3,
-    topLabel: "CÔNG NGHỆ MỚI NHẤT",
-    title: "TẦM SOÁT UNG THƯ CHUYÊN SÂU",
-    highlight: "CHÍNH XÁC - KỊP THỜI",
-    subtitle: "PHÁT HIỆN SỚM RỦI RO VỚI CÔNG NGHỆ CT/MRI THẾ HỆ MỚI",
-    badges: [
-      { text: "Siêu nhanh 10 giây", icon: Clock },
-      { text: "Đường mổ siêu nhỏ", icon: Activity },
-      { text: "Gần 100% an toàn", icon: ShieldCheck }
-    ],
-    cta: "TƯ VẤN NGAY VỚI CHUYÊN GIA",
-    image: "/images/hero_screening.png",
     bgTheme: "from-[#003399] via-[#0047cc] to-[#001f5c]"
   }
 ];
@@ -68,11 +37,8 @@ export const HeroSection = () => {
     setCurrentSlide((prev) => (prev === slides.length - 1 ? 0 : prev + 1));
   };
 
-  const prevSlide = () => {
-    setCurrentSlide((prev) => (prev === 0 ? slides.length - 1 : prev - 1));
-  };
-
   useEffect(() => {
+    if (slides.length < 2) return;
     const timer = setInterval(() => {
       nextSlide();
     }, 6000);
@@ -309,6 +275,7 @@ export const HeroSection = () => {
           {/* CTA Button */}
           <button
             ref={ctaRef}
+            onClick={() => document.getElementById('booking-form-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             className="opacity-0 group relative overflow-hidden rounded-full bg-gradient-to-r from-red-600 to-red-500 px-6 py-3 lg:px-8 lg:py-4 text-white font-bold text-base lg:text-lg uppercase tracking-wider shadow-[0_0_20px_rgba(220,38,38,0.4)] hover:shadow-[0_0_30px_rgba(220,38,38,0.6)] transition-all duration-300 transform hover:scale-105 active:scale-95 flex items-center gap-3 cursor-pointer"
           >
             <span className="relative z-10">{slide.cta}</span>
@@ -321,35 +288,6 @@ export const HeroSection = () => {
       </div>
 
       {/* Edge Navigation Arrows */}
-      <button
-        onClick={prevSlide}
-        className="absolute left-2 lg:left-6 top-1/2 -translate-y-1/2 w-12 h-12 bg-black/20 hover:bg-black/50 text-white/70 hover:text-white rounded-full flex items-center justify-center backdrop-blur-sm transition-all z-30 opacity-0 group-hover:opacity-100"
-        aria-label="Previous slide"
-      >
-        <ChevronLeft className="w-8 h-8" />
-      </button>
-
-      <button
-        onClick={nextSlide}
-        className="absolute right-2 lg:right-6 top-1/2 -translate-y-1/2 w-12 h-12 bg-black/20 hover:bg-black/50 text-white/70 hover:text-white rounded-full flex items-center justify-center backdrop-blur-sm transition-all z-30 opacity-0 group-hover:opacity-100"
-        aria-label="Next slide"
-      >
-        <ChevronRight className="w-8 h-8" />
-      </button>
-
-      {/* Slide Indicator Dots (Bottom center) */}
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2 z-30">
-        {slides.map((_, idx) => (
-          <button
-            key={idx}
-            onClick={() => setCurrentSlide(idx)}
-            className={`h-2 rounded-full transition-all duration-300 shadow-sm ${currentSlide === idx ? "w-8 bg-yellow-400" : "w-2 bg-white/50 hover:bg-white/80"
-              }`}
-            aria-label={`Go to slide ${idx + 1}`}
-          />
-        ))}
-      </div>
-
     </section>
   );
 };

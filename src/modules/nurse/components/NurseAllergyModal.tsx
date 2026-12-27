@@ -12,8 +12,6 @@ import {
   parseAllergiesFromText,
   type PatientAllergyItem,
   type AllergyType,
-  type AllergySeverity,
-  type AllergyStatus,
 } from '../../../services/patient/patient-allergy.service';
 import type { NursePatientRow } from '../../../services/encounter/encounter.service';
 
@@ -36,10 +34,9 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
   const [isLoadingList, setIsLoadingList] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Form states: 4 bước tuần tự
+  // Form states: 3 bước tuần tự
   const [allergyType, setAllergyType] = useState<AllergyType>('food');
   const [allergenName, setAllergenName] = useState<string>('');
-  const [severity, setSeverity] = useState<AllergySeverity>('severe');
   const [reactionDescription, setReactionDescription] = useState<string>('');
 
   // Tải danh sách dị ứng của bệnh nhân
@@ -62,7 +59,6 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
       // Reset form
       setAllergyType('food');
       setAllergenName('');
-      setSeverity('severe');
       setReactionDescription('');
     } else {
       setAllergies([]);
@@ -84,7 +80,6 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
       await patientAllergyService.createAllergy(patientRow.patientId, {
         allergyType,
         allergenName: allergenName.trim(),
-        severity,
         reactionDescription: reactionDescription.trim() || undefined,
       });
 
@@ -106,33 +101,6 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
     }
   };
 
-  // Cập nhật trạng thái của bản ghi (active / resolved / entered_in_error)
-  const handleUpdateStatus = async (allergyId: string, newStatus: AllergyStatus) => {
-    try {
-      await patientAllergyService.updateStatus(allergyId, newStatus);
-      if (onSuccess) onSuccess('Đã cập nhật trạng thái dị ứng thành công!');
-      fetchAllergies();
-    } catch (err: any) {
-      console.error('Lỗi khi đổi trạng thái dị ứng:', err);
-      if (onError) onError(err.message || 'Không thể đổi trạng thái dị ứng');
-    }
-  };
-
-  const getSeverityBadge = (sev?: string) => {
-    switch (sev) {
-      case 'life_threatening':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">🔥 Nguy hiểm tính mạng</span>;
-      case 'severe':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">⚠️ Nặng</span>;
-      case 'moderate':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">🟡 Trung bình</span>;
-      case 'mild':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">🟢 Nhẹ</span>;
-      default:
-        return sev ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{sev}</span> : null;
-    }
-  };
-
   const getTypeBadge = (type: AllergyType) => {
     switch (type) {
       case 'drug':
@@ -143,19 +111,6 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">Môi trường</span>;
       default:
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">Tác nhân khác</span>;
-    }
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'active':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-300">Đang hiệu lực</span>;
-      case 'resolved':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">Đã khỏi</span>;
-      case 'entered_in_error':
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200">Ghi nhận nhầm</span>;
-      default:
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">{status}</span>;
     }
   };
 
@@ -258,27 +213,10 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
               />
             </div>
 
-            {/* 3. Dropdown Chọn Mức độ */}
-            <div className="space-y-1">
+            {/* 3. Input Ghi nội dung phản ứng */}
+            <div className="space-y-1 sm:col-span-2">
               <label className="font-bold text-slate-800 text-[11px] block">
-                3. Mức độ nghiêm trọng:
-              </label>
-              <select
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value as AllergySeverity)}
-                className="w-full p-2.5 bg-white rounded-xl border border-slate-200 font-bold outline-none focus:border-rose-500 text-xs text-slate-900 cursor-pointer"
-              >
-                <option value="severe">Nặng</option>
-                <option value="moderate">Trung bình</option>
-                <option value="mild">Nhẹ</option>
-                <option value="life_threatening">Nguy hiểm tính mạng</option>
-              </select>
-            </div>
-
-            {/* 4. Input Ghi nội dung phản ứng */}
-            <div className="space-y-1">
-              <label className="font-bold text-slate-800 text-[11px] block">
-                4. Nội dung phản ứng:
+                3. Nội dung phản ứng:
               </label>
               <input
                 type="text"
@@ -328,45 +266,12 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
                 return (
                   <div
                     key={item.allergyId}
-                    className={`p-3 rounded-2xl border transition-all space-y-2 ${
-                      item.status === 'entered_in_error'
-                        ? 'bg-slate-100 border-slate-200 opacity-60'
-                        : item.status === 'resolved'
-                        ? 'bg-emerald-50/50 border-emerald-200'
-                        : 'bg-white border-slate-200 shadow-2xs'
-                    }`}
+                    className="p-3 rounded-2xl border transition-all space-y-2 bg-white border-slate-200 shadow-2xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        {getStatusBadge(item.status)}
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {new Date(item.recordedAt).toLocaleString('vi-VN')}
-                        </span>
-                      </div>
-
-                      {/* Đổi trạng thái */}
-                      <div className="flex items-center gap-1.5">
-                        {item.status === 'active' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(item.allergyId, 'resolved')}
-                            className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[10px] rounded-lg border border-emerald-200 cursor-pointer transition"
-                            title="Đánh dấu bệnh nhân đã hết dị ứng"
-                          >
-                            Đã khỏi
-                          </button>
-                        )}
-                        {item.status !== 'entered_in_error' && (
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateStatus(item.allergyId, 'entered_in_error')}
-                            className="px-2 py-1 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 font-bold text-[10px] rounded-lg border border-slate-200 hover:border-rose-200 cursor-pointer transition"
-                            title="Đánh dấu ghi nhầm dữ liệu"
-                          >
-                            Ghi nhầm
-                          </button>
-                        )}
-                      </div>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        {new Date(item.recordedAt).toLocaleString('vi-VN')}
+                      </span>
                     </div>
 
                     {/* Hiển thị chi tiết từng mục dị ứng đã bóc tách */}
@@ -385,7 +290,6 @@ export const NurseAllergyModal: React.FC<NurseAllergyModalProps> = ({
                                   {p.name}
                                 </span>
                               </div>
-                              {getSeverityBadge(p.severity)}
                             </div>
 
                             {p.reaction && (

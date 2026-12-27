@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Calendar as CalendarIcon,
@@ -20,13 +20,60 @@ import {
   Plus,
   X,
   AlertCircle,
-  HeartPulse,
 } from 'lucide-react';
 import { doctorService, type DepartmentResponse, type DoctorResponse } from '../../services/doctor/doctor.service';
-import { appointmentService, type AppointmentSlotResponse, type AppointmentItem } from '../../services/appointment/appointment.service';
+import {
+  appointmentService,
+  type AppointmentSlotResponse,
+  type OnlineBookingResponse,
+  type PrepayQr,
+} from '../../services/appointment/appointment.service';
+import { formatVietnameseName } from '../../utils/name.utils';
+import { PrepayQrPanel } from '../common/PrepayQrPanel';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getLocalDateString, isSlotPassed } from '../../utils/booking.utils';
+
+const PENDING_BOOKING_STORAGE_KEY = 'guest_pending_booking';
+const PENDING_BOOKING_TTL_MS = 30 * 60 * 1000;
+
+interface SavedPendingBooking {
+  booking: OnlineBookingResponse;
+  createdAt: number;
+  labels: {
+    patientLabel: string;
+    doctorLabel: string;
+    slotLabel: string;
+  };
+}
+
+function readSavedPendingBooking(): SavedPendingBooking | null {
+  try {
+    const raw = localStorage.getItem(PENDING_BOOKING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedPendingBooking;
+    if (!parsed?.booking?.appointmentId || !parsed?.createdAt) {
+      localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+      return null;
+    }
+    if (Date.now() - parsed.createdAt >= PENDING_BOOKING_TTL_MS) {
+      localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+    return null;
+  }
+}
+
+function clearSavedPendingBooking(): void {
+  try {
+    localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+  } catch {
+    // Bỏ qua lỗi storage (vd: private mode)
+  }
+}
 
 export const BookingForm = () => {
   const location = useLocation();
@@ -53,15 +100,23 @@ export const BookingForm = () => {
   // Guest Patient Info State (No login required)
   const [fullName, setFullName] = useState<string>('');
   const [phoneNumber, setPhoneNumber] = useState<string>('');
+  const [identityNumber, setIdentityNumber] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [dateOfBirth, setDateOfBirth] = useState<string>('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
-  const verifyMethod = 'email' as const;
 
-  // OTP Step State
-  const [step, setStep] = useState<'form' | 'otp' | 'success'>('form');
-  const [otp, setOtp] = useState<string>('');
-  const [otpNotice, setOtpNotice] = useState<string>('');
+  // Step State: form -> otp -> payment (QR prepay)
+  const [step, setStep] = useState<'form' | 'otp' | 'payment'>('form');
+
+  // Guest Email OTP State
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const otpCode = otpDigits.join('');
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const [otpTargetEmail, setOtpTargetEmail] = useState<string>('');
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState<boolean>(false);
+  const [isResendingOtp, setIsResendingOtp] = useState<boolean>(false);
   const [resendCooldown, setResendCooldown] = useState<number>(0);
 
   // Loading & Error States
@@ -69,16 +124,35 @@ export const BookingForm = () => {
   const [loadingSlots, setLoadingSlots] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
-  const [successBooking, setSuccessBooking] = useState<AppointmentItem | null>(null);
+  const [createdBooking, setCreatedBooking] = useState<OnlineBookingResponse | null>(null);
+  const [savedLabels, setSavedLabels] = useState<SavedPendingBooking['labels'] | null>(null);
 
-  // Resend cooldown timer
+  // Tự động focus vào ô OTP đầu tiên khi chuyển sang bước nhập OTP
+  useEffect(() => {
+    if (step === 'otp') {
+      const timer = setTimeout(() => otpInputRefs.current[0]?.focus(), 100);
+      return () => clearTimeout(timer);
+    }
+  }, [step]);
+
+  // Đếm ngược thời gian chờ gửi lại OTP
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = setInterval(() => {
-      setResendCooldown((prev) => prev - 1);
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(timer);
   }, [resendCooldown]);
+
+  // Khôi phục phiên thanh toán Guest nếu lỡ F5 hoặc đóng tab mở lại trong vòng 30 phút
+  useEffect(() => {
+    const saved = readSavedPendingBooking();
+    if (saved) {
+      setCreatedBooking(saved.booking);
+      setSavedLabels(saved.labels);
+      setStep('payment');
+    }
+  }, []);
 
 
 
@@ -95,7 +169,7 @@ export const BookingForm = () => {
           if (stateDoctorId && activeDocs.some((d) => d.doctorId === stateDoctorId)) {
             setSelectedDoctorId(stateDoctorId);
           } else {
-            setSelectedDoctorId(activeDocs[0].doctorId);
+            setSelectedDoctorId('');
           }
         } else {
           setSelectedDoctorId('');
@@ -126,50 +200,85 @@ export const BookingForm = () => {
 
 
 
-  // Load free slots when doctor or date changes
+  const loadSlotsForSelection = useCallback(
+    async (doctorId: string, date: string, docs: DoctorResponse[]) => {
+      if (!date || (!doctorId && docs.length === 0)) {
+        return [] as AppointmentSlotResponse[];
+      }
+      if (doctorId) {
+        const freeSlots = await appointmentService.getFreeSlots(doctorId, date);
+        return Array.isArray(freeSlots) ? freeSlots : [];
+      }
+      return appointmentService.getAggregatedFreeSlots(
+        docs.map((d) => d.doctorId),
+        date,
+      );
+    },
+    [],
+  );
+
+  // Load free slots when doctor, date, or active doctor list changes
   useEffect(() => {
-    if (!selectedDoctorId || !selectedDate) {
+    if (!selectedDate || (!selectedDoctorId && filteredDoctors.length === 0)) {
       setSlots([]);
       setSelectedSlotId('');
       return;
     }
 
+    let cancelled = false;
     const fetchSlots = async () => {
       try {
         setLoadingSlots(true);
         setSelectedSlotId('');
-        const freeSlots = await appointmentService.getFreeSlots(selectedDoctorId, selectedDate);
-        setSlots(Array.isArray(freeSlots) ? freeSlots : []);
+        const freeSlots = await loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors);
+        if (!cancelled) {
+          setSlots(freeSlots);
+        }
       } catch (err) {
-        setSlots([]);
-        setSelectedSlotId('');
+        if (!cancelled) {
+          setSlots([]);
+          setSelectedSlotId('');
+        }
       } finally {
-        setLoadingSlots(false);
+        if (!cancelled) {
+          setLoadingSlots(false);
+        }
       }
     };
 
     fetchSlots();
-  }, [selectedDoctorId, selectedDate]);
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDoctorId, selectedDate, filteredDoctors, loadSlotsForSelection]);
 
   // Form Validation
   const validateForm = () => {
     const newErrors: { [key: string]: string } = {};
 
     if (!fullName.trim()) newErrors.fullName = 'Vui lòng nhập họ và tên';
-    if (!dateOfBirth) newErrors.dateOfBirth = 'Vui lòng chọn ngày sinh';
+    if (!identityNumber.trim()) {
+      newErrors.identityNumber = 'Vui lòng nhập số CCCD/CMND';
+    } else if (!/^[0-9A-Za-z]{9,20}$/.test(identityNumber.trim())) {
+      newErrors.identityNumber = 'Số CCCD/CMND không hợp lệ (9-20 ký tự)';
+    }
+    if (!dateOfBirth) {
+      newErrors.dateOfBirth = 'Vui lòng chọn ngày sinh';
+    } else if (dateOfBirth > getLocalDateString()) {
+      newErrors.dateOfBirth = 'Ngày sinh không được ở tương lai';
+    }
     if (!phoneNumber.trim()) {
       newErrors.phoneNumber = 'Vui lòng nhập số điện thoại';
-    } else if (!/^[0-9]{9,11}$/.test(phoneNumber.trim())) {
-      newErrors.phoneNumber = 'Số điện thoại không hợp lệ (9-11 chữ số)';
+    } else if (!/^(0|\+84)[0-9]{8,10}$/.test(phoneNumber.trim())) {
+      newErrors.phoneNumber = 'Số điện thoại không đúng định dạng Việt Nam';
     }
 
     if (!email.trim()) {
-      newErrors.email = 'Vui lòng nhập địa chỉ email';
+      newErrors.email = 'Vui lòng nhập địa chỉ email để nhận mã OTP, hóa đơn và giấy hẹn';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       newErrors.email = 'Địa chỉ email không đúng định dạng';
     }
 
-    if (!selectedDoctorId) newErrors.selectedDoctorId = 'Vui lòng chọn bác sĩ khám';
     if (!selectedSlotId) {
       newErrors.selectedSlotId = 'Vui lòng chọn khung giờ khám còn trống';
     } else {
@@ -183,8 +292,93 @@ export const BookingForm = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  // Step 1: Submit Form -> Call Request OTP
-  const handleRequestOtpSubmit = async (e: React.FormEvent) => {
+  const resetOtpDigits = () => setOtpDigits(['', '', '', '', '', '']);
+
+  const handleOtpDigitChange = (index: number, rawValue: string) => {
+    const digits = rawValue.replace(/\D/g, '');
+    if (otpError) setOtpError(null);
+
+    if (!digits) {
+      setOtpDigits((prev) => {
+        const next = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    setOtpDigits((prev) => {
+      const next = [...prev];
+      if (digits.length === 1) {
+        next[index] = digits;
+      } else {
+        for (let i = 0; i < digits.length && index + i < 6; i++) {
+          next[index + i] = digits[i];
+        }
+      }
+      return next;
+    });
+
+    const nextIndex = Math.min(index + digits.length, 5);
+    otpInputRefs.current[nextIndex]?.focus();
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace') {
+      if (otpDigits[index]) {
+        e.preventDefault();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        e.preventDefault();
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        otpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      e.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    if (otpError) setOtpError(null);
+
+    const next = ['', '', '', '', '', ''];
+    for (let i = 0; i < pasted.length; i++) {
+      next[i] = pasted[i];
+    }
+    setOtpDigits(next);
+    otpInputRefs.current[Math.min(pasted.length, 5)]?.focus();
+  };
+
+  const buildGuestBookingPayload = () => ({
+    fullName: fullName.trim(),
+    phoneNumber: phoneNumber.trim(),
+    identityNumber: identityNumber.trim(),
+    email: email.trim(),
+    dateOfBirth,
+    gender,
+    ...(selectedDoctorId ? { doctorId: selectedDoctorId } : {}),
+    slotId: selectedSlotId,
+    reasonForVisit: reasonForVisit.trim() || 'Chưa điền',
+    priority: 'normal' as const,
+  });
+
+  // Step 1: Submit Form -> Request Email OTP
+  const handleGuestBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateForm()) return;
 
@@ -192,75 +386,139 @@ export const BookingForm = () => {
       setIsSubmitting(true);
       setErrors({});
 
-      const res = await appointmentService.guestRequestOtp({
-        fullName: fullName.trim(),
-        phoneNumber: phoneNumber.trim(),
-        email: email.trim(),
-        dateOfBirth,
-        gender,
-        doctorId: selectedDoctorId,
-        slotId: selectedSlotId,
-        reasonForVisit: reasonForVisit.trim() || undefined,
-        priority: 'normal',
-        verifyMethod,
-      });
+      const res = await appointmentService.guestRequestOtp(buildGuestBookingPayload());
 
-      setOtpNotice(res?.message || `Mã OTP đã được gửi đến ${verifyMethod === 'email' ? email : phoneNumber}`);
+      setOtpTargetEmail(res.email || email.trim());
+      resetOtpDigits();
+      setOtpError(null);
+      setOtpNotice(res.message || `Đã gửi mã OTP xác thực tới email ${email.trim()}`);
       setResendCooldown(60);
       setStep('otp');
     } catch (err: any) {
-      setErrors({ submit: err?.message || 'Không thể gửi yêu cầu đặt lịch. Vui lòng kiểm tra lại thông tin.' });
+      const msgLower = String(err?.message || '').toLowerCase();
+      const isSlotConflict =
+        (err?.status === 409 && !msgLower.includes('cccd')) ||
+        msgLower.includes('đầy') ||
+        msgLower.includes('đã được đặt');
+      if (isSlotConflict && selectedDate) {
+        setSelectedSlotId('');
+        loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors)
+          .then((s) => setSlots(s))
+          .catch(() => {});
+      }
+      setErrors({ submit: err?.message || 'Không thể gửi mã OTP đặt lịch. Vui lòng kiểm tra lại thông tin.' });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // Step 2: Verify OTP
-  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+  // Step 2: Verify Email OTP -> Create pending appointment, invoice & PayOS QR
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!otp || otp.trim().length !== 6) {
-      setErrors({ otp: 'Vui lòng nhập mã OTP gồm đúng 6 chữ số' });
+    const cleanedOtp = otpCode.trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setOtpError('Vui lòng nhập đúng 6 chữ số mã OTP.');
       return;
     }
 
     try {
-      setIsSubmitting(true);
-      setErrors({});
+      setIsVerifyingOtp(true);
+      setOtpError(null);
 
       const res = await appointmentService.guestVerifyOtp({
         phoneNumber: phoneNumber.trim(),
-        otp: otp.trim(),
+        otp: cleanedOtp,
         email: email.trim(),
       });
 
-      setSuccessBooking(res);
-      setStep('success');
-    } catch (err: any) {
-      const isConflict =
-        err?.status === 409 ||
-        err?.message?.toLowerCase()?.includes('đầy') ||
-        err?.message?.toLowerCase()?.includes('đã được đặt');
-      if (isConflict && selectedDoctorId && selectedDate) {
-        setSelectedSlotId('');
-        appointmentService
-          .getFreeSlots(selectedDoctorId, selectedDate)
-          .then((s) => setSlots(Array.isArray(s) ? s : []))
-          .catch(() => { });
+      const doctorObj = filteredDoctors.find((d) => d.doctorId === selectedDoctorId);
+      const slotObj = slots.find((s) => s.slotId === selectedSlotId);
+      const labels: SavedPendingBooking['labels'] = {
+        patientLabel: `${fullName.trim()} (${phoneNumber.trim()})`,
+        doctorLabel: doctorObj ? doctorObj.fullName : 'Hệ thống tự điều phối',
+        slotLabel: slotObj
+          ? `${new Date(slotObj.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(slotObj.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
+          : selectedDate,
+      };
+      try {
+        localStorage.setItem(
+          PENDING_BOOKING_STORAGE_KEY,
+          JSON.stringify({ booking: res, createdAt: Date.now(), labels } satisfies SavedPendingBooking),
+        );
+      } catch {
+        // Bỏ qua nếu trình duyệt chặn storage
       }
-      setErrors({ otp: err?.message || 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.' });
+
+      setSavedLabels(labels);
+      setCreatedBooking(res);
+      resetOtpDigits();
+      setOtpNotice(null);
+      setStep('payment');
+    } catch (err: any) {
+      const msgLower = String(err?.message || '').toLowerCase();
+      const isSlotConflict =
+        err?.status === 409 ||
+        msgLower.includes('đầy') ||
+        msgLower.includes('đã được đặt');
+      if (isSlotConflict && selectedDate) {
+        setSelectedSlotId('');
+        loadSlotsForSelection(selectedDoctorId, selectedDate, filteredDoctors)
+          .then((s) => setSlots(s))
+          .catch(() => {});
+      }
+      setOtpError(err?.message || 'Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.');
     } finally {
-      setIsSubmitting(false);
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  // Resend Email OTP
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || isResendingOtp) return;
+    try {
+      setIsResendingOtp(true);
+      setOtpError(null);
+      const res = await appointmentService.guestRequestOtp(buildGuestBookingPayload());
+      setOtpTargetEmail(res.email || email.trim());
+      resetOtpDigits();
+      setOtpNotice(res.message || `Đã gửi lại mã OTP tới email ${email.trim()}`);
+      setResendCooldown(60);
+    } catch (err: any) {
+      setOtpError(err?.message || 'Không thể gửi lại mã OTP. Vui lòng thử lại sau ít phút.');
+    } finally {
+      setIsResendingOtp(false);
     }
   };
 
   const handleReset = () => {
+    clearSavedPendingBooking();
+    setSavedLabels(null);
     setStep('form');
-    setOtp('');
-    setSuccessBooking(null);
+    setCreatedBooking(null);
     setErrors({});
+    resetOtpDigits();
+    setOtpTargetEmail('');
+    setOtpError(null);
+    setOtpNotice(null);
+    setResendCooldown(0);
     setReasonForVisit('');
     setSelectedSlotId('');
   };
+
+  const handlePaymentUpdated = useCallback((freshQr: PrepayQr) => {
+    const saved = readSavedPendingBooking();
+    if (!saved) return;
+    const updatedBooking = { ...saved.booking, payment: freshQr };
+    try {
+      localStorage.setItem(
+        PENDING_BOOKING_STORAGE_KEY,
+        JSON.stringify({ ...saved, booking: updatedBooking } satisfies SavedPendingBooking),
+      );
+    } catch {
+      // Bỏ qua lỗi storage
+    }
+    setCreatedBooking(updatedBooking);
+  }, []);
 
   const currentDept = departments.find((d) => d.departmentId === selectedDeptId);
   const currentDoctor = filteredDoctors.find((d) => d.doctorId === selectedDoctorId);
@@ -293,7 +551,7 @@ export const BookingForm = () => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                onSubmit={handleRequestOtpSubmit}
+                onSubmit={handleGuestBookingSubmit}
                 className="p-6 space-y-4 flex flex-col"
               >
                 {isLoggedIn && (
@@ -326,7 +584,7 @@ export const BookingForm = () => {
                     * 1. Thông tin người đăng ký (Không cần đăng nhập)
                   </span>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
                     <div>
                       <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">Họ và tên *</label>
                       <input
@@ -334,6 +592,7 @@ export const BookingForm = () => {
                         placeholder="Nguyễn Văn A"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
+                        onBlur={(e) => setFullName(formatVietnameseName(e.target.value))}
                         className={`w-full bg-white text-slate-800 font-semibold py-2 px-3 rounded-lg text-xs outline-none border ${errors.fullName ? 'border-yellow-400' : 'border-transparent'
                           }`}
                       />
@@ -353,9 +612,9 @@ export const BookingForm = () => {
                       {errors.phoneNumber && <span className="text-[10px] text-yellow-300 block mt-0.5">{errors.phoneNumber}</span>}
                     </div>
 
-                    <div className="md:col-span-2">
-                      <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
-                        Email nhận thông báo *
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1 truncate" title="Email nhận mã OTP, hóa đơn & giấy hẹn">
+                        Email nhận OTP &amp; giấy hẹn *
                       </label>
                       <input
                         type="email"
@@ -366,6 +625,21 @@ export const BookingForm = () => {
                           }`}
                       />
                       {errors.email && <span className="text-[10px] text-yellow-300 block mt-0.5">{errors.email}</span>}
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
+                        Số CCCD / CMND *
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="079090001234"
+                        value={identityNumber}
+                        onChange={(e) => setIdentityNumber(e.target.value)}
+                        className={`w-full bg-white text-slate-800 font-semibold py-2 px-3 rounded-lg text-xs outline-none border ${errors.identityNumber ? 'border-yellow-400' : 'border-transparent'
+                          }`}
+                      />
+                      {errors.identityNumber && <span className="text-[10px] text-yellow-300 block mt-0.5">{errors.identityNumber}</span>}
                     </div>
 
                     <div>
@@ -398,36 +672,30 @@ export const BookingForm = () => {
                 {/* KHUNG 2: VẤN ĐỀ SỨC KHỎE CẦN KHÁM */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-2.5">
                   <span className="font-bold text-blue-100 uppercase tracking-wider block text-[11px]">
-                    * 2. Vấn đề sức khỏe cần khám
+                    2. Vấn đề sức khỏe cần khám (Không bắt buộc)
                   </span>
 
                   <textarea
                     placeholder="Mô tả triệu chứng hoặc lý do khám... (VD: Đau tức ngực trái, khó thở khi gắng sức, hồi hộp tim đập nhanh, tăng huyết áp...)"
                     rows={2.5}
+                    maxLength={255}
                     value={reasonForVisit}
                     onChange={(e) => setReasonForVisit(e.target.value)}
                     className="w-full bg-white text-slate-800 font-semibold p-3 rounded-lg text-xs outline-none resize-none focus:ring-2 focus:ring-yellow-400"
                   />
-
-                  {/* Triệu chứng tim mạch thường gặp */}
-                  <div className="flex items-start gap-1.5 text-[10.5px] text-blue-100/90 bg-blue-950/40 rounded-lg px-2.5 py-1.5 border border-blue-400/20 leading-relaxed">
-                    <HeartPulse className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
-                    <div>
-                      <span className="font-bold text-rose-300">Triệu chứng tim mạch gợi ý: </span>
-                      Đau thắt ngực, khó thở khi nằm/gắng sức, hồi hộp đánh trống ngực, phù chân, tăng huyết áp, tái khám sau can thiệp.
-                    </div>
-                  </div>
                 </div>
 
                 {/* KHUNG 3: CHỌN BÁC SĨ TIM MẠCH & KHUNG GIỜ */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3 font-sans">
                   <span className="font-bold text-blue-100 uppercase tracking-wider block text-[11px]">
-                    * 3. Bác sĩ phụ trách & Lịch khám
+                    3. Bác sĩ phụ trách & Lịch khám
                   </span>
 
                   {/* Bác sĩ Tim mạch */}
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">Bác sĩ Tim Mạch phụ trách *</label>
+                    <label className="block text-[10px] font-bold uppercase text-blue-100 mb-1">
+                      Bác sĩ Tim Mạch phụ trách (Không bắt buộc)
+                    </label>
                     <div className="relative">
                       <select
                         value={selectedDoctorId}
@@ -438,11 +706,14 @@ export const BookingForm = () => {
                         {filteredDoctors.length === 0 ? (
                           <option value="">Chưa có bác sĩ thuộc khoa này</option>
                         ) : (
-                          filteredDoctors.map((doc) => (
-                            <option key={doc.doctorId} value={doc.doctorId}>
-                              {doc.fullName}
-                            </option>
-                          ))
+                          <>
+                            <option value="">Không chọn bác sĩ (Hệ thống tự điều phối)</option>
+                            {filteredDoctors.map((doc) => (
+                              <option key={doc.doctorId} value={doc.doctorId}>
+                                {doc.fullName}
+                              </option>
+                            ))}
+                          </>
                         )}
                       </select>
                       <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -531,7 +802,7 @@ export const BookingForm = () => {
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4 text-yellow-400" />
-                        <span>Nhận mã OTP xác nhận đăng ký →</span>
+                        <span>Nhận mã OTP xác thực →</span>
                       </>
                     )}
                   </button>
@@ -539,154 +810,141 @@ export const BookingForm = () => {
               </motion.form>
             )}
 
-            {/* STEP 2: ENTER OTP */}
+            {/* STEP 2: EMAIL OTP VERIFICATION */}
             {step === 'otp' && (
               <motion.form
                 key="otp-step"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                onSubmit={handleVerifyOtpSubmit}
-                className="p-6 space-y-6 flex flex-col text-center"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                onSubmit={handleVerifyOtp}
+                className="p-6 space-y-5 flex flex-col"
               >
-                <div className="w-14 h-14 bg-white/10 rounded-full flex items-center justify-center mx-auto border border-white/20">
-                  <KeyRound className="w-7 h-7 text-yellow-400" />
-                </div>
-
-                <div className="space-y-1.5">
-                  <h4 className="text-lg font-bold text-white uppercase tracking-tight">Xác thực mã OTP</h4>
-                  <p className="text-xs text-blue-100 max-w-sm mx-auto leading-relaxed">
-                    {otpNotice}
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 rounded-full bg-white/10 border border-white/20 text-yellow-300 flex items-center justify-center mx-auto">
+                    <KeyRound className="w-6 h-6" />
+                  </div>
+                  <h4 className="text-base font-bold uppercase tracking-wide text-white">
+                    Xác thực mã OTP qua Email
+                  </h4>
+                  <p className="text-xs text-blue-100 leading-relaxed">
+                    Mã xác thực gồm 6 chữ số đã được gửi tới{' '}
+                    <strong className="text-yellow-300 break-all">{otpTargetEmail || email}</strong>.
+                    Vui lòng kiểm tra hộp thư (kể cả thư rác/Spam) để hoàn tất đặt lịch.
                   </p>
                 </div>
 
-                <div className="bg-white/10 p-5 rounded-2xl border border-white/15 space-y-4 max-w-xs mx-auto w-full">
-                  <input
-                    type="text"
-                    maxLength={6}
-                    placeholder="123456"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-full text-center tracking-[0.5em] font-mono text-2xl font-black bg-white text-slate-900 py-3 rounded-xl outline-none focus:ring-4 focus:ring-yellow-400/40"
-                  />
+                {otpNotice && !otpError && (
+                  <div className="p-3 bg-emerald-400/15 border border-emerald-300/30 rounded-xl flex items-center gap-2 text-emerald-100 text-xs">
+                    <Mail className="w-4 h-4 text-emerald-300 shrink-0" />
+                    <span>{otpNotice}</span>
+                  </div>
+                )}
 
-                  {errors.otp && (
-                    <span className="text-xs text-yellow-300 font-semibold block">{errors.otp}</span>
-                  )}
+                {otpError && (
+                  <div className="p-3 bg-yellow-400/20 border border-yellow-300/40 rounded-xl flex items-center gap-2 text-yellow-200 text-xs">
+                    <ShieldAlert className="w-4 h-4 text-yellow-300 shrink-0" />
+                    <span>{otpError}</span>
+                  </div>
+                )}
 
+                <div className="bg-white/5 p-4 rounded-xl border border-white/10 space-y-3">
+                  <label className="block text-[10px] font-bold uppercase text-blue-100 text-center tracking-wider">
+                    Nhập mã OTP (6 chữ số)
+                  </label>
+                  <div className="grid grid-cols-6 gap-2 max-w-[320px] mx-auto">
+                    {otpDigits.map((digit, index) => (
+                      <input
+                        key={index}
+                        ref={(el) => {
+                          otpInputRefs.current[index] = el;
+                        }}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                        maxLength={6}
+                        aria-label={`Chữ số OTP thứ ${index + 1}`}
+                        value={digit}
+                        onChange={(e) => handleOtpDigitChange(index, e.target.value)}
+                        onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                        onPaste={handleOtpPaste}
+                        onFocus={(e) => e.target.select()}
+                        className="w-full aspect-square bg-white text-slate-900 font-mono font-bold text-center text-xl sm:text-2xl rounded-xl outline-none border-2 border-transparent focus:border-yellow-400 focus:ring-2 focus:ring-yellow-400/50 transition-all shadow-xs"
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-blue-100/90 pt-1">
+                    <span>SĐT đăng ký: <strong className="text-white">{phoneNumber}</strong></span>
+                    <button
+                      type="button"
+                      onClick={handleResendOtp}
+                      disabled={resendCooldown > 0 || isResendingOtp}
+                      className="inline-flex items-center gap-1 font-bold text-yellow-300 hover:text-yellow-200 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isResendingOtp ? 'animate-spin' : ''}`} />
+                      <span>
+                        {resendCooldown > 0 ? `Gửi lại sau ${resendCooldown}s` : 'Gửi lại mã OTP'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 pt-1">
                   <button
                     type="submit"
-                    disabled={isSubmitting || otp.length !== 6}
-                    className="w-full bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-black py-3 rounded-xl uppercase tracking-wider text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                    disabled={isVerifyingOtp || otpCode.length !== 6}
+                    className="w-full bg-[#0b3c8f] hover:bg-[#072a6b] text-white font-bold py-3.5 rounded-xl uppercase tracking-wider shadow-md hover:shadow-lg transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 border border-blue-500/20 text-xs md:text-sm disabled:opacity-50"
                   >
-                    {isSubmitting ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-blue-950" />
+                    {isVerifyingOtp ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
-                      <span>Xác nhận & Hoàn tất đặt lịch</span>
+                      <>
+                        <ShieldCheck className="w-4 h-4 text-yellow-400" />
+                        <span>Xác nhận OTP &amp; Tạo mã thanh toán QR</span>
+                      </>
                     )}
                   </button>
-                </div>
 
-                <div className="flex items-center justify-between text-xs text-blue-100 pt-2">
                   <button
                     type="button"
-                    onClick={() => setStep('form')}
-                    className="hover:underline font-semibold text-white cursor-pointer"
+                    onClick={() => {
+                      setOtpError(null);
+                      setOtpNotice(null);
+                      setStep('form');
+                    }}
+                    disabled={isVerifyingOtp}
+                    className="w-full py-2.5 rounded-xl text-xs font-semibold text-blue-100 hover:text-white hover:bg-white/10 border border-white/15 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    ← Quay lại sửa thông tin
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRequestOtpSubmit}
-                    disabled={isSubmitting || resendCooldown > 0}
-                    className="hover:underline font-semibold text-yellow-300 flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:no-underline"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${resendCooldown > 0 ? 'animate-spin' : ''}`} />
-                    {resendCooldown > 0 ? `Gửi lại mã (${resendCooldown}s)` : 'Gửi lại mã'}
+                    ← Quay lại chỉnh sửa thông tin
                   </button>
                 </div>
-                <p className="text-[10px] text-blue-200/80 text-center mt-2">
-                  (Mã OTP có thời hạn sử dụng trong 5 phút. Vui lòng không chia sẻ mã này cho người khác.)
-                </p>
               </motion.form>
             )}
 
-            {/* STEP 3: SUCCESS VIEW */}
-            {step === 'success' && successBooking && (
+            {/* STEP 3: PREPAY QR VIEW */}
+            {step === 'payment' && createdBooking && (
               <motion.div
-                key="success-step"
-                initial={{ opacity: 0, scale: 0.95 }}
+                key="payment-step"
+                initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0 }}
-                className="p-8 text-center space-y-5"
               >
-                <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto border border-white/20">
-                  <Check className="w-8 h-8 text-yellow-400 stroke-[3]" />
-                </div>
-
-                <div>
-                  <h4 className="text-xl font-bold uppercase tracking-tight mb-1 text-white">Đăng ký khám thành công</h4>
-                  <p className="text-blue-100 text-xs max-w-sm mx-auto">
-                    Mã số lịch hẹn của bạn là:
-                    <strong className="text-yellow-400 font-mono text-xl block mt-1 tracking-wider">{successBooking.appointmentCode}</strong>
-                  </p>
-                </div>
-
-                <div className="space-y-2.5 text-left bg-white/10 p-5 rounded-2xl border border-white/15 text-xs text-blue-50">
-                  <div className="flex justify-between border-b border-white/10 pb-2">
-                    <span className="opacity-75">Khách hàng:</span>
-                    <span className="font-bold text-white">{fullName} ({phoneNumber})</span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/10 pb-2">
-                    <span className="opacity-75">Bác sĩ khám:</span>
-                    <span className="font-bold text-white">
-                      {currentDoctor ? currentDoctor.fullName : 'Bác sĩ trực khoa'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-b border-white/10 pb-2">
-                    <span className="opacity-75">Thời gian hẹn:</span>
-                    <span className="font-bold text-yellow-300">
-                      {currentSlot
-                        ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
-                        : selectedDate}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-0.5">
-                    <span className="opacity-75">Kênh xác thực:</span>
-                    <span className="font-bold text-white">
-                      {`Email (${email || '---'})`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Timeline hướng dẫn tiếp theo (Issue 25) */}
-                <div className="bg-black/15 p-4 rounded-2xl border border-white/10 space-y-2.5 text-left">
-                  <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider block">
-                    📋 Các bước tiếp theo:
-                  </span>
-                  <div className="space-y-2 text-[11px] text-blue-100">
-                    <div className="flex items-start gap-2">
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">1</span>
-                      <span><strong>Chờ tiếp đón xác nhận:</strong> Lễ tân sẽ gọi điện hoặc kiểm tra và xác nhận lịch hẹn của bạn.</span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">2</span>
-                      <span><strong>Đến quầy Lễ tân trước 15 phút:</strong> Đọc mã lịch hẹn <strong>{successBooking.appointmentCode}</strong>, đối chiếu CCCD và đo sinh hiệu.</span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <span className="w-4 h-4 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-[9px] shrink-0 mt-0.5">3</span>
-                      <span><strong>Nhận số thứ tự A:</strong> Nhận phiếu khám để vào phòng khám chuyên khoa tim mạch.</span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleReset}
-                  className="bg-white text-blue-900 font-bold px-8 py-3 rounded-full hover:bg-yellow-400 hover:text-blue-950 transition-all uppercase tracking-wider text-xs active:scale-95 shadow-md cursor-pointer inline-flex items-center gap-2"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Đăng ký lịch khám mới</span>
-                </button>
+                <PrepayQrPanel
+                  booking={createdBooking}
+                  patientLabel={savedLabels?.patientLabel ?? `${fullName} (${phoneNumber})`}
+                  doctorLabel={savedLabels?.doctorLabel ?? (currentDoctor ? currentDoctor.fullName : 'Bác sĩ trực khoa')}
+                  slotLabel={
+                    savedLabels?.slotLabel ??
+                    (currentSlot
+                      ? `${new Date(currentSlot.slotStartTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} - ${new Date(currentSlot.slotEndTime).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })}, ${new Date(selectedDate).toLocaleDateString('vi-VN')}`
+                      : selectedDate)
+                  }
+                  onPaymentSuccess={clearSavedPendingBooking}
+                  onPaymentUpdated={handlePaymentUpdated}
+                  onReset={handleReset}
+                  resetLabel="Đăng ký lịch khám mới"
+                  variant="dark"
+                />
               </motion.div>
             )}
           </AnimatePresence>

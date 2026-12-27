@@ -1,13 +1,12 @@
-import { PhoneCall, Calendar, FileText, Stethoscope, Microscope, HeartPulse } from 'lucide-react';
+import { Calendar, FileText, Droplets, Activity, HeartPulse } from 'lucide-react';
 import { BookingForm } from './BookingForm';
 
 const features = [
-  { icon: PhoneCall, label: "CẤP CỨU 24/7" },
   { icon: Calendar, label: "ĐẶT LỊCH KHÁM" },
+  { icon: HeartPulse, label: "KHÁM TIM MẠCH NGOẠI TRÚ" },
+  { icon: Droplets, label: "XÉT NGHIỆM MÁU" },
+  { icon: Activity, label: "ĐIỆN TÂM ĐỒ & SIÊU ÂM TIM" },
   { icon: FileText, label: "TRA CỨU KẾT QUẢ" },
-  { icon: Stethoscope, label: "CHUYÊN GIA" },
-  { icon: Microscope, label: "THIẾT BỊ TỐI TÂN" },
-  { icon: HeartPulse, label: "CHĂM SÓC CHUẨN" }
 ];
 
 export const SystemOverviewSection = () => {
@@ -27,15 +26,15 @@ export const SystemOverviewSection = () => {
 
             <div className="mb-8 text-center lg:text-left">
               <h2 className="text-3xl font-bold text-[#0d2a5c] uppercase mb-4 relative inline-block">
-                Hệ thống y tế hàng đầu
+                Chăm sóc tim mạch ngoại trú
                 <div className="absolute -bottom-2 left-0 w-24 h-1 bg-amber-500 rounded-full lg:left-0 left-1/2 lg:translate-x-0 -translate-x-1/2"></div>
               </h2>
               <p className="text-slate-500 mt-6 leading-relaxed">
-                Tự hào mang đến dịch vụ chăm sóc sức khỏe chất lượng cao, quy tụ đội ngũ chuyên gia đầu ngành, trang thiết bị tối tân và quy trình chuẩn quốc tế.
+                Thăm khám và theo dõi sức khỏe tim mạch, cùng các dịch vụ xét nghiệm và chẩn đoán cận lâm sàng cần thiết.
               </p>
             </div>
 
-            {/* Grid of 6 features */}
+            {/* Các dịch vụ chính */}
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {features.map((item, index) => {
                 const Icon = item.icon;

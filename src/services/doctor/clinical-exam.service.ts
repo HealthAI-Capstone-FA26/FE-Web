@@ -26,6 +26,8 @@ export interface ClinicalExaminationData {
   examinationFindings?: string; // mapped from auscultation or other findings
   clinicalNotes?: string | null;
   structuredFindings?: any;
+  status?: string;
+  completedAt?: string | null;
   examinedAt: string;
   createdAt?: string;
   doctor?: {
@@ -80,11 +82,10 @@ export interface CaseOverviewData {
   };
   allergies?: Array<{
     allergyId: string;
-    allergyType: 'drug' | 'food' | 'environmental' | 'other' | string;
-    allergenName: string;
-    severity: 'mild' | 'moderate' | 'severe' | 'life_threatening' | string;
+    allergyText?: string;
+    allergyType?: 'drug' | 'food' | 'environmental' | 'other' | string;
+    allergenName?: string;
     reactionDescription?: string;
-    status: string;
   }>;
   medicalHistories?: Array<{
     historyId: string;
@@ -167,7 +168,15 @@ export const clinicalExamService = {
     );
   },
 
-  // 4. POST /api/v1/doctor-examination/encounters/:encounterId/start
+  // 4. POST /api/v1/doctor-examination/encounters/:encounterId/clinical-examination/complete
+  async completeClinicalExamination(encounterId: string): Promise<ClinicalExaminationData> {
+    return apiFetch<ClinicalExaminationData>(
+      `/doctor-examination/encounters/${encounterId}/clinical-examination/complete`,
+      { method: 'POST' }
+    );
+  },
+
+  // 5. POST /api/v1/doctor-examination/encounters/:encounterId/start
   async startExamination(encounterId: string): Promise<any> {
     return apiFetch<any>(
       `/doctor-examination/encounters/${encounterId}/start`,

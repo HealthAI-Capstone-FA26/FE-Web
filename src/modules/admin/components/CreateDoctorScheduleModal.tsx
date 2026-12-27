@@ -168,8 +168,8 @@ export const CreateDoctorScheduleModal: React.FC<CreateDoctorScheduleModalProps>
     useState<Record<ScheduleSession, SessionTimeSetting>>(INITIAL_SESSION_TIMES);
 
   // Slot duration & max patients
-  const [slotDurationMins, setSlotDurationMins] = useState<number>(30);
-  const [maxPatientsPerSlot, setMaxPatientsPerSlot] = useState<number>(1);
+  const [slotDurationMins, setSlotDurationMins] = useState<number>(120);
+  const [maxPatientsPerSlot, setMaxPatientsPerSlot] = useState<number>(10);
 
   // Submitting & status states
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -187,8 +187,8 @@ export const CreateDoctorScheduleModal: React.FC<CreateDoctorScheduleModalProps>
       setWeekMondayDate(safeGetMonday(targetDate));
       setSelectedSessions(['morning']);
       setCustomSessionTimes(INITIAL_SESSION_TIMES);
-      setSlotDurationMins(30);
-      setMaxPatientsPerSlot(1);
+      setSlotDurationMins(120);
+      setMaxPatientsPerSlot(10);
       setFormError(null);
       setMode('single');
     }
@@ -649,9 +649,10 @@ export const CreateDoctorScheduleModal: React.FC<CreateDoctorScheduleModalProps>
               >
                 <option value={15}>15 phút / slot</option>
                 <option value={20}>20 phút / slot</option>
-                <option value={30}>30 phút / slot (Chuẩn)</option>
+                <option value={30}>30 phút / slot</option>
                 <option value={45}>45 phút / slot</option>
                 <option value={60}>60 phút / slot</option>
+                <option value={120}>120 phút / slot (Chuẩn)</option>
               </select>
             </div>
 
@@ -662,9 +663,11 @@ export const CreateDoctorScheduleModal: React.FC<CreateDoctorScheduleModalProps>
                 onChange={(e) => setMaxPatientsPerSlot(Number(e.target.value))}
                 className="w-full bg-slate-50 text-slate-900 p-2.5 rounded-xl border border-slate-200 outline-none focus:bg-white focus:border-blue-600 transition-all font-semibold text-xs cursor-pointer"
               >
-                <option value={1}>1 bệnh nhân / slot (Mặc định)</option>
+                <option value={1}>1 bệnh nhân / slot</option>
                 <option value={2}>2 bệnh nhân / slot</option>
                 <option value={3}>3 bệnh nhân / slot</option>
+                <option value={5}>5 bệnh nhân / slot</option>
+                <option value={10}>10 bệnh nhân / slot (Mặc định)</option>
               </select>
             </div>
           </div>

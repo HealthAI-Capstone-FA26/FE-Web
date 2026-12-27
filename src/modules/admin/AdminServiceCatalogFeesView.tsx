@@ -7,13 +7,10 @@ import {
   Building2,
   CheckCircle2,
   XCircle,
-  Edit3,
   Tag,
   AlertCircle,
   Loader2,
   X,
-  Save,
-  Check,
   Eye,
   Clock,
   Sparkles,
@@ -49,36 +46,14 @@ export const AdminServiceCatalogFeesView: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedModality, setSelectedModality] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
 
-  // Modal State for Edit Service
-  const [editingService, setEditingService] = useState<ServiceCatalogAdminItem | null>(null);
+  // Modal State for Detail Service
   const [detailService, setDetailService] = useState<ServiceCatalogAdminItem | null>(null);
-
-  // Form State for Edit
-  const [formData, setFormData] = useState<{
-    serviceName: string;
-    price: number | '';
-    preparationNote: string;
-    requiresFasting: boolean;
-    turnaroundMins: number | '';
-    isActive: boolean;
-  }>({
-    serviceName: '',
-    price: '',
-    preparationNote: '',
-    requiresFasting: false,
-    turnaroundMins: '',
-    isActive: true,
-  });
-
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [modalError, setModalError] = useState<string | null>(null);
 
   const fetchServices = async (isManualRefresh = false) => {
     try {
@@ -120,69 +95,6 @@ export const AdminServiceCatalogFeesView: React.FC = () => {
   useEffect(() => {
     fetchServices();
   }, []);
-
-  const handleOpenEditModal = (service: ServiceCatalogAdminItem) => {
-    setEditingService(service);
-    setFormData({
-      serviceName: service.serviceName,
-      price: service.price,
-      preparationNote: service.preparationNote || '',
-      requiresFasting: service.requiresFasting,
-      turnaroundMins: service.turnaroundMins ?? '',
-      isActive: service.isActive,
-    });
-    setModalError(null);
-  };
-
-  const handleCloseModal = () => {
-    setEditingService(null);
-    setModalError(null);
-  };
-
-  const handleSubmitEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingService) return;
-
-    if (!formData.serviceName.trim()) {
-      setModalError('Tên dịch vụ xét nghiệm không được để trống.');
-      return;
-    }
-    if (formData.price === '' || Number(formData.price) < 0) {
-      setModalError('Đơn giá dịch vụ phải lớn hơn hoặc bằng 0.');
-      return;
-    }
-
-    try {
-      setIsSubmitting(true);
-      setModalError(null);
-
-      // Cập nhật optimistic trên UI trước
-      setServices((prev) =>
-        prev.map((s) =>
-          s.serviceId === editingService.serviceId
-            ? {
-                ...s,
-                serviceName: formData.serviceName.trim(),
-                price: Number(formData.price),
-                preparationNote: formData.preparationNote.trim() || null,
-                requiresFasting: formData.requiresFasting,
-                turnaroundMins: formData.turnaroundMins === '' ? null : Number(formData.turnaroundMins),
-                isActive: formData.isActive,
-              }
-            : s
-        )
-      );
-
-      setSuccessMessage(`Đã cập nhật biểu phí cho dịch vụ [${editingService.serviceCode}] thành công!`);
-      setTimeout(() => setSuccessMessage(null), 4000);
-      handleCloseModal();
-    } catch (err: any) {
-      console.error('Lỗi khi cập nhật dịch vụ:', err);
-      setModalError(err?.message || 'Đã xảy ra lỗi khi lưu thông tin dịch vụ.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
 
   // Helper format VND
   const formatVND = (amount: number) => {
@@ -240,14 +152,6 @@ export const AdminServiceCatalogFeesView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Toast Alert Message */}
-      {successMessage && (
-        <div className="fixed top-5 right-5 z-[9999] flex items-center gap-3 px-5 py-3.5 bg-emerald-600 text-white rounded-2xl shadow-xl animate-in fade-in max-w-md">
-          <CheckCircle2 className="w-5 h-5 shrink-0" />
-          <span className="text-xs font-bold">{successMessage}</span>
-        </div>
-      )}
-
       {/* Thông báo banner */}
       <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 rounded-2xl p-6 text-white shadow-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="relative z-10 max-w-2xl">
@@ -259,7 +163,7 @@ export const AdminServiceCatalogFeesView: React.FC = () => {
             Quản Lý Biểu Phí Xét Nghiệm & CĐHA
           </h2>
           <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-            Thiết lập đơn giá cho các chỉ định cận lâm sàng (xét nghiệm máu, điện tâm đồ ECG, siêu âm tim, X-quang), điều chỉnh thời gian trả kết quả và lưu ý trước khi làm xét nghiệm.
+            Tra cứu đơn giá các chỉ định cận lâm sàng (xét nghiệm máu, điện tâm đồ ECG, siêu âm tim, X-quang), thời gian trả kết quả và lưu ý trước khi làm xét nghiệm.
           </p>
         </div>
 
@@ -464,14 +368,6 @@ export const AdminServiceCatalogFeesView: React.FC = () => {
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(service)}
-                          className="p-1.5 text-blue-600 hover:text-white bg-blue-50 hover:bg-blue-600 rounded-lg transition cursor-pointer"
-                          title="Chỉnh sửa đơn giá & thông tin"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
                       </div>
                     </td>
                   </tr>
@@ -481,148 +377,6 @@ export const AdminServiceCatalogFeesView: React.FC = () => {
           </div>
         )}
       </div>
-
-      {/* MODAL CHỈNH SỬA DỊCH VỤ CẬN LÂM SÀNG */}
-      {editingService && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-100 text-blue-700 rounded-xl">
-                  <Edit3 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    Chỉnh Sửa Biểu Phí & Dịch Vụ
-                  </h3>
-                  <p className="text-[11px] text-slate-500 font-mono">
-                    Mã dịch vụ: {editingService.serviceCode}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitEdit} className="p-6 space-y-4 overflow-y-auto">
-              {modalError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{modalError}</span>
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Tên dịch vụ cận lâm sàng *</label>
-                <input
-                  type="text"
-                  value={formData.serviceName}
-                  onChange={(e) => setFormData({ ...formData, serviceName: e.target.value })}
-                  placeholder="Nhập tên dịch vụ..."
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white transition"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Đơn giá áp dụng (VNĐ) *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    value={formData.price}
-                    onChange={(e) =>
-                      setFormData({ ...formData, price: e.target.value === '' ? '' : Number(e.target.value) })
-                    }
-                    placeholder="150000"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-blue-700 font-mono outline-none focus:border-blue-600 focus:bg-white transition"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Thời gian trả KQ (phút)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={formData.turnaroundMins}
-                    onChange={(e) =>
-                      setFormData({ ...formData, turnaroundMins: e.target.value === '' ? '' : Number(e.target.value) })
-                    }
-                    placeholder="Ví dụ: 120"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white transition"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">Lưu ý chuẩn bị bệnh nhân</label>
-                <textarea
-                  rows={2}
-                  value={formData.preparationNote}
-                  onChange={(e) => setFormData({ ...formData, preparationNote: e.target.value })}
-                  placeholder="Ví dụ: Nhịn ăn ít nhất 8 tiếng trước khi lấy máu..."
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:border-blue-600 focus:bg-white transition"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={formData.requiresFasting}
-                    onChange={(e) => setFormData({ ...formData, requiresFasting: e.target.checked })}
-                    className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 border-slate-300"
-                  />
-                  <span className="text-xs font-bold text-slate-700">Yêu cầu bệnh nhân nhịn ăn</span>
-                </label>
-
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={formData.isActive}
-                    onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300"
-                  />
-                  <span className="text-xs font-bold text-slate-700">Đang hoạt động</span>
-                </label>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  disabled={isSubmitting}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-                >
-                  Hủy Bỏ
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Đang lưu...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Save className="w-3.5 h-3.5" />
-                      <span>Lưu Thay Đổi</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* MODAL XEM CHI TIẾT DỊCH VỤ */}
       {detailService && (

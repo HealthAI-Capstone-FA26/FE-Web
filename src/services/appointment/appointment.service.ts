@@ -27,30 +27,144 @@ export interface CreateOnlineAppointmentPayload {
   patientId: string;
   relationship?: string;
   departmentId?: string;
-  doctorId: string;
+  doctorId?: string;
   slotId: string;
   reasonForVisit?: string;
   priority?: 'normal' | 'urgent' | 'emergency';
 }
 
-export interface GuestRequestOtpPayload {
+export interface OnlinePrepayInvoice {
+  invoiceId: string;
+  invoiceCode: string;
+  totalAmount: number;
+}
+
+export type PrepayQr =
+  | {
+      type: 'payos';
+      paymentId: string;
+      amount: number;
+      expiresAt: string;
+      checkoutUrl: string;
+      qrCode?: string;
+      accountNumber?: string;
+      accountName?: string;
+      bin?: string;
+      description: string;
+    }
+  | {
+      type: 'static';
+      amount: number;
+      bin: string;
+      accountNumber: string;
+      accountName: string;
+      description: string;
+      qrData: string;
+      qrImage?: string;
+    };
+
+export type OnlineBookingResponse = AppointmentItem & {
+  invoice?: OnlinePrepayInvoice;
+  payment?: PrepayQr | null;
+  accessToken?: string;
+};
+
+export interface GuestBookingPayload {
   phoneNumber: string;
-  email?: string;
+  email: string;
+  identityNumber: string;
   fullName: string;
   dateOfBirth: string;
   gender: 'male' | 'female' | 'other';
-  departmentId?: string;
-  doctorId: string;
+  doctorId?: string;
   slotId: string;
-  reasonForVisit?: string;
+  reasonForVisit: string;
   priority?: 'normal' | 'urgent' | 'emergency';
-  verifyMethod: 'email' | 'sms';
+}
+
+export interface GuestRequestOtpResponse {
+  message: string;
+  email: string;
 }
 
 export interface GuestVerifyOtpPayload {
   phoneNumber: string;
   otp: string;
   email?: string;
+}
+
+export interface GuestPaymentStatusResponse {
+  appointmentId: string;
+  appointmentCode: string;
+  appointmentStatus: string;
+  seatCounted: boolean;
+  invoiceId: string | null;
+  invoiceCode: string | null;
+  invoiceStatus: string | null;
+  paymentId: string | null;
+  paymentStatus: string | null;
+  paidAt: string | null;
+  paid: boolean;
+  confirmed: boolean;
+}
+
+export interface CheckInAppointmentPayload {
+  identityNumber: string;
+  phoneNumber: string;
+  counterNumber?: string;
+  reasonForVisit?: string;
+  symptoms?: string;
+  consents?: Array<{
+    policyId?: string;
+    policyType?: 'ai_assisted_analysis' | 'ai_model_training';
+    accepted?: boolean;
+    signatureType?: 'checkbox_click' | 'e_signature_draw' | 'otp_confirmed';
+    signatureDataUrl?: string;
+  }>;
+}
+
+export interface StuckPaymentItem {
+  appointmentId: string;
+  appointmentCode: string;
+  status: string;
+  appointmentDate?: string;
+  appointmentTime?: string;
+  reasonForVisit?: string;
+  paymentProofUrl?: string | null;
+  paymentProofNote?: string | null;
+  paymentProofUploadedAt?: string | null;
+  patient?: {
+    patientId?: string;
+    fullName?: string;
+    phoneNumber?: string;
+    identityNumber?: string;
+  } | null;
+  doctor?: {
+    doctorId?: string;
+    fullName?: string;
+    title?: string;
+  } | null;
+  slot?: {
+    slotId: string;
+    slotStartTime: string;
+    slotEndTime: string;
+    bookedCount?: number;
+    capacity?: number;
+    status?: string;
+  } | null;
+  invoices?: Array<{
+    invoiceId: string;
+    invoiceCode?: string;
+    totalAmount?: number;
+    status?: string;
+    payments?: Array<{
+      paymentId: string;
+      status: string;
+      amount?: number;
+      paidAt?: string;
+    }>;
+  }>;
+  pendingIntakeData?: Record<string, any> | null;
 }
 
 export interface SyncPatientPayload {
@@ -102,8 +216,7 @@ export interface AppointmentItem {
   status: 'pending' | 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
   patientId: string | null;
   suggestedPatientId?: string | null;
-  suggestedReason?: string | null;
-  doctorId: string;
+  doctorId?: string | null;
   departmentId: string;
   slotId?: string;
   bookedByUserId?: string;
@@ -113,6 +226,7 @@ export interface AppointmentItem {
   priority: string;
   cancelReason?: string;
   cancelledAt?: string;
+  pendingIntakeData?: Record<string, any> | null;
   createdAt: string;
   patient?: {
     patientId: string;
@@ -229,10 +343,51 @@ export const appointmentService = {
     });
   },
 
-  // Đặt lịch khám online
-  async createOnlineAppointment(payload: CreateOnlineAppointmentPayload): Promise<AppointmentItem> {
+  // Lấy danh sách Slot còn trống theo ngày khi KHÔNG chọn bác sĩ cụ thể:
+  // Gọi slot trống của tất cả bác sĩ đang hoạt động, gom theo khung giờ (slotStartTime - slotEndTime),
+  // cộng tổng chỗ còn trống và chọn slotId đại diện có nhiều chỗ trống nhất trong khung giờ đó.
+  async getAggregatedFreeSlots(doctorIds: string[], date: string): Promise<AppointmentSlotResponse[]> {
+    if (!doctorIds.length || !date) return [];
+    const results = await Promise.all(
+      doctorIds.map((id) => this.getFreeSlots(id, date).catch(() => [] as AppointmentSlotResponse[])),
+    );
+    const allSlots = results
+      .flat()
+      .filter((s) => s && s.status === 'free' && s.capacity - s.bookedCount > 0);
+
+    const byWindow = new Map<
+      string,
+      { best: AppointmentSlotResponse; bestRemaining: number; totalRemaining: number }
+    >();
+
+    for (const slot of allSlots) {
+      const key = `${slot.slotStartTime}|${slot.slotEndTime}`;
+      const remaining = Math.max(0, slot.capacity - slot.bookedCount);
+      const existing = byWindow.get(key);
+      if (!existing) {
+        byWindow.set(key, { best: slot, bestRemaining: remaining, totalRemaining: remaining });
+      } else {
+        existing.totalRemaining += remaining;
+        if (remaining > existing.bestRemaining) {
+          existing.best = slot;
+          existing.bestRemaining = remaining;
+        }
+      }
+    }
+
+    return Array.from(byWindow.values())
+      .map(({ best, totalRemaining }) => ({
+        ...best,
+        capacity: totalRemaining,
+        bookedCount: 0,
+      }))
+      .sort((a, b) => new Date(a.slotStartTime).getTime() - new Date(b.slotStartTime).getTime());
+  },
+
+  // Đặt lịch khám online trả trước (bệnh nhân đã đăng nhập): trả về pending + invoice + payment QR
+  async createOnlineAppointment(payload: CreateOnlineAppointmentPayload): Promise<OnlineBookingResponse> {
     const { departmentId, relationship, ...rest } = payload as any;
-    const res = await apiFetch<AppointmentItem>('/appointments', {
+    const res = await apiFetch<OnlineBookingResponse>('/appointments', {
       method: 'POST',
       body: JSON.stringify(rest),
     });
@@ -240,23 +395,57 @@ export const appointmentService = {
     return res;
   },
 
-  // Khách vãng lai (Guest) đặt lịch - Bước 1: Gửi thông tin + yêu cầu mã OTP
-  async guestRequestOtp(payload: GuestRequestOtpPayload): Promise<{ message: string }> {
+  // Bước 1 (Guest): Gửi thông tin đặt lịch + email để nhận mã OTP xác thực qua email
+  async guestRequestOtp(payload: GuestBookingPayload): Promise<GuestRequestOtpResponse> {
     const { departmentId, ...rest } = payload as any;
-    return apiFetch<{ message: string }>('/appointments/guest/request-otp', {
+    return apiFetch<GuestRequestOtpResponse>('/appointments/guest/request-otp', {
       method: 'POST',
       body: JSON.stringify(rest),
     });
   },
 
-  // Khách vãng lai (Guest) đặt lịch - Bước 2: Nhập OTP để xác nhận và hoàn tất đặt lịch
-  async guestVerifyOtp(payload: GuestVerifyOtpPayload): Promise<AppointmentItem> {
-    const res = await apiFetch<AppointmentItem>('/appointments/guest/verify-otp', {
+  // Bước 2 (Guest): Xác thực OTP -> tạo lịch pending, invoice, QR PayOS + accessToken
+  async guestVerifyOtp(payload: GuestVerifyOtpPayload): Promise<OnlineBookingResponse> {
+    const res = await apiFetch<OnlineBookingResponse>('/appointments/guest/verify-otp', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     this.invalidateCache();
     return res;
+  },
+
+  // Tạo lại QR thanh toán bằng accessToken (khi QR hết hạn hoặc cần quét lại)
+  async guestRegeneratePaymentQr(token: string): Promise<PrepayQr> {
+    return apiFetch<PrepayQr>('/appointments/guest/payment-qr', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  },
+
+  // Kiểm tra & đồng bộ chủ động trạng thái thanh toán từ PayOS cho Guest bằng accessToken
+  async guestGetPaymentStatus(token: string): Promise<GuestPaymentStatusResponse> {
+    const res = await apiFetch<GuestPaymentStatusResponse>('/appointments/guest/payment-status', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+    if (res.paid) {
+      this.invalidateCache();
+    }
+    return res;
+  },
+
+  // Upload ảnh chứng từ chuyển khoản khi thanh toán bị kẹt
+  async guestUploadPaymentProof(token: string, file: File, reason?: string): Promise<any> {
+    const formData = new FormData();
+    formData.append('token', token);
+    if (reason && reason.trim()) {
+      formData.append('reason', reason.trim());
+    }
+    formData.append('file', file);
+    return apiFetch<any>('/appointments/guest/payment-proof', {
+      method: 'POST',
+      body: formData,
+    });
   },
 
   // Lấy dữ liệu cache đồng bộ nếu đã có (và chưa hết hạn TTL)
@@ -332,10 +521,50 @@ export const appointmentService = {
     return res;
   },
 
-  // Lễ tân tiếp nhận / check-in bệnh nhân (confirmed -> checked_in, tự động phát số thứ tự QueueTicket)
-  async checkInAppointment(id: string): Promise<{ appointment: AppointmentItem; queueTicket: any }> {
-    const res = await apiFetch<{ appointment: AppointmentItem; queueTicket: any }>(`/appointments/${id}/check-in`, {
+  // Lễ tân check-in tại quầy (đối chiếu CCCD + SĐT; lịch online tạo Encounter -> triage, tái khám -> confirmed + invoice)
+  async checkInAppointment(
+    id: string,
+    payload: CheckInAppointmentPayload,
+  ): Promise<{ appointment: AppointmentItem; [key: string]: any }> {
+    const res = await apiFetch<{ appointment: AppointmentItem; [key: string]: any }>(`/appointments/${id}/check-in`, {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    this.invalidateCache();
+    return res;
+  },
+
+  // Danh sách lịch online bị kẹt thanh toán chờ lễ tân duyệt
+  async listStuckPayments(): Promise<StuckPaymentItem[]> {
+    return apiFetch<StuckPaymentItem[]>('/appointments/stuck-payments', {
+      method: 'GET',
+    });
+  },
+
+  // Lễ tân xác nhận thanh toán kẹt giữ nguyên slot cũ
+  async confirmStuckPayment(id: string): Promise<any> {
+    const res = await apiFetch<any>(`/appointments/${id}/stuck-payment/confirm`, {
+      method: 'POST',
+    });
+    this.invalidateCache();
+    return res;
+  },
+
+  // Lễ tân đổi sang slot mới còn chỗ và xác nhận thanh toán kẹt
+  async changeStuckPaymentSlot(id: string, newSlotId: string): Promise<any> {
+    const res = await apiFetch<any>(`/appointments/${id}/stuck-payment/change-slot`, {
+      method: 'POST',
+      body: JSON.stringify({ newSlotId }),
+    });
+    this.invalidateCache();
+    return res;
+  },
+
+  // Lễ tân từ chối chứng từ thanh toán kẹt (bắt buộc lý do)
+  async rejectStuckPayment(id: string, reason: string): Promise<any> {
+    const res = await apiFetch<any>(`/appointments/${id}/stuck-payment/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
     });
     this.invalidateCache();
     return res;
@@ -381,6 +610,22 @@ export const appointmentService = {
     return res;
   },
 
+
+  // Lưu hoặc xóa nháp dữ liệu tiếp đón tại quầy (đồng bộ giữa máy Lễ tân và máy Thu ngân)
+  async saveIntakeDraft(
+    id: string,
+    intakeData: Record<string, any> | null
+  ): Promise<{ appointmentId: string; pendingIntakeData: Record<string, any> | null }> {
+    const res = await apiFetch<{ appointmentId: string; pendingIntakeData: Record<string, any> | null }>(
+      `/appointments/${id}/intake-draft`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ intakeData }),
+      }
+    );
+    this.invalidateCache();
+    return res;
+  },
 
   // Lễ tân đối chiếu CCCD cho case "matched" (appointment có suggestedPatientId, patientId=null)
   async syncPatient(payload: SyncPatientPayload): Promise<AppointmentItem> {

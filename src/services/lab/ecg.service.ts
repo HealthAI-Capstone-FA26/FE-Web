@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from '../api';
+import { ApiError, apiFetch, toUserFriendlyErrorMessage } from '../api';
 import type {
   EcgAiModelOption,
   EcgAlertSocketPayload,
@@ -22,7 +22,7 @@ import type {
 } from '../../types/ecg';
 import { STANDARD_12_LEADS } from '../../types/ecg';
 import { parseSignalInWorker } from '../../modules/lab/ecg/chart/data/parserClient';
-import { parseNpyBuffer } from '../../modules/lab/ecg/chart/data/parseNpy';
+import { parseNpyBuffer, parseNpyGroundTruthBuffer } from '../../modules/lab/ecg/chart/data/parseNpy';
 
 /* ------------------------------------------------------------------ */
 /* Adapter DTO → model (component KHÔNG phụ thuộc trực tiếp DTO)        */
@@ -159,6 +159,7 @@ export function mapEcgRecordingDto(raw: unknown): EcgRecordingDetail {
   const task = obj(d.labTask ?? d.task);
   const encounter = obj(d.encounter ?? obj(obj(obj(task.orderItem).order).encounter));
   const patient = obj(encounter.patient ?? d.patient);
+  const acquisitionMeta = obj(d.acquisitionMeta);
   const analyses = list(d.analyses).map(mapEcgAnalysisDto);
   const latestRaw = d.latestAnalysis ?? d.analysis;
   const latest = latestRaw ? mapEcgAnalysisDto(latestRaw) : analyses[0] ?? null;
@@ -181,10 +182,7 @@ export function mapEcgRecordingDto(raw: unknown): EcgRecordingDetail {
     numLeads,
     leadNames: leadNames.length ? leadNames : STANDARD_12_LEADS.slice(0, numLeads),
     durationMs: num(d.durationMs),
-    startedAt: str(d.startedAt),
-    endedAt: str(d.endedAt),
-    deviceModel: str(d.deviceModel),
-    deviceSerial: str(d.deviceSerial),
+    dataset: str(acquisitionMeta.dataset, d.dataset) ?? undefined,
     status: oneOf(d.status, REC_STATUSES, latest?.status === 'completed' ? 'completed' : 'uploaded'),
     fileName,
     createdAt: str(d.createdAt) ?? new Date().toISOString(),
@@ -252,13 +250,52 @@ function uploadWithProgress(endpoint: string, form: FormData, onProgress: (pct: 
       if (xhr.status >= 200 && xhr.status < 300) resolve(body);
       else {
         const msg = obj(body).message;
-        const text = Array.isArray(msg) ? msg.join(', ') : str(msg) ?? `Lỗi yêu cầu (${xhr.status})`;
-        reject(new ApiError(text, xhr.status, body));
+        const rawText = Array.isArray(msg) ? msg.join(', ') : str(msg) ?? '';
+        const friendly = toUserFriendlyErrorMessage(xhr.status, rawText);
+        reject(new ApiError(friendly, xhr.status, body, rawText || `HTTP ${xhr.status}`));
       }
     };
-    xhr.onerror = () => reject(new TypeError('Network error'));
+    xhr.onerror = () =>
+      reject(
+        new ApiError(
+          'Không thể kết nối tới máy chủ khi tải tệp ECG. Vui lòng kiểm tra mạng và thử lại.',
+          0,
+          undefined,
+          'XHR network error',
+        ),
+      );
     xhr.send(form);
   });
+}
+
+async function fetchSignalResponse(getUrl: () => Promise<string>): Promise<Response> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const url = await getUrl();
+    let res: Response;
+    try {
+      res = await fetch(url);
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
+      throw new ApiError(
+        'Không thể tải dữ liệu tín hiệu ECG. Vui lòng kiểm tra mạng và thử lại.',
+        0,
+        undefined,
+        String(err?.message || err || 'Signal network error'),
+      );
+    }
+    if (res.ok) return res;
+    if (!(res.status === 403 || res.status === 401 || res.status === 410) || attempt === 1) {
+      throw new ApiError(
+        res.status === 401 || res.status === 403 || res.status === 410
+          ? 'Liên kết tải tín hiệu ECG đã hết hạn. Vui lòng tải lại trang.'
+          : 'Không thể tải dữ liệu tín hiệu ECG. Vui lòng thử lại.',
+        res.status,
+        undefined,
+        `Signal HTTP ${res.status}`,
+      );
+    }
+  }
+  throw new ApiError('Không thể tải dữ liệu tín hiệu ECG. Vui lòng thử lại.', 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -296,35 +333,39 @@ export const ecgService = {
     return url;
   },
 
+  async getGroundTruthUrl(id: string): Promise<string> {
+    const raw = await apiFetch<unknown>(`/ecg-recordings/${id}/ground-truth-url`, { method: 'GET' });
+    const d = obj(raw);
+    const url = str(d.url, d.signedUrl);
+    if (!url) throw new Error('Máy chủ không trả về URL ground truth ECG.');
+    return url;
+  },
+
+  async loadGroundTruth(id: string): Promise<(0 | 1)[] | undefined> {
+    try {
+      const res = await fetchSignalResponse(() => this.getGroundTruthUrl(id));
+      return parseNpyGroundTruthBuffer(await res.arrayBuffer());
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return undefined;
+      throw err;
+    }
+  },
+
   /** Tải + parse tín hiệu. Tự lấy lại signal-url khi URL tạm (10 phút) hết hạn. */
   async loadSignal(recording: EcgRecording): Promise<EcgSignal> {
     if (recording.signalFormat !== 'csv' && recording.signalFormat !== 'json' && recording.signalFormat !== 'npy') {
       throw new EcgUnsupportedFormatError(recording.signalFormat);
     }
     if (recording.signalFormat === 'npy') {
-      let buf: ArrayBuffer | null = null;
-      for (let attempt = 0; attempt < 2 && buf === null; attempt++) {
-        const url = await this.getSignalUrl(recording.id);
-        const res = await fetch(url);
-        if (res.ok) buf = await res.arrayBuffer();
-        else if (!(res.status === 403 || res.status === 401 || res.status === 410) || attempt === 1) {
-          throw new Error(`Không tải được tín hiệu (${res.status}).`);
-        }
-      }
-      return parseNpyBuffer(buf ?? new ArrayBuffer(0), recording.sampleRateHz, recording.leadNames, 1600);
+      const res = await fetchSignalResponse(() => this.getSignalUrl(recording.id));
+      const buf = await res.arrayBuffer();
+      return parseNpyBuffer(buf, recording.sampleRateHz, recording.leadNames, 1600);
     }
-    let text: string | null = null;
-    for (let attempt = 0; attempt < 2 && text === null; attempt++) {
-      const url = await this.getSignalUrl(recording.id);
-      const res = await fetch(url);
-      if (res.ok) text = await res.text();
-      else if (!(res.status === 403 || res.status === 401 || res.status === 410) || attempt === 1) {
-        throw new Error(`Không tải được tín hiệu (${res.status}).`);
-      }
-    }
+    const res = await fetchSignalResponse(() => this.getSignalUrl(recording.id));
+    const text = await res.text();
     return parseSignalInWorker({
       format: recording.signalFormat,
-      text: text ?? '',
+      text,
       sampleRateHz: recording.sampleRateHz,
       leadNames: recording.leadNames,
       overviewPoints: 1600,
@@ -334,16 +375,7 @@ export const ecgService = {
   async uploadRecording(taskId: string, payload: EcgUploadPayload, onProgress: (pct: number) => void): Promise<EcgRecording> {
     const form = new FormData();
     form.append('file', payload.file);
-    form.append('recordingType', payload.recordingType);
-    form.append('signalFormat', payload.signalFormat);
-    form.append('sampleRateHz', String(payload.sampleRateHz));
-    form.append('numLeads', String(payload.numLeads));
-    const optional: [string, string | number | boolean | undefined][] = [
-      ['leadNames', payload.leadNames], ['durationMs', payload.durationMs], ['startedAt', payload.startedAt],
-      ['endedAt', payload.endedAt], ['deviceModel', payload.deviceModel], ['deviceSerial', payload.deviceSerial],
-      ['acquisitionMeta', payload.acquisitionMeta], ['autoAnalyze', payload.autoAnalyze],
-    ];
-    for (const [k, v] of optional) if (v !== undefined && v !== '') form.append(k, String(v));
+    if (payload.durationMs !== undefined) form.append('durationMs', String(payload.durationMs));
     const raw = await uploadWithProgress(`/lab-tasks/${taskId}/ecg-recordings`, form, onProgress);
     return mapEcgRecordingDto(raw);
   },

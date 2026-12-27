@@ -14,6 +14,7 @@ export interface CreatePatientMedicalHistoryPayload {
   conditionName: string;
   onsetDate?: string; // YYYY-MM-DD
   notes?: string;
+  encounterId?: string;
 }
 
 export interface PatientMedicalHistoryItem {
@@ -79,11 +80,15 @@ export const patientMedicalHistoryService = {
    */
   async updateStatus(
     historyId: string,
-    status: MedicalHistoryStatus
+    status: MedicalHistoryStatus,
+    encounterId?: string,
   ): Promise<PatientMedicalHistoryItem> {
     return apiFetch<PatientMedicalHistoryItem>(`/medical-history/${historyId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(encounterId ? { encounterId } : {}),
+      }),
     });
   },
 };

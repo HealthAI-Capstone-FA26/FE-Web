@@ -9,10 +9,14 @@ import { augmentSignalWithAnomalies } from './chart/data/augmentAnomalySignal';
 import { OVERLAY_LEAD_COLORS } from './chart/renderer/sweep';
 import { formatTimeMs, getAnomalyLabel, SEVERITY_LABEL_VI } from './ecgMeta';
 
+const EMPTY_ECG_ANOMALIES: EcgAnomalyEvent[] = [];
+
 interface EcgAnomalyChartCardProps {
   signalState: SignalState;
   analysis: EcgAnalysis | null;
   latestAnalysis?: EcgAnalysis | null;
+  anomalies?: EcgAnomalyEvent[];
+  pointAdjusted: boolean;
   leadName: string;
   leadNames?: string[];
   overlayLeads?: boolean;
@@ -32,12 +36,15 @@ interface EcgAnomalyChartCardProps {
   onRetrySignal: () => void;
   evaluatedSampleLimit?: number | null;
   isStreamingEval?: boolean;
+  hideAiOverlay?: boolean;
 }
 
 export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   signalState,
   analysis,
   latestAnalysis,
+  anomalies: displayedAnomalies,
+  pointAdjusted,
   leadName,
   leadNames,
   overlayLeads = false,
@@ -57,6 +64,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   onRetrySignal,
   evaluatedSampleLimit = null,
   isStreamingEval = false,
+  hideAiOverlay = false,
 }) => {
   const canvasRef = useRef<EcgCanvasHandle | null>(null);
   const [pts, setPts] = useState(0);
@@ -65,7 +73,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
   const [xAxisMode, setXAxisMode] = useState<'time' | 'sample'>('sample');
   const [revealProgress, setRevealProgress] = useState(1);
 
-  const anomalies = analysis?.anomalies ?? [];
+  const anomalies = displayedAnomalies ?? analysis?.anomalies ?? EMPTY_ECG_ANOMALIES;
   const statusSource = latestAnalysis ?? analysis;
   const status = statusSource?.status;
   const activeLeads = leadNames && leadNames.length > 0 ? leadNames : [leadName];
@@ -126,8 +134,16 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="text-[14px] font-semibold text-slate-900">
-            Anomaly Detection · Lead {leadTitle}
+            {hideAiOverlay ? `Điện tâm đồ · Lead ${leadTitle}` : `Anomaly Detection · Lead ${leadTitle}`}
           </h3>
+          {!hideAiOverlay && pointAdjusted && (
+            <span
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700"
+              title="Các step AI dự đoán trong đoạn ground truth được mở rộng theo Point Adjustment."
+            >
+              Point Adjustment
+            </span>
+          )}
 
           {overlayLeads && activeLeads.length > 1 && (
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-slate-100/90 border border-slate-200/80 text-[11px] font-semibold">
@@ -215,7 +231,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
             <span>
-              Phân tích AI lỗi ({statusSource?.errorCode ?? 'ERR_INFERENCE'}). Quy trình khám vẫn tiếp tục.
+              Phân tích AI không hoạt động, quy trình khám vẫn tiếp tục.
             </span>
           </div>
           {canReanalyze && (
@@ -245,6 +261,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
       )}
 
       {/* Legend (Detected 1-1 & Normal 0-0) */}
+      {!hideAiOverlay && (
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         {!colorBySeverity ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -279,15 +296,17 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={showScoreSubChart}
-              onChange={(e) => setShowScoreSubChart(e.target.checked)}
-              className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-            />
-            <span>Đồ thị Anomaly Score & Ngưỡng</span>
-          </label>
+          {analysis?.scoreSeries && analysis.scoreSeries.length > 0 && (
+            <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showScoreSubChart}
+                onChange={(e) => setShowScoreSubChart(e.target.checked)}
+                className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span>Đồ thị Anomaly Score & Ngưỡng</span>
+            </label>
+          )}
 
           <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 cursor-pointer select-none">
             <input
@@ -300,6 +319,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
           </label>
         </div>
       </div>
+      )}
 
       {/* Vùng hiển thị biểu đồ theo trạng thái tải tín hiệu */}
       {signalState.kind === 'loading' && (
@@ -368,8 +388,8 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
             viewEndMs={viewEndMs}
             durationMs={durationMs}
             onViewChange={onViewChange}
-            anomalies={anomalies}
-            selectedEventId={selectedEventId}
+            anomalies={hideAiOverlay ? EMPTY_ECG_ANOMALIES : anomalies}
+            selectedEventId={hideAiOverlay ? null : selectedEventId}
             onSelectEvent={onSelectEvent}
             colorBySeverity={colorBySeverity}
             heightPx={200}
@@ -383,7 +403,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
           />
 
           {/* Đồ thị con (Sub-chart) tách riêng hiển thị Anomaly Score s(t) ∈ [0, 1] và Ngưỡng τ */}
-          {showScoreSubChart && analysis?.scoreSeries && analysis.scoreSeries.length > 0 && (
+          {!hideAiOverlay && showScoreSubChart && analysis?.scoreSeries && analysis.scoreSeries.length > 0 && (
             <AnomalyScoreSubChart
               scoreSeries={analysis.scoreSeries}
               threshold={analysis.thresholdUsed ?? 0.5}
@@ -404,7 +424,7 @@ export const EcgAnomalyChartCard: React.FC<EcgAnomalyChartCardProps> = ({
               durationMs={durationMs}
               viewStartMs={viewStartMs}
               viewEndMs={viewEndMs}
-              anomalies={anomalies}
+              anomalies={hideAiOverlay ? EMPTY_ECG_ANOMALIES : anomalies}
               colorBySeverity={colorBySeverity}
               onViewChange={onViewChange}
             />

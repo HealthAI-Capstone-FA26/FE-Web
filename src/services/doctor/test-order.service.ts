@@ -41,10 +41,19 @@ export interface CancelTestOrderItemPayload {
 export interface TestOrderItemDetail {
   orderItemId: string;
   orderId: string;
+  serviceId?: string;
   testTypeId: string;
   unitPrice: number;
   wasAiSuggested: boolean;
   status: string;
+  invoiceItem?: {
+    invoiceItemId: string;
+    invoice?: {
+      invoiceId: string;
+      invoiceCode: string;
+      status: string;
+    } | null;
+  } | null;
   testType?: {
     testTypeId: string;
     testCode: string;
@@ -78,6 +87,7 @@ export interface TestOrderDetail {
   encounterId: string;
   orderedByUserId: string;
   diagnosisId?: string;
+  status?: string;
   notes?: string;
   orderedAt: string;
   items: TestOrderItemDetail[];

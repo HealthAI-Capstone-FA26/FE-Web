@@ -185,6 +185,24 @@ export const postTestConsultationService = {
   },
 
   /**
+   * Bác sĩ cập nhật kết luận chẩn đoán chính thức (diagnosisType = 'final') đã ghi nhận
+   * Chỉ khi lượt khám đang ở trạng thái 'awaiting_review'
+   */
+  async updateDiagnosisConclusion(
+    encounterId: string,
+    diagnosisId: string,
+    dto: Partial<CreateDiagnosisConclusionDto>
+  ): Promise<DiagnosisConclusionItem> {
+    return apiFetch<DiagnosisConclusionItem>(
+      `/post-test-consultation/encounters/${encounterId}/diagnosis-conclusion/${diagnosisId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(dto),
+      }
+    );
+  },
+
+  /**
    * Lấy danh sách chẩn đoán chính thức của 1 lượt khám (mặc định chỉ lọc 'final')
    */
   async getDiagnosisConclusions(

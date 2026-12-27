@@ -17,6 +17,7 @@ import {
   AlertTriangle,
   Loader2,
   Check,
+  CreditCard,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -25,12 +26,24 @@ import {
   type AppointmentItem,
 } from '../../services/appointment/appointment.service';
 import { ReceptionAppointmentDetailModal } from './components/ReceptionAppointmentDetailModal';
+import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import { ReceptionCancelAppointmentModal } from './components/ReceptionCancelAppointmentModal';
 import { SyncPatientModal } from './components/SyncPatientModal';
 import { Badge } from '../../components/common/Badge';
 import { ConfirmMainPatientModal } from './components/ConfirmMainPatientModal';
-import { formatTicketCode, getLocalDateString } from '../../utils/booking.utils';
+import { ReceptionCheckInModal } from './components/ReceptionCheckInModal';
+import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
+import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
+import { formatAssignedNurseMessage } from '../../services/encounter/encounter.service';
+import { completePaidConsultationIntake } from './receptionIntake.utils';
+import { consentService } from '../../services/consent/consent.service';
+import {
+  evaluateCheckInWindow,
+  formatSlotTimeRange,
+  formatTicketCode,
+  getLocalDateString,
+} from '../../utils/booking.utils';
 
 type DatePreset = 'today' | 'tomorrow' | 'this_week' | 'all' | 'custom';
 
@@ -38,6 +51,13 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  // Cập nhật đồng hồ định kỳ 30s để nút "Chưa tới giờ" tự mở sang "Check-in" khi tới khung giờ
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Filter States
   const [searchTerm, setSearchTerm] = useState<string>('');
@@ -61,6 +81,12 @@ export const ReceptionAppointmentsView: React.FC = () => {
   const [selectedAppointmentForConfirmMain, setSelectedAppointmentForConfirmMain] =
     useState<AppointmentItem | null>(null);
   const [selectedAppointmentForConfirm, setSelectedAppointmentForConfirm] =
+    useState<AppointmentItem | null>(null);
+  const [selectedAppointmentForCheckIn, setSelectedAppointmentForCheckIn] =
+    useState<AppointmentItem | null>(null);
+  const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] =
+    useState<InvoiceData | null>(null);
+  const [selectedAppointmentForNoShow, setSelectedAppointmentForNoShow] =
     useState<AppointmentItem | null>(null);
   const [isProcessingActionId, setIsProcessingActionId] = useState<string | null>(null);
 
@@ -246,38 +272,95 @@ export const ReceptionAppointmentsView: React.FC = () => {
     }
   };
 
-  // Quick action: Check-in Appointment (confirmed -> checked_in + issue QueueTicket)
-  const handleCheckInAppointment = async (app: AppointmentItem) => {
+  // Action: Open Check-in modal (CCCD + SĐT + Consent đối chiếu tại quầy)
+  const handleCheckInAppointment = (app: AppointmentItem) => {
+    setSelectedAppointmentForCheckIn(app);
+  };
+
+  // Action: Mở modal thanh toán cho lịch tái khám đã check-in (confirmed, chưa thu phí)
+  const handleOpenFollowUpPayment = async (app: AppointmentItem) => {
+    setIsProcessingActionId(app.appointmentId);
     try {
-      setIsProcessingActionId(app.appointmentId);
-      const res = await appointmentService.checkInAppointment(app.appointmentId);
-      const ticketNumber = res.queueTicket?.ticketNumber || 'A...';
-      showToast(
-        `Tiếp nhận thành công cho ${app.patient?.fullName || 'bệnh nhân'}! Số phiếu khám: ${ticketNumber}`
-      );
-      fetchAppointments();
+      const pendingInvoices = await invoiceService.findMany({
+        appointmentId: app.appointmentId,
+        status: 'pending',
+      });
+      const invoice =
+        pendingInvoices[0] ??
+        (await invoiceService.generate({ appointmentId: app.appointmentId }));
+      setSelectedInvoiceForPayment(invoice);
     } catch (err: any) {
-      console.error('Lỗi khi tiếp nhận/check-in:', err);
-      showToast(err.message || 'Không thể tiếp nhận/check-in lịch hẹn', 'error');
+      showToast(
+        err?.message || 'Không thể mở hoá đơn thanh toán. Vui lòng kiểm tra ở mục Viện phí.',
+        'error',
+      );
     } finally {
       setIsProcessingActionId(null);
     }
   };
 
-  // Quick action: No-show (confirmed -> no_show)
-  const handleNoShowAppointment = async (app: AppointmentItem) => {
-    if (
-      !window.confirm(
-        `Xác nhận đánh dấu bệnh nhân "${app.patient?.fullName || app.appointmentCode}" vắng mặt?`
-      )
-    ) {
+  // Sau khi thanh toán phí tái khám: tạo Encounter (confirmed -> checked_in) + ghi intake + xếp hàng đợi Điều dưỡng
+  const completeFollowUpAfterPaid = async (paidInvoice: InvoiceData | null) => {
+    let apptId = paidInvoice?.appointmentId;
+    if (!apptId && paidInvoice?.invoiceId) {
+      try {
+        const fresh = await invoiceService.findById(paidInvoice.invoiceId);
+        apptId = fresh?.appointmentId;
+      } catch {
+        // Bỏ qua lỗi tải lại hóa đơn
+      }
+    }
+
+    if (!apptId) {
+      showToast('Thanh toán phí tái khám thành công!');
+      fetchAppointments();
       return;
     }
+
+    try {
+      const matchedAppt = appointments.find((a) => a.appointmentId === apptId);
+      const { registrationResult } = await completePaidConsultationIntake({
+        appointmentId: apptId,
+        fallbackReasonForVisit: matchedAppt?.reasonForVisit || 'Tái khám theo lịch hẹn của bác sĩ',
+        fallbackPatient: matchedAppt?.patient
+          ? {
+              identityNumber: matchedAppt.patient.identityNumber || undefined,
+              insuranceNumber: matchedAppt.patient.insuranceNumber || undefined,
+            }
+          : null,
+      });
+
+      showToast(
+        formatAssignedNurseMessage(
+          registrationResult,
+          'Đã thu phí tái khám, khởi tạo ca khám và chuyển sang hàng đợi Điều dưỡng thành công!',
+        ),
+      );
+    } catch (err: any) {
+      console.error('Lỗi tự động tạo Encounter sau thu phí tái khám:', err);
+      showToast(
+        err?.message || 'Đã thu phí thành công nhưng chưa tự khởi tạo được ca khám. Vui lòng kiểm tra ở mục Viện phí.',
+        'error',
+      );
+    } finally {
+      fetchAppointments();
+    }
+  };
+
+  // Open No-show confirmation modal (confirmed -> no_show)
+  const handleNoShowAppointment = (app: AppointmentItem) => {
+    setSelectedAppointmentForNoShow(app);
+  };
+
+  const executeNoShowAppointment = async () => {
+    const app = selectedAppointmentForNoShow;
+    if (!app) return;
 
     try {
       setIsProcessingActionId(app.appointmentId);
       await appointmentService.markNoShowAppointment(app.appointmentId);
       showToast(`Đã ghi nhận vắng mặt cho lịch hẹn ${app.appointmentCode}`);
+      setSelectedAppointmentForNoShow(null);
       fetchAppointments();
     } catch (err: any) {
       console.error('Lỗi khi báo vắng mặt:', err);
@@ -409,7 +492,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-black text-slate-900">Danh Sách Lịch Hẹn & Tiếp Nhận</h2>
               <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
-                Quầy Lễ Tân
+                Quầy Tiếp Nhận
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1 font-medium">
@@ -552,10 +635,11 @@ export const ReceptionAppointmentsView: React.FC = () => {
               >
                 <option value="ALL">Tất cả kênh</option>
                 <option value="online">📱 Đặt Online</option>
-                <option value="at_hospital">🏥 Trực tiếp tại quầy</option>
+                <option value="walk_in">🏥 Trực tiếp tại quầy</option>
                 <option value="doctor_follow_up">🩺 Bác sĩ hẹn tái khám</option>
               </select>
             </div>
+
           </div>
 
           {/* Custom Date Inputs if preset == custom */}
@@ -653,13 +737,12 @@ export const ReceptionAppointmentsView: React.FC = () => {
                         </div>
                         <div className="mt-0.5">
                           <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                              app.bookingChannel === 'online'
-                                ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                                : app.bookingChannel === 'doctor_follow_up'
+                            className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${app.bookingChannel === 'online'
+                              ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                              : app.bookingChannel === 'doctor_follow_up'
                                 ? 'bg-purple-50 text-purple-700 border border-purple-200'
                                 : 'bg-slate-100 text-slate-700 border border-slate-200'
-                            }`}
+                              }`}
                           >
                             {app.bookingChannel === 'online' ? (
                               <>
@@ -744,11 +827,6 @@ export const ReceptionAppointmentsView: React.FC = () => {
                                 {app.doctor.fullName}
                               </span>
                             </div>
-                            {app.doctor.specialization && (
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                {app.doctor.specialization}
-                              </div>
-                            )}
                           </div>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
@@ -767,7 +845,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                         <div className="text-[11px] font-bold text-teal-700 mt-0.5 flex items-center gap-1">
                           <Clock className="w-3 h-3 text-teal-500 shrink-0" />
                           <span>
-                            {app.bookingChannel === 'at_hospital'
+                            {app.bookingChannel === 'walk_in'
                               ? 'Đăng ký tại quầy'
                               : formatSlotTime(
                                 app.slot?.slotStartTime || app.appointmentTime,
@@ -783,7 +861,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
                           (() => {
                             const prefix =
                               app.queueTicket.ticketPrefix ||
-                              (app.bookingChannel === 'at_hospital' ? 'B' : 'A');
+                              (app.bookingChannel === 'walk_in' ? 'B' : 'A');
                             const numStr = String(app.queueTicket.ticketNumber || 1).padStart(3, '0');
                             const isPrefixA = prefix === 'A';
 
@@ -824,7 +902,7 @@ export const ReceptionAppointmentsView: React.FC = () => {
 
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <div className="w-[244px] mx-auto grid grid-cols-[32px_130px_32px_32px] gap-1.5 items-center">
+                        <div className="flex items-center justify-center gap-1.5">
                           {/* Cột 1: Nút xem chi tiết (Cố định 32px) */}
                           <button
                             type="button"
@@ -836,107 +914,141 @@ export const ReceptionAppointmentsView: React.FC = () => {
                           </button>
 
                           {/* Cột 2: Nút hành động chính (Cố định 130px) */}
-                          {isPending ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAppointmentForConfirm(app)}
-                              disabled={isProcessing}
-                              className="w-[130px] h-8 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
-                              title="Xác nhận lịch hẹn khám"
-                            >
-                              {isProcessing ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" />
-                              )}
-                              <span>Xác nhận</span>
-                            </button>
-                          ) : isConfirmed && !app.queueTicket ? (
-                            (() => {
-                              const todayStr = getLocalDateString();
-                              const appDateStr = (app.appointmentDate || '').slice(0, 10);
-                              const isToday = appDateStr === todayStr;
+                          {(() => {
+                            const isFollowUp =
+                              app.appointmentType === 'follow_up' ||
+                              app.bookingChannel === 'doctor_follow_up';
+
+                            if (isPending && app.bookingChannel === 'online' && !isFollowUp) {
+                              return (
+                                <span
+                                  className="w-[130px] h-8 px-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center justify-center"
+                                  title="Lịch online tự động xác nhận sau khi bệnh nhân thanh toán PayOS"
+                                >
+                                  Chờ BN thanh toán
+                                </span>
+                              );
+                            }
+
+                            if (isPending && app.bookingChannel !== 'walk_in' && !isFollowUp) {
                               return (
                                 <button
                                   type="button"
-                                  onClick={() => isToday && handleCheckInAppointment(app)}
-                                  disabled={isProcessing || !isToday}
-                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none ${
-                                    isToday
-                                      ? 'text-white bg-emerald-600 hover:bg-emerald-700 cursor-pointer disabled:opacity-50'
-                                      : 'text-slate-400 bg-slate-100 cursor-not-allowed border border-slate-200 opacity-60'
-                                  }`}
-                                  title={
-                                    !isToday
-                                      ? `Chỉ tiếp nhận check-in trong ngày hôm nay (ngày hẹn: ${formatDateDisplay(app.appointmentDate)})`
-                                      : 'Tiếp nhận bệnh nhân & cấp số thứ tự vào hàng chờ khám'
-                                  }
+                                  onClick={() => setSelectedAppointmentForConfirm(app)}
+                                  disabled={isProcessing}
+                                  className="w-[130px] h-8 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
+                                  title="Xác nhận lịch hẹn khám"
                                 >
                                   {isProcessing ? (
                                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                   ) : (
-                                    <UserCheck className="w-3.5 h-3.5" />
+                                    <Check className="w-3.5 h-3.5" />
                                   )}
-                                  <span>{isToday ? 'Check-in' : 'Chưa đến ngày'}</span>
+                                  <span>Xác nhận</span>
                                 </button>
                               );
-                            })()
-                          ) : app.status === 'checked_in' || app.status === 'in_progress' || app.status === 'completed' ? (
-                            <div className="w-[130px] h-8 text-xs font-bold text-emerald-700 bg-emerald-50 rounded-xl border border-emerald-200 flex items-center justify-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Đã check-in</span>
-                            </div>
-                          ) : !app.patientId && app.suggestedPatientId ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAppointmentForSync(app)}
-                              className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer"
-                              title="Đối chiếu Họ tên & SĐT để đồng bộ lịch hẹn vào hồ sơ có sẵn"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>Đồng bộ HS</span>
-                            </button>
-                          ) : app.queueTicket ? (
-                            <div
-                              className="w-[130px] h-8 text-xs font-bold text-teal-800 bg-teal-50 rounded-xl border border-teal-200 flex items-center justify-center gap-1"
-                              title="Bệnh nhân đã có số thứ tự, đang đợi gọi tại quầy tiếp nhận"
-                            >
-                              <Ticket className="w-3.5 h-3.5 text-teal-600" />
-                              <span>Chờ gọi số</span>
-                            </div>
-                          ) : (
-                            <div className="w-[130px] h-8" />
-                          )}
+                            }
 
-                          {/* Cột 3: Nút hủy lịch hẹn (Cố định 32px, liền kề nút chính) */}
-                          {isPending || isConfirmed ? (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedAppointmentForCancel(app)}
-                              disabled={isProcessing}
-                              className="w-8 h-8 flex items-center justify-center p-0 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition-colors border border-rose-200 cursor-pointer bg-white"
-                              title="Hủy lịch hẹn"
-                            >
-                              <XCircle className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <div className="w-8 h-8" />
-                          )}
+                            if (isPending && app.bookingChannel === 'walk_in') {
+                              return (
+                                <span
+                                  className="w-[130px] h-8 px-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center justify-center"
+                                  title="Lịch tại quầy sẽ tự động xác nhận sau khi thu tiền phí khám"
+                                >
+                                  Chờ thu phí
+                                </span>
+                              );
+                            }
 
-                          {/* Cột 4: Nút báo vắng mặt (Cố định 32px, ngoài cùng bên phải) */}
-                          {isConfirmed ? (
-                            <button
-                              type="button"
-                              onClick={() => handleNoShowAppointment(app)}
-                              disabled={isProcessing}
-                              className="w-8 h-8 flex items-center justify-center p-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors border border-slate-200 cursor-pointer bg-white"
-                              title="Báo bệnh nhân vắng mặt / không đến"
-                            >
-                              <UserX className="w-4 h-4" />
-                            </button>
-                          ) : (
-                            <div className="w-8 h-8" />
-                          )}
+                            if (isFollowUp && isConfirmed && !app.queueTicket) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenFollowUpPayment(app)}
+                                  disabled={isProcessing}
+                                  className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer disabled:opacity-50"
+                                  title="Thu phí khám tái khám cho lịch hẹn đã check-in"
+                                >
+                                  {isProcessing ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <CreditCard className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>Thu phí</span>
+                                </button>
+                              );
+                            }
+
+                            if (((isConfirmed && !isFollowUp) || (isFollowUp && isPending)) && !app.queueTicket) {
+                              const checkInWindow = evaluateCheckInWindow(app, new Date(nowTick));
+                              const isTooEarly = checkInWindow === 'too_early';
+                              const slotRange = app.slot
+                                ? formatSlotTimeRange(app.slot.slotStartTime, app.slot.slotEndTime)
+                                : '';
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => !isTooEarly && handleCheckInAppointment(app)}
+                                  disabled={isProcessing || isTooEarly}
+                                  className={`w-[130px] h-8 text-xs font-bold rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 ${!isTooEarly
+                                      ? 'text-white bg-emerald-600 hover:bg-emerald-700 border-none cursor-pointer disabled:opacity-50'
+                                      : 'text-slate-500 bg-slate-100 cursor-not-allowed border border-slate-200'
+                                    }`}
+                                  title={
+                                    isTooEarly
+                                      ? slotRange
+                                        ? `Chưa đến giờ khám của lịch hẹn (${slotRange}, ngày ${formatDateDisplay(app.appointmentDate)})`
+                                        : `Chưa đến ngày hẹn (${formatDateDisplay(app.appointmentDate)})`
+                                      : isFollowUp
+                                        ? 'Check-in đối chiếu CCCD + SĐT và lập hoá đơn phí tái khám'
+                                        : 'Tiếp nhận bệnh nhân & cấp số thứ tự vào hàng chờ khám'
+                                  }
+                                >
+                                  {isProcessing ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : isTooEarly ? (
+                                    <Clock className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <UserCheck className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>{isTooEarly ? 'Chưa tới giờ' : 'Check-in'}</span>
+                                </button>
+                              );
+                            }
+
+                            if (app.status === 'checked_in' || app.status === 'in_progress' || app.status === 'completed') {
+                              return null;
+                            }
+
+                            if (!app.patientId && app.suggestedPatientId) {
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedAppointmentForSync(app)}
+                                  className="w-[130px] h-8 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-xl transition-all shadow-2xs flex items-center justify-center gap-1.5 border-none cursor-pointer"
+                                  title="Đối chiếu Họ tên & SĐT để đồng bộ lịch hẹn vào hồ sơ có sẵn"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>Đồng bộ HS</span>
+                                </button>
+                              );
+                            }
+
+                            if (app.queueTicket && app.status !== 'cancelled' && app.status !== 'no_show') {
+                              return (
+                                <div
+                                  className="w-[130px] h-8 text-xs font-bold text-teal-800 bg-teal-50 rounded-xl border border-teal-200 flex items-center justify-center gap-1"
+                                  title="Bệnh nhân đã có số thứ tự, đang đợi gọi tại quầy tiếp nhận"
+                                >
+                                  <Ticket className="w-3.5 h-3.5 text-teal-600" />
+                                  <span>Chờ gọi số</span>
+                                </div>
+                              );
+                            }
+
+                            return null;
+                          })()}
+
                         </div>
                       </td>
                     </tr>
@@ -1082,6 +1194,32 @@ export const ReceptionAppointmentsView: React.FC = () => {
         }}
       />
 
+      {/* Check-in Modal (đối chiếu CCCD + SĐT + Consent tại quầy) */}
+      <ReceptionCheckInModal
+        isOpen={!!selectedAppointmentForCheckIn}
+        appointment={selectedAppointmentForCheckIn}
+        onClose={() => setSelectedAppointmentForCheckIn(null)}
+        onSuccess={(msg) => {
+          showToast(msg);
+          fetchAppointments();
+        }}
+        onFollowUpCheckedIn={(invoice) => {
+          setSelectedInvoiceForPayment(invoice);
+        }}
+      />
+
+      {/* Payment Modal (mở thu phí cho lịch tái khám đã check-in) */}
+      <ReceptionPaymentModal
+        isOpen={!!selectedInvoiceForPayment}
+        invoice={selectedInvoiceForPayment}
+        onClose={() => setSelectedInvoiceForPayment(null)}
+        onPaymentSuccess={() => {
+          const paidInvoice = selectedInvoiceForPayment;
+          setSelectedInvoiceForPayment(null);
+          void completeFollowUpAfterPaid(paidInvoice);
+        }}
+      />
+
       {/* Cancel Modal */}
       <ReceptionCancelAppointmentModal
         isOpen={!!selectedAppointmentForCancel}
@@ -1092,6 +1230,59 @@ export const ReceptionAppointmentsView: React.FC = () => {
           fetchAppointments();
         }}
       />
+
+      {/* No-Show Confirmation Modal */}
+      <Modal
+        isOpen={!!selectedAppointmentForNoShow}
+        onClose={() => !isProcessingActionId && setSelectedAppointmentForNoShow(null)}
+        maxWidth="md"
+        title="Xác Nhận Báo Vắng Mặt"
+        subtitle={
+          selectedAppointmentForNoShow
+            ? `Mã lịch hẹn: ${selectedAppointmentForNoShow.appointmentCode}`
+            : undefined
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2.5 w-full">
+            <button
+              type="button"
+              disabled={!!isProcessingActionId}
+              onClick={() => setSelectedAppointmentForNoShow(null)}
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer border-none"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={!!isProcessingActionId}
+              onClick={executeNoShowAppointment}
+              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer border-none disabled:opacity-50"
+            >
+              {isProcessingActionId ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserX className="w-3.5 h-3.5" />
+              )}
+              <span>Xác nhận vắng mặt</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-2.5 text-xs text-slate-700">
+          <p className="font-medium text-slate-600">
+            Bạn có chắc chắn muốn đánh dấu vắng mặt cho lịch hẹn của bệnh nhân{' '}
+            <strong className="text-slate-900">
+              {selectedAppointmentForNoShow?.patient?.fullName ||
+                selectedAppointmentForNoShow?.appointmentCode}
+            </strong>
+            ?
+          </p>
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-medium flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>Sau khi xác nhận, trạng thái lịch hẹn sẽ chuyển sang "Vắng mặt" và không thể check-in nữa.</span>
+          </div>
+        </div>
+      </Modal>
 
       {/* Sync Patient Modal (TH1: Khách vãng lai trùng khớp hồ sơ cũ) */}
       <SyncPatientModal

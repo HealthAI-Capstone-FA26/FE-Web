@@ -86,9 +86,10 @@ export interface EncounterItem {
   }>;
   consents?: Array<{
     consentId: string;
-    consentType: string;
+    policyId: string;
     status: string;
-    agreedAt: string;
+    signedAt: string;
+    expiresAt: string;
   }>;
 }
 
@@ -125,6 +126,8 @@ export interface NursePatientRow {
   queueOrder?: number;
   triageStatus?: string;
   assignedNurseUserId?: string;
+  encounterStatus?: string;
+  isVitalLocked?: boolean;
 }
 
 export type VerificationMethod = 'national_id_card' | 'birth_certificate';
@@ -162,6 +165,28 @@ export interface PdfDeliveryResult {
 export interface CompleteRegistrationResponse {
   encounter: EncounterItem;
   triageQueueEntry: any;
+  assignedNurse?: {
+    userId: string;
+    email?: string | null;
+    fullName?: string | null;
+  };
+  message?: string;
+}
+
+/** Tạo thông báo hiển thị tên y tá + STT triage sau khi hoàn tất tiếp đón */
+export function formatAssignedNurseMessage(
+  res: CompleteRegistrationResponse | null | undefined,
+  fallback: string,
+): string {
+  if (res?.message) return res.message.replace(/\bthứ tự triage\b/gi, 'STT');
+  const nurseName = res?.assignedNurse?.fullName || res?.assignedNurse?.email;
+  const queueOrder = res?.triageQueueEntry?.queueOrder;
+  if (nurseName) {
+    return queueOrder
+      ? `Đã chuyển sang Điều dưỡng ${nurseName} (STT #${queueOrder})!`
+      : `Đã chuyển sang Điều dưỡng ${nurseName}!`;
+  }
+  return fallback;
 }
 
 const PDF_DELIVERY_REASON_LABELS: Record<string, string> = {

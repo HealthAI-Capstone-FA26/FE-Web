@@ -10,6 +10,9 @@ export interface QueueTicketItem {
   ticketPrefix: 'A' | 'B';
   ticketNumber: number;
   ticketDate: string;
+  slotStartTime?: string | null;
+  slotEndTime?: string | null;
+  isExtraSlot?: boolean;
   status: QueueTicketStatus;
   counterNumber?: string;
   calledAt?: string;
@@ -34,13 +37,60 @@ export interface CallTicketPayload {
 }
 
 export interface ServeTicketPayload {
+  counterNumber?: string;
   doctorId?: string;
-  appointmentId?: string;
   patientId?: string;
   patient?: any;
   reasonForVisit?: string;
   symptoms?: string;
   priority?: 'normal' | 'urgent' | 'emergency';
+}
+
+export interface AvailableDoctorSlotItem {
+  doctorId: string;
+  slotId: string;
+  remainingSeats: number;
+  doctor: {
+    doctorCode: string;
+    fullName: string;
+    title?: string | null;
+  };
+}
+
+export interface SlotWindowSummary {
+  session: string;
+  startTime: string;
+  endTime: string;
+  slotStartTime: string;
+  slotEndTime: string;
+  activeDoctorCount: number;
+  totalCapacity: number;
+  totalBooked: number;
+  onlineCount: number;
+  followUpCount: number;
+  walkInCount: number;
+  walkInHoldingCount: number;
+  extraCount: number;
+  remainingSeats: number;
+}
+
+export interface DailySlotSummary {
+  date: string;
+  extra: {
+    capacity: number;
+    blocked: boolean;
+    used: number;
+    remaining: number;
+  };
+  totals: {
+    totalCapacity: number;
+    onlineCount: number;
+    followUpCount: number;
+    walkInCount: number;
+    extraCount: number;
+    remainingSeats: number;
+  };
+  slots: SlotWindowSummary[];
 }
 
 export const queueTicketService = {
@@ -63,7 +113,7 @@ export const queueTicketService = {
     });
   },
 
-  // Tiếp tân bấm "Gọi số tiếp theo": server tự chọn vé đầu hàng (online ưu tiên 15 phút, FIFO)
+  // Tiếp tân bấm "Gọi số tiếp theo": server tự chọn vé đầu hàng (FIFO thuần theo giờ cấp số)
   async callNext(counterNumber: string): Promise<QueueTicketItem> {
     return apiFetch<QueueTicketItem>('/queue-tickets/call-next', {
       method: 'PATCH',
@@ -91,6 +141,57 @@ export const queueTicketService = {
         body: JSON.stringify(payload),
       }
     );
+  },
+
+  // GET /queue-tickets/:id/available-doctors — danh sách bác sĩ còn chỗ đúng khung giờ trên vé
+  async getAvailableDoctors(ticketId: string): Promise<AvailableDoctorSlotItem[]> {
+    return apiFetch<AvailableDoctorSlotItem[]>(`/queue-tickets/${ticketId}/available-doctors`, {
+      method: 'GET',
+    });
+  },
+
+  // PATCH /queue-tickets/:id/cancel — huỷ vé đang chờ/đã gọi (bắt buộc lý do, tự trả chỗ)
+  async cancelTicket(ticketId: string, reason: string): Promise<QueueTicketItem> {
+    return apiFetch<QueueTicketItem>(`/queue-tickets/${ticketId}/cancel`, {
+      method: 'PATCH',
+      body: JSON.stringify({ reason }),
+    });
+  },
+
+  // PATCH /queue-tickets/:id/skip — bỏ số khi người được gọi không đến (tự trả chỗ)
+  async skipTicket(ticketId: string): Promise<QueueTicketItem> {
+    return apiFetch<QueueTicketItem>(`/queue-tickets/${ticketId}/skip`, {
+      method: 'PATCH',
+    });
+  },
+
+  // GET /queue-tickets/slot-summary?date=YYYY-MM-DD — tổng hợp online/walk-in/extra theo từng khung giờ trong ngày
+  async getSlotSummary(date?: string): Promise<DailySlotSummary> {
+    const qs = date?.trim() ? `?date=${encodeURIComponent(date.trim())}` : '';
+    return apiFetch<DailySlotSummary>(`/queue-tickets/slot-summary${qs}`, {
+      method: 'GET',
+    });
+  },
+
+  // GET /queue-tickets/:id/assigned-nurse — tra cứu y tá triage được phân công
+  async getAssignedNurse(ticketId: string): Promise<{
+    ticketId: string;
+    triageAssignment: {
+      queueEntryId: string;
+      queueOrder: number;
+      status: string;
+      priority: string;
+      triageQueueDate: string;
+      nurse: {
+        userId: string;
+        email: string;
+        fullName?: string | null;
+      } | null;
+    } | null;
+  }> {
+    return apiFetch(`/queue-tickets/${ticketId}/assigned-nurse`, {
+      method: 'GET',
+    });
   },
 };
 

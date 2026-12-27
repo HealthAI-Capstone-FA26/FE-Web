@@ -25,8 +25,9 @@ export interface ConsentItem {
   encounterId?: string;
   policyId: string;
   signatureType: string;
-  status: 'active' | 'revoked';
+  status: 'active' | 'revoked' | 'expired';
   signedAt: string;
+  expiresAt: string;
   witnessedAtCounter?: boolean;
   signatureDataUrl?: string;
   policy?: ConsentPolicyItem;
@@ -72,8 +73,8 @@ export const consentService = {
     });
   },
 
-  // Đảm bảo bệnh nhân có đủ các cam kết được chọn / bắt buộc
-  async ensureMandatoryConsents(
+  // Chỉ ghi nhận các consent AI bệnh nhân đã chủ động chọn; consent còn hạn được giữ nguyên.
+  async ensureSelectedAiConsents(
     patientId: string,
     encounterId?: string,
     options?: {
@@ -83,37 +84,28 @@ export const consentService = {
       witnessedAtCounter?: boolean;
     }
   ): Promise<void> {
-    try {
-      const policies = await this.getEffectivePolicies();
-      let targetPolicies = policies;
+    const selectedPolicyIds = new Set(options?.policyIds ?? []);
+    if (selectedPolicyIds.size === 0) return;
 
-      const mandatoryTypes = ['data_processing', 'treatment_consent'];
-      if (options?.policyIds && options.policyIds.length > 0) {
-        // Luôn đảm bảo các chính sách bắt buộc được cam kết
-        targetPolicies = policies.filter(
-          (p) => options.policyIds!.includes(p.policyId) || mandatoryTypes.includes(p.policyType)
-        );
-      } else {
-        targetPolicies = policies.filter((p) => mandatoryTypes.includes(p.policyType));
-      }
+    const [policies, activeConsents] = await Promise.all([
+      this.getEffectivePolicies(),
+      this.getConsents({ patientId, status: 'active' }),
+    ]);
+    const supportedTypes = new Set(['ai_assisted_analysis', 'ai_model_training']);
+    const targetPolicies = policies.filter(
+      (policy) => selectedPolicyIds.has(policy.policyId) && supportedTypes.has(policy.policyType),
+    );
 
-      for (const policy of targetPolicies) {
-        try {
-          await this.createConsent({
-            patientId,
-            encounterId,
-            policyId: policy.policyId,
-            signatureType: options?.signatureType || 'checkbox_click',
-            signatureDataUrl: options?.signatureDataUrl,
-            witnessedAtCounter: options?.witnessedAtCounter ?? true,
-          });
-        } catch (cErr) {
-          // Bỏ qua nếu bệnh nhân đã có consent active loại này rồi
-          console.warn(`Consent for ${policy.policyType} note:`, cErr);
-        }
-      }
-    } catch (err) {
-      console.warn('Lỗi khi kiểm tra chính sách cam kết bắt buộc:', err);
+    for (const policy of targetPolicies) {
+      if (activeConsents.some((consent) => consent.policyId === policy.policyId)) continue;
+      await this.createConsent({
+        patientId,
+        encounterId,
+        policyId: policy.policyId,
+        signatureType: options?.signatureType || 'checkbox_click',
+        signatureDataUrl: options?.signatureDataUrl,
+        witnessedAtCounter: options?.witnessedAtCounter ?? true,
+      });
     }
   },
 };

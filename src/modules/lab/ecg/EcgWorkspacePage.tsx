@@ -15,7 +15,6 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { useCan } from '../../../hooks/useCan';
 import { useEcgAlertSocket } from '../../../hooks/useEcgAlertSocket';
-import { useEcgPlayback } from '../../../hooks/useEcgPlayback';
 import { useEcgRecording } from '../../../hooks/useEcgRecording';
 import {
   ecgErrorMessage,
@@ -23,25 +22,30 @@ import {
 } from '../../../services/lab/ecg.service';
 import { labTaskService, type LabTaskItem } from '../../../services/lab/lab-task.service';
 import {
-  STANDARD_12_LEADS,
   type EcgAnomalyEvent,
   type EcgAnomalyFilter,
 } from '../../../types/ecg';
-import type { EcgGridMode } from './chart/renderer/gridLayer';
+
+const DEFAULT_LEADS = ['I', 'II'];
 import { EcgAnomalyChartCard } from './EcgAnomalyChartCard';
 import { EcgEventDetailPanel } from './EcgEventDetailPanel';
 import { EcgEventsTable } from './EcgEventsTable';
 import { EcgKpiCards } from './EcgKpiCards';
-import { EcgLiveChartCard } from './EcgLiveChartCard';
 import { EcgSidebar, type EcgViewMode } from './EcgSidebar';
 import { EcgUploadForm } from './EcgUploadForm';
 import { ReanalyzeModal } from './ReanalyzeModal';
+import { buildPointAdjustedEvents } from './ecgMeta';
 
 export interface EcgWorkspacePageProps {
   defaultMode?: EcgViewMode;
   initialTaskId?: string;
+  initialTasks?: LabTaskItem[];
+  encounterId?: string;
+  initialRecordingId?: string;
+  hideTaskSelector?: boolean;
   dateFilterMode?: 'today' | 'yesterday' | '7days' | 'all' | 'custom';
   customDate?: string;
+  readOnly?: boolean;
 }
 
 interface ToastMessage {
@@ -53,15 +57,62 @@ interface ToastMessage {
 export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   defaultMode = 'anomaly',
   initialTaskId,
+  initialTasks,
+  encounterId,
+  initialRecordingId,
+  hideTaskSelector = false,
   dateFilterMode: externalDateFilterMode,
   customDate: externalCustomDate,
+  readOnly = false,
 }) => {
   const { hasRole, user, currentRole } = useCan();
-  const isLabStaff = hasRole('LAB');
+  const isLabStaff = hasRole('LAB') && !readOnly;
   const isDoctorRole = currentRole === 'DOCTOR';
-  const canReanalyze = hasRole(['LAB', 'DOCTOR']);
+  const canReanalyze = hasRole(['LAB', 'DOCTOR']) && !readOnly;
 
-  const [tasks, setTasks] = useState<LabTaskItem[]>([]);
+  const filterEcgTasks = useCallback(
+    (list: LabTaskItem[]) => {
+      const isAssignedToCurrentDoctor = (t: LabTaskItem) => {
+        if (!isDoctorRole) return true;
+        const order = t.orderItem?.order as
+          | (NonNullable<NonNullable<LabTaskItem['orderItem']>['order']> & {
+              doctorId?: string;
+              doctor?: { doctorId?: string; userId?: string };
+            })
+          | undefined;
+        const taskDoctorId = order?.doctorId || order?.doctor?.doctorId;
+        const taskDoctorUserId = order?.orderedByUser?.userId || order?.doctor?.userId;
+        if (user?.doctorId && taskDoctorId) {
+          return taskDoctorId === user.doctorId;
+        }
+        if (user?.id && taskDoctorUserId) {
+          return taskDoctorUserId === user.id;
+        }
+        return false;
+      };
+      const scopedList = list.filter((t) => {
+        if (encounterId) {
+          const taskEncounterId = t.orderItem?.order?.encounter?.encounterId;
+          return taskEncounterId === encounterId;
+        }
+        return Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t);
+      });
+      const isEcg = (t: LabTaskItem) => {
+        const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
+        const name = (t.orderItem?.testType?.testName || '').toLowerCase();
+        const code = (t.orderItem?.testType?.testCode || '').toLowerCase();
+        return modality === 'ecg' || name.includes('ecg') || name.includes('điện tâm đồ') || code.includes('ecg');
+      };
+      const getTaskTimestamp = (t: LabTaskItem) => {
+        const raw = t.orderItem?.order?.orderedAt || t.createdAt;
+        return raw ? new Date(raw).getTime() : 0;
+      };
+      return [...scopedList.filter(isEcg)].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
+    },
+    [encounterId, isDoctorRole, user?.doctorId, user?.id],
+  );
+
+  const [tasks, setTasks] = useState<LabTaskItem[]>(() => (initialTasks ? filterEcgTasks(initialTasks) : []));
   const [tasksLoading, setTasksLoading] = useState(false);
   const [receivingTask, setReceivingTask] = useState(false);
   const [taskId, setTaskId] = useState<string>(initialTaskId ?? '');
@@ -90,16 +141,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
 
   const durationMs =
     (signalState.kind === 'ready' ? signalState.signal.durationMs : detail?.durationMs) ?? 30000;
-  const { clock, snapshot } = useEcgPlayback(durationMs);
-
-  // Tự động phát khi tải xong tín hiệu
-  useEffect(() => {
-    if (signalState.kind === 'ready') {
-      clock.setDuration(signalState.signal.durationMs);
-      clock.seek(0);
-      clock.play();
-    }
-  }, [signalState, clock]);
 
   // Cửa sổ xem (Zoom / Pan) + Liên kết trục thời gian
   const [viewRange, setViewRange] = useState<{ startMs: number; endMs: number }>({
@@ -107,10 +148,6 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     endMs: 30000,
   });
   const [linkedZoom, setLinkedZoom] = useState(true);
-  const [syncStreamEval, setSyncStreamEval] = useState(false);
-  const [windowSec, setWindowSec] = useState<5 | 10 | 20 | 30>(10);
-  const [gainMmPerMv, setGainMmPerMv] = useState<5 | 10 | 20>(10);
-  const [gridMode, setGridMode] = useState<EcgGridMode>('standard');
 
   // Đạo trình đang chọn (mặc định Lead II theo mục 3.2)
   const [selectedLeads, setSelectedLeads] = useState<string[]>(['II']);
@@ -138,50 +175,16 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   }, []);
 
   const loadEcgTasks = useCallback(async () => {
-    setTasksLoading(true);
+    setTasksLoading((prev) => (tasks.length === 0 ? true : prev));
     try {
       const list = await labTaskService.getLabTasks({ limit: 100 });
-      const isAssignedToCurrentDoctor = (t: LabTaskItem) => {
-        if (!isDoctorRole) return true;
-        const order = t.orderItem?.order as
-          | (NonNullable<NonNullable<LabTaskItem['orderItem']>['order']> & {
-              doctorId?: string;
-              doctor?: { doctorId?: string; userId?: string };
-            })
-          | undefined;
-        const taskDoctorId = order?.doctorId || order?.doctor?.doctorId;
-        const taskDoctorUserId = order?.orderedByUser?.userId || order?.doctor?.userId;
-        if (user?.doctorId && taskDoctorId) {
-          return taskDoctorId === user.doctorId;
-        }
-        if (user?.id && taskDoctorUserId) {
-          return taskDoctorUserId === user.id;
-        }
-        return false;
-      };
-      const scopedList = list.filter(
-        (t) => Boolean(t.paymentVerified) && t.status !== 'payment_pending' && isAssignedToCurrentDoctor(t)
-      );
-      const isEcg = (t: LabTaskItem) => {
-        const modality = ((t.orderItem?.testType as { modality?: string } | undefined)?.modality || '').toLowerCase();
-        const name = (t.orderItem?.testType?.testName || '').toLowerCase();
-        const code = (t.orderItem?.testType?.testCode || '').toLowerCase();
-        return modality === 'ecg' || name.includes('ecg') || name.includes('điện tâm đồ') || code.includes('ecg');
-      };
-      const ecgOnly = scopedList.filter(isEcg);
-      const displayList = ecgOnly.length > 0 ? ecgOnly : scopedList;
-      const getTaskTimestamp = (t: LabTaskItem) => {
-        const raw = t.orderItem?.order?.orderedAt || t.createdAt;
-        return raw ? new Date(raw).getTime() : 0;
-      };
-      const sorted = [...displayList].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
-      setTasks(sorted);
+      setTasks(filterEcgTasks(list));
     } catch {
       // Giữ nguyên danh sách hiện tại
     } finally {
       setTasksLoading(false);
     }
-  }, [isDoctorRole, user?.doctorId, user?.id]);
+  }, [filterEcgTasks, tasks.length]);
 
   // Tải danh sách nhiệm vụ ECG thật khi mở workspace, khi chuyển sang tab ECG hoặc khi tab khác cập nhật ca
   const [searchParams] = useSearchParams();
@@ -213,6 +216,12 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     setSelectedAnalysisId(null);
   }, [selectedId]);
 
+  useEffect(() => {
+    if (initialRecordingId && recordings.some((r) => r.id === initialRecordingId)) {
+      setSelectedId(initialRecordingId);
+    }
+  }, [initialRecordingId, recordings, setSelectedId]);
+
   const defaultAnalysis =
     detail?.currentAnalysis ?? detail?.latestAnalysis ?? detail?.analyses[0] ?? null;
   const currentAnalysis = useMemo(() => {
@@ -228,42 +237,30 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     ? currentAnalysis
     : (detail?.latestAnalysis ?? detail?.analyses[0] ?? null);
   const allAnomalies = useMemo(() => currentAnalysis?.anomalies ?? [], [currentAnalysis]);
+  const sampleRateHz =
+    signalState.kind === 'ready' ? signalState.signal.sampleRateHz : (detail?.sampleRateHz ?? 100);
+  const groundTruth = detail?.groundTruth;
+  const pointAdjusted = Boolean(groundTruth?.length);
+  const displayedAnomalies = useMemo(
+    () => buildPointAdjustedEvents(allAnomalies, groundTruth, sampleRateHz),
+    [allAnomalies, groundTruth, sampleRateHz],
+  );
 
   const filteredEvents = useMemo(
     () =>
-      allAnomalies.filter((e) => !filter.severity || e.severity === filter.severity),
-    [allAnomalies, filter],
+      displayedAnomalies.filter((e) => !filter.severity || e.severity === filter.severity),
+    [displayedAnomalies, filter],
   );
 
   const selectedEvent = useMemo(
-    () => allAnomalies.find((e) => e.id === selectedEventId) ?? allAnomalies[0] ?? null,
-    [allAnomalies, selectedEventId],
+    () =>
+      displayedAnomalies.find((e) => e.id === selectedEventId) ??
+      displayedAnomalies[0] ??
+      allAnomalies.find((e) => e.id === selectedEventId) ??
+      allAnomalies[0] ??
+      null,
+    [displayedAnomalies, allAnomalies, selectedEventId],
   );
-
-  // Đỉnh R tổng hợp từ các sự kiện + ước lượng cho nhịp trực tiếp
-  const allRPeaksMs = useMemo(() => {
-    const set = new Set<number>();
-    for (const ev of allAnomalies) {
-      const rp = ev.details?.rPeaks;
-      if (Array.isArray(rp)) {
-        for (const p of rp) {
-          const n = Number(p);
-          if (Number.isFinite(n)) set.add(n);
-        }
-      }
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [allAnomalies]);
-
-  const liveHeartRateBpm = useMemo(() => {
-    const pos = snapshot.positionMs;
-    const recent = allRPeaksMs.filter((t) => t <= pos && t >= pos - 6000);
-    if (recent.length >= 2) {
-      const rr = (recent[recent.length - 1] - recent[0]) / (recent.length - 1);
-      if (rr >= 220 && rr <= 2000) return Math.round(60000 / rr);
-    }
-    return currentAnalysis?.summaryMetrics?.hrMean ?? null;
-  }, [allRPeaksMs, snapshot.positionMs, currentAnalysis]);
 
   // Socket realtime `/lab-alerts`, room `encounter:{encounterId}`, event `ecg-alert-update`
   const { state: socketState } = useEcgAlertSocket({
@@ -296,7 +293,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
     requestAnimationFrame(step);
   }, [viewRange.startMs, viewRange.endMs, durationMs]);
 
-  // Chọn sự kiện từ chart hoặc bảng → zoom tới đoạn đó (±1s padding) + mở Event Detail + nhảy Card 2 tới vị trí
+  // Chọn sự kiện từ chart hoặc bảng → zoom tới đoạn đó (±1s padding) + mở Event Detail
   const handleSelectEvent = useCallback(
     (ev: EcgAnomalyEvent) => {
       setSelectedEventId(ev.id);
@@ -304,15 +301,14 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
       const s = Math.max(0, ev.startOffsetMs - pad);
       const e = Math.min(durationMs, ev.endOffsetMs + pad);
       setViewRange({ startMs: s, endMs: Math.max(s + 1000, e) });
-      clock.seek(ev.startOffsetMs);
       if (ev.affectedLeads.length > 0 && !multiLead) {
         setSelectedLeads([ev.affectedLeads[0]]);
       }
     },
-    [durationMs, clock, multiLead],
+    [durationMs, multiLead],
   );
 
-  // Phím tắt toàn cục (mục 7): Space, ←/→, +/-, 0, N/P, F, G
+  // Phím tắt toàn cục: +/-, 0, N/P
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -323,16 +319,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         return;
       }
 
-      if (e.code === 'Space') {
-        e.preventDefault();
-        clock.toggle();
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        clock.seek(Math.max(0, clock.positionMs - 1000));
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        clock.seek(Math.min(durationMs, clock.positionMs + 1000));
-      } else if (e.key === '+' || e.key === '=') {
+      if (e.key === '+' || e.key === '=') {
         e.preventDefault();
         const span = viewRange.endMs - viewRange.startMs;
         const mid = (viewRange.startMs + viewRange.endMs) / 2;
@@ -359,14 +346,11 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
         const idx = allAnomalies.findIndex((a) => a.id === selectedEvent?.id);
         const prev = allAnomalies[(idx - 1 + allAnomalies.length) % allAnomalies.length];
         if (prev) handleSelectEvent(prev);
-      } else if (e.key.toLowerCase() === 'g') {
-        e.preventDefault();
-        setGridMode((m) => (m === 'paper' ? 'standard' : 'paper'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clock, durationMs, viewRange, animateResetZoom, allAnomalies, selectedEvent, handleSelectEvent]);
+  }, [durationMs, viewRange, animateResetZoom, allAnomalies, selectedEvent, handleSelectEvent]);
 
   // Chạy lại AI
   const handleReanalyze = async (payload: { modelVersionId?: string; threshold: number }) => {
@@ -413,6 +397,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
   };
 
   const filteredTasks = useMemo(() => {
+    if (encounterId) return tasks;
+
     const toLocalDateKey = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const now = new Date();
@@ -437,7 +423,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
       if (dateFilterMode === 'custom') return key === customDate;
       return true;
     });
-  }, [tasks, dateFilterMode, customDate]);
+  }, [encounterId, tasks, dateFilterMode, customDate]);
 
   useEffect(() => {
     setTaskId((cur) => {
@@ -536,7 +522,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
                   <span>
                     {detail
-                      ? `Thiết bị: ${detail.deviceModel ?? 'Không rõ'}${detail.deviceSerial ? ` (${detail.deviceSerial})` : ''} · Tần số: ${detail.sampleRateHz} Hz`
+                      ? `Tần số: ${detail.sampleRateHz} Hz`
                       : selectedTask?.orderItem?.testType?.testName
                         ? (/điện tâm đồ/i.test(selectedTask.orderItem.testType.testName)
                             ? 'Điện tâm đồ'
@@ -563,6 +549,19 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
               </span>
             )}
 
+            {hideTaskSelector && (
+              <button
+                type="button"
+                onClick={() => void loadEcgTasks()}
+                disabled={tasksLoading}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200/90 font-medium cursor-pointer disabled:opacity-60"
+                title="Làm mới dữ liệu ECG"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${tasksLoading ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Làm mới</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowShortcuts((s) => !s)}
@@ -575,7 +574,8 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
           </div>
         </div>
 
-        {/* Thanh chọn Bệnh nhân / Ca ECG cho KTV Lab & Bác sĩ */}
+        {/* Thanh chọn Bệnh nhân / Ca ECG cho KTV Lab & Bác sĩ (ẩn khi xem cố định theo ca khám trong EMR) */}
+        {!hideTaskSelector && (
         <div className="pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
             <label htmlFor="ecg-patient-task-select" className="font-semibold text-slate-600 shrink-0">
@@ -699,7 +699,13 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <button
                   type="button"
                   onClick={() => setUploadOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-2xs cursor-pointer"
+                  disabled={recordings.length >= 1}
+                  title={
+                    recordings.length >= 1
+                      ? 'Mỗi chỉ định ECG chỉ được tải lên 1 bản ghi. Vui lòng xóa bản ghi hiện tại trước khi tải bản mới.'
+                      : 'Tải lên bản ghi ECG'
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold shadow-2xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>Tải lên bản ghi ECG</span>
@@ -708,6 +714,7 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             </div>
           )}
         </div>
+        )}
       </header>
 
       {/* Bảng gợi ý phím tắt & công cụ đo */}
@@ -759,30 +766,37 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
             recordings={recordings}
             selectedRecordingId={selectedId}
             onSelectRecording={setSelectedId}
-            availableLeads={detail?.leadNames ?? STANDARD_12_LEADS}
+            availableLeads={detail?.leadNames ?? DEFAULT_LEADS}
             selectedLeads={selectedLeads}
             multiLead={multiLead}
             overlayLeads={overlayLeads}
             onToggleMultiLead={() => {
-              setOverlayLeads(false);
               setMultiLead((m) => {
-                if (m) setSelectedLeads((cur) => [cur[0] ?? 'II']);
-                return !m;
+                const next = !m;
+                if (next) {
+                  const pair = (detail?.leadNames ?? DEFAULT_LEADS).slice(0, 2);
+                  setOverlayLeads(pair.length >= 2);
+                  setSelectedLeads(pair.length >= 2 ? pair : (detail?.leadNames ?? DEFAULT_LEADS));
+                } else {
+                  setOverlayLeads(false);
+                  setSelectedLeads((cur) => [cur[0] ?? 'II']);
+                }
+                return next;
               });
             }}
             onToggleLead={handleToggleLead}
             onSelectOverlayLeads={(leads) => {
-              setMultiLead(false);
+              setMultiLead(true);
               setOverlayLeads(true);
               setSelectedLeads(leads);
             }}
             onSelectAll12Leads={() => {
               setOverlayLeads(false);
               setMultiLead(true);
-              setSelectedLeads(detail?.leadNames ?? STANDARD_12_LEADS);
+              setSelectedLeads(detail?.leadNames ?? DEFAULT_LEADS);
             }}
-            anomalies={allAnomalies}
-            canUpload={isLabStaff}
+            anomalies={displayedAnomalies}
+            canUpload={isLabStaff && recordings.length === 0}
             onOpenUpload={handleOpenUpload}
             onCancelRecording={isLabStaff ? handleCancelRecording : undefined}
           />
@@ -825,17 +839,27 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                     setSelectedId(id);
                     setDrawerOpen(false);
                   }}
-                  availableLeads={detail?.leadNames ?? STANDARD_12_LEADS}
+                  availableLeads={detail?.leadNames ?? DEFAULT_LEADS}
                   selectedLeads={selectedLeads}
                   multiLead={multiLead}
                   overlayLeads={overlayLeads}
                   onToggleMultiLead={() => {
-                    setOverlayLeads(false);
-                    setMultiLead((m) => !m);
+                    setMultiLead((m) => {
+                      const next = !m;
+                      if (next) {
+                        const pair = (detail?.leadNames ?? DEFAULT_LEADS).slice(0, 2);
+                        setOverlayLeads(pair.length >= 2);
+                        setSelectedLeads(pair.length >= 2 ? pair : (detail?.leadNames ?? DEFAULT_LEADS));
+                      } else {
+                        setOverlayLeads(false);
+                        setSelectedLeads((cur) => [cur[0] ?? 'II']);
+                      }
+                      return next;
+                    });
                   }}
                   onToggleLead={handleToggleLead}
                   onSelectOverlayLeads={(leads) => {
-                    setMultiLead(false);
+                    setMultiLead(true);
                     setOverlayLeads(true);
                     setSelectedLeads(leads);
                     setDrawerOpen(false);
@@ -843,11 +867,11 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                   onSelectAll12Leads={() => {
                     setOverlayLeads(false);
                     setMultiLead(true);
-                    setSelectedLeads(detail?.leadNames ?? STANDARD_12_LEADS);
+                    setSelectedLeads(detail?.leadNames ?? DEFAULT_LEADS);
                     setDrawerOpen(false);
                   }}
-                  anomalies={allAnomalies}
-                  canUpload={isLabStaff}
+                  anomalies={displayedAnomalies}
+                  canUpload={isLabStaff && recordings.length === 0}
                   onOpenUpload={() => {
                     setDrawerOpen(false);
                     handleOpenUpload();
@@ -895,115 +919,62 @@ export const EcgWorkspacePage: React.FC<EcgWorkspacePageProps> = ({
                 <EcgKpiCards
                   recording={detail}
                   analysis={currentAnalysis}
-                  liveHeartRateBpm={liveHeartRateBpm}
+                  liveHeartRateBpm={currentAnalysis?.summaryMetrics?.hrMean ?? null}
                 />
               </div>
 
-              {/* CARD 1: AI Anomaly Detection (ẩn trên màn hình di động hẹp theo mục 3.1, hoặc khi chỉ chọn chế độ Live thuần) */}
-              {viewMode !== 'live' && (
-                <div className="hidden md:block">
-                  <EcgAnomalyChartCard
-                    signalState={signalState}
-                    analysis={currentAnalysis}
-                    latestAnalysis={latestAnalysis}
-                    leadName={selectedLeads[0] ?? 'II'}
-                    leadNames={selectedLeads}
-                    overlayLeads={overlayLeads}
-                    durationMs={durationMs}
-                    viewStartMs={viewRange.startMs}
-                    viewEndMs={viewRange.endMs}
-                    onViewChange={(startMs, endMs) => setViewRange({ startMs, endMs })}
-                    onResetZoom={animateResetZoom}
-                    linkedZoom={linkedZoom}
-                    onToggleLinkedZoom={() => setLinkedZoom((v) => !v)}
-                    selectedEventId={selectedEvent?.id ?? null}
-                    onSelectEvent={handleSelectEvent}
-                    canReanalyze={canReanalyze}
-                    onOpenReanalyze={() => setReanalyzeOpen(true)}
-                    patientName={patientName}
-                    encounterCode={encounterCode}
-                    onRetrySignal={retrySignal}
-                    evaluatedSampleLimit={
-                      syncStreamEval && signalState.kind === 'ready'
-                        ? Math.max(
-                          100,
-                          Math.floor(snapshot.positionMs / (currentAnalysis?.windowMs ?? 1000)) *
-                          Math.round(
-                            ((currentAnalysis?.windowMs ?? 1000) / 1000) *
-                            signalState.signal.sampleRateHz,
-                          ),
-                        )
-                        : null
-                    }
-                    isStreamingEval={syncStreamEval && snapshot.playing}
-                  />
-                </div>
-              )}
-
-              {/* CARD 2: Live ECG (luôn hiển thị trên cả Desktop, Tablet và Mobile) */}
-              <EcgLiveChartCard
+              {/* CARD 1: AI Anomaly Detection / Review ECG gốc */}
+              <EcgAnomalyChartCard
                 signalState={signalState}
-                recordingType={detail?.recordingType ?? 'resting_12_lead'}
-                selectedLeads={selectedLeads}
+                analysis={currentAnalysis}
+                latestAnalysis={latestAnalysis}
+                anomalies={viewMode === 'review' ? [] : displayedAnomalies}
+                pointAdjusted={pointAdjusted}
+                hideAiOverlay={viewMode === 'review'}
+                leadName={selectedLeads[0] ?? 'II'}
+                leadNames={selectedLeads}
                 overlayLeads={overlayLeads}
-                anomalies={allAnomalies}
-                rPeaksMs={allRPeaksMs}
-                clock={clock}
-                snapshot={snapshot}
-                windowSec={windowSec}
-                onChangeWindowSec={(sec) => {
-                  setWindowSec(sec);
-                  if (linkedZoom) {
-                    const start = Math.min(viewRange.startMs, Math.max(0, durationMs - sec * 1000));
-                    setViewRange({ startMs: start, endMs: Math.min(durationMs, start + sec * 1000) });
-                  }
-                }}
-                gainMmPerMv={gainMmPerMv}
-                onChangeGain={setGainMmPerMv}
-                gridMode={gridMode}
-                onChangeGridMode={setGridMode}
+                durationMs={durationMs}
                 viewStartMs={viewRange.startMs}
                 viewEndMs={viewRange.endMs}
-                onViewChange={(startMs, endMs) => {
-                  if (linkedZoom) setViewRange({ startMs, endMs });
-                }}
+                onViewChange={(startMs, endMs) => setViewRange({ startMs, endMs })}
                 onResetZoom={animateResetZoom}
+                linkedZoom={linkedZoom}
+                onToggleLinkedZoom={() => setLinkedZoom((v) => !v)}
                 selectedEventId={selectedEvent?.id ?? null}
                 onSelectEvent={handleSelectEvent}
+                canReanalyze={canReanalyze}
+                onOpenReanalyze={() => setReanalyzeOpen(true)}
                 patientName={patientName}
                 encounterCode={encounterCode}
+                onRetrySignal={retrySignal}
               />
 
-              {/* CARD 3 (Bảng sự kiện) + CARD 4 (Chi tiết & Review của Bác sĩ) */}
+              {/* CARD 3 (Bảng sự kiện) + CARD 4 (Lịch sử chạy & Chạy lại AI) — chỉ hiện ở chế độ AI Anomaly */}
+              {viewMode !== 'review' && (
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                 <div className="xl:col-span-7">
                   <EcgEventsTable
                     events={filteredEvents}
-                    sampleRateHz={
-                      signalState.kind === 'ready'
-                        ? signalState.signal.sampleRateHz
-                        : (detail?.sampleRateHz ?? 100)
-                    }
-                    filter={filter}
-                    onChangeFilter={setFilter}
+                    sampleRateHz={sampleRateHz}
                     selectedEventId={selectedEvent?.id ?? null}
                     onSelectEvent={handleSelectEvent}
+                    pointAdjusted={pointAdjusted}
                   />
                 </div>
 
                 <div className="xl:col-span-5">
                   <EcgEventDetailPanel
-                    event={selectedEvent}
                     analysis={currentAnalysis}
                     analyses={detail?.analyses ?? []}
                     defaultAnalysisId={defaultAnalysis?.id ?? null}
                     onSelectAnalysis={setSelectedAnalysisId}
-                    signal={signalState.kind === 'ready' ? signalState.signal : null}
                     canReanalyze={canReanalyze}
                     onOpenReanalyze={() => setReanalyzeOpen(true)}
                   />
                 </div>
               </div>
+              )}
             </>
           )}
         </div>

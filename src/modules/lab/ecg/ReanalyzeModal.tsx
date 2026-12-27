@@ -92,7 +92,16 @@ export const ReanalyzeModal: React.FC<ReanalyzeModalProps> = ({
             <select
               id="ecg-model-select"
               value={modelVersionId}
-              onChange={(e) => setModelVersionId(e.target.value)}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setModelVersionId(nextId);
+                const selected = models.find((m) => m.modelVersionId === nextId);
+                if (selected?.defaultThreshold !== null && selected?.defaultThreshold !== undefined) {
+                  setThreshold(selected.defaultThreshold);
+                } else {
+                  setThreshold(defaultThreshold);
+                }
+              }}
               disabled={loadingModels}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium disabled:opacity-60"
             >
@@ -109,31 +118,6 @@ export const ReanalyzeModal: React.FC<ReanalyzeModalProps> = ({
                 ))
               )}
             </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="ecg-threshold-range" className="font-medium text-slate-700">
-                Ngưỡng phát hiện bất thường (Threshold)
-              </label>
-              <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 font-semibold tabular-nums border border-teal-200">
-                {threshold.toFixed(2)}
-              </span>
-            </div>
-            <input
-              id="ecg-threshold-range"
-              type="range"
-              min={0.1}
-              max={0.95}
-              step={0.01}
-              value={threshold}
-              onChange={(e) => setThreshold(Number(e.target.value))}
-              className="w-full accent-teal-600 cursor-pointer"
-            />
-            <div className="flex justify-between text-[11px] text-slate-400">
-              <span>0.10 (Nhạy cao — bắt nhiều nghi ngờ)</span>
-              <span>0.95 (Chặt chẽ)</span>
-            </div>
           </div>
 
           {error && (

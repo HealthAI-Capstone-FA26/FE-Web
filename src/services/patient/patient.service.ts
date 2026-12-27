@@ -145,10 +145,16 @@ export const patientService = {
   },
 
   // Liên kết hồ sơ bệnh nhân với tài khoản hiện tại (POST /patients/:id/link-user)
-  async linkUser(id: string): Promise<{ message?: string; patient?: PatientResponse }> {
-    return apiFetch<{ message?: string; patient?: PatientResponse }>(`/patients/${id}/link-user`, {
+  async linkUser(
+    id: string,
+    data: { identityNumber: string; phoneNumber: string },
+  ): Promise<{ message?: string; patient?: PatientResponse }> {
+    const res = await apiFetch<{ message?: string; patient?: PatientResponse }>(`/patients/${id}/link-user`, {
       method: 'POST',
+      body: JSON.stringify(data),
     });
+    cachedPatients = null;
+    return res;
   },
 };
 

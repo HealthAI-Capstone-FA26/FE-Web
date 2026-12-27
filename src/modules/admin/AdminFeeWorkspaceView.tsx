@@ -21,7 +21,7 @@ export const AdminFeeWorkspaceView: React.FC = () => {
   const tabs: WorkspaceTab[] = [
     {
       id: 'examination-fees',
-      label: 'Mức Phí Khám Ban Đầu',
+      label: 'Biểu Phí Khám & Tái Khám',
       icon: Receipt,
       component: <AdminExaminationFeesView />,
     },
@@ -37,7 +37,7 @@ export const AdminFeeWorkspaceView: React.FC = () => {
   return (
     <WorkspaceContainer
       title="Quản Lý Biểu Phí & Bảng Giá Viện Phí"
-      subtitle="Quản lý toàn bộ danh mục mức giá khám ban đầu của các chuyên khoa và biểu phí các dịch vụ cận lâm sàng (xét nghiệm máu, điện tâm đồ, X-quang, siêu âm tim)"
+      subtitle="Quản lý toàn bộ danh mục mức giá khám ban đầu, khám tái khám và biểu phí các dịch vụ cận lâm sàng (xét nghiệm máu, điện tâm đồ, X-quang, siêu âm tim)"
       icon={Coins}
       tabs={tabs}
       defaultTabId={defaultTab}

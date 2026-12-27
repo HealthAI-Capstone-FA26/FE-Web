@@ -99,6 +99,22 @@ export const triageQueueService = {
     });
   },
 
+  // GET /triage-queue/my?date=&status= — danh sách bệnh nhân phân công cho chính y tá đang đăng nhập
+  async getMyTriageQueue(
+    params?: Pick<FindTriageQueueParams, 'date' | 'status'>,
+  ): Promise<TriageQueueEntryItem[]> {
+    const query = new URLSearchParams();
+    if (params?.date) query.append('date', params.date);
+    if (params?.status) query.append('status', params.status);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/triage-queue/my?${queryString}` : '/triage-queue/my';
+
+    return apiFetch<TriageQueueEntryItem[]>(endpoint, {
+      method: 'GET',
+    });
+  },
+
   // POST /triage-queue/dequeue
   // Y tá gọi bệnh nhân tiếp theo trong hàng đợi triage (có thể lọc theo khoa)
   async dequeue(departmentId?: string): Promise<TriageQueueEntryItem> {

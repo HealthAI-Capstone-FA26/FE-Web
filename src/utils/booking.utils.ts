@@ -126,3 +126,58 @@ export const formatSlotTimeRange = (startTime?: string, endTime?: string): strin
   const end = endTime ? formatTime(endTime) : '';
   return end ? `${start} - ${end}` : start;
 };
+
+export type CheckInWindowStatus = 'too_early' | 'ok' | 'late';
+
+const CHECK_IN_GRACE_MS = 60_000; // Hết phút cuối của slot (khớp backend check-in-window.util.ts)
+
+/**
+ * Biểu diễn thời điểm hiện tại theo giờ địa phương dưới dạng UTC wall-clock
+ * để so sánh trực tiếp với slotStartTime / slotEndTime từ backend.
+ */
+export const getLocalWallClockAsUtc = (now: Date = new Date()): Date => {
+  return new Date(
+    Date.UTC(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds(),
+      now.getMilliseconds(),
+    ),
+  );
+};
+
+/**
+ * Đánh giá khung giờ check-in khớp với backend (evaluateCheckInWindow):
+ * - Có slot: trước slotStartTime -> 'too_early'; đến hết phút cuối slotEndTime -> 'ok'; sau đó -> 'late'
+ * - Không có slot: so sánh theo ngày hẹn (YYYY-MM-DD)
+ */
+export const evaluateCheckInWindow = (
+  appointment: {
+    appointmentDate?: string | null;
+    slot?: { slotStartTime?: string | null; slotEndTime?: string | null } | null;
+  },
+  now: Date = new Date(),
+): CheckInWindowStatus => {
+  const slotStartStr = appointment.slot?.slotStartTime;
+  const slotEndStr = appointment.slot?.slotEndTime;
+
+  if (slotStartStr && slotEndStr) {
+    const slotStartMs = new Date(slotStartStr).getTime();
+    const slotEndMs = new Date(slotEndStr).getTime();
+    if (!Number.isNaN(slotStartMs) && !Number.isNaN(slotEndMs)) {
+      const nowWallMs = getLocalWallClockAsUtc(now).getTime();
+      if (nowWallMs < slotStartMs) return 'too_early';
+      if (nowWallMs < slotEndMs + CHECK_IN_GRACE_MS) return 'ok';
+      return 'late';
+    }
+  }
+
+  const todayStr = getLocalDateString(now);
+  const appDateStr = (appointment.appointmentDate || '').slice(0, 10);
+  if (!appDateStr) return 'ok';
+  if (appDateStr > todayStr) return 'too_early';
+  return appDateStr === todayStr ? 'ok' : 'late';
+};

@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Stethoscope, FileText, Pill, Activity, Calendar, QrCode } from 'lucide-react';
-import { EcgWorkspacePage } from '../lab/ecg/EcgWorkspacePage';
+import { Stethoscope, FileText, Calendar, ArrowLeft } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
+import { Modal } from '../../components/common/Modal';
 import { ZaloBotQrPanel } from '../../components/common/ZaloBotQrPanel';
+import { DoctorPatientQueueView } from './DoctorPatientQueueView';
 import { DoctorEMRView, type DoctorDateFilterMode } from './DoctorEMRView';
-import { DoctorDiagnosisView } from './DoctorDiagnosisView';
-import { DoctorPrescriptionView } from './DoctorPrescriptionView';
+import { DoctorDiagnosisContainerView } from './DoctorDiagnosisContainerView';
 import { useAuth } from '../../context/AuthContext';
 import { doctorService } from '../../services/doctor/doctor.service';
 import { doctorScheduleService } from '../../services/doctor/doctor-schedule.service';
-import { encounterService } from '../../services/encounter/encounter.service';
 
 function getMonday(d: Date): Date {
   const date = new Date(d);
@@ -117,44 +116,82 @@ export const DoctorWorkspaceView: React.FC = () => {
     return params;
   }, [dateFilterMode, customDate]);
 
-  // Đếm số ca khám theo mốc ngày đã chọn từ API để hiển thị lên huy hiệu tab
-  const [encounterCount, setEncounterCount] = useState<number | null>(null);
+  const [selectedPatientId, setSelectedPatientId] = useState<string>(
+    () => localStorage.getItem('doctor_selected_patient_id') || ''
+  );
+  const [isZaloQrModalOpen, setIsZaloQrModalOpen] = useState(false);
 
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Tương thích link cũ ?tab=prescription -> chuyển vào subtab prescription của tab Chẩn đoán bệnh
   useEffect(() => {
-    async function fetchCount() {
-      try {
-        const data = await encounterService.getEncounters({
-          ...(user?.doctorId ? { doctorId: user.doctorId } : {}),
-          ...dateParams,
-        });
-        if (Array.isArray(data)) {
-          setEncounterCount(data.length);
-        }
-      } catch {
-        // bỏ qua
-      }
+    if (searchParams.get('tab') === 'prescription') {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', 'icd10-diagnosis');
+        next.set('subtab', 'prescription');
+        return next;
+      }, { replace: true });
     }
-    fetchCount();
-  }, [user?.doctorId, dateParams]);
-
-  const [, setSearchParams] = useSearchParams();
+  }, [searchParams, setSearchParams]);
 
   const handleNavigateTab = useCallback((tabId: string) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      next.set('tab', tabId);
+      if (tabId === 'patient-queue') {
+        next.delete('tab');
+        next.delete('subtab');
+      } else if (tabId === 'prescription') {
+        next.set('tab', 'icd10-diagnosis');
+        next.set('subtab', 'prescription');
+      } else if (tabId === 'icd10-diagnosis') {
+        next.set('tab', 'icd10-diagnosis');
+        next.set('subtab', 'diagnosis');
+      } else {
+        next.set('tab', tabId);
+        next.delete('subtab');
+      }
       return next;
     });
   }, [setSearchParams]);
 
+  const handleSelectPatient = useCallback(
+    (encounterId: string, targetTab: 'emr-ai' | 'icd10-diagnosis' = 'emr-ai') => {
+      setSelectedPatientId(encounterId);
+      localStorage.setItem('doctor_selected_patient_id', encounterId);
+      window.dispatchEvent(new CustomEvent('doctor-patient-selected', { detail: { encounterId } }));
+      window.dispatchEvent(new CustomEvent('set-sidebar-open', { detail: { open: false, locked: true } }));
+      handleNavigateTab(targetTab);
+    },
+    [handleNavigateTab]
+  );
+
+  const activeTabParam = searchParams.get('tab');
+  const isExamWorkspaceActive =
+    activeTabParam === 'emr-ai' ||
+    activeTabParam === 'icd10-diagnosis' ||
+    activeTabParam === 'ecg-review';
+
+  // Ẩn hoàn toàn sidebar điều hướng khi đang ở workspace khám bệnh; mở khóa lại khi quay về danh sách bệnh nhân
+  useEffect(() => {
+    if (isExamWorkspaceActive) {
+      window.dispatchEvent(new CustomEvent('set-sidebar-open', { detail: { open: false, locked: true } }));
+    } else {
+      window.dispatchEvent(new CustomEvent('set-sidebar-open', { detail: { locked: false } }));
+    }
+    return () => {
+      window.dispatchEvent(new CustomEvent('set-sidebar-open', { detail: { locked: false } }));
+    };
+  }, [isExamWorkspaceActive]);
+
   const tabs: WorkspaceTab[] = useMemo(() => [
     {
       id: 'emr-ai',
-      label: 'Hàng chờ & Hồ sơ',
+      label: 'Hồ sơ & Khám bệnh',
       icon: Stethoscope,
-      badge: encounterCount !== null ? `${String(encounterCount).padStart(2, '0')} Ca` : undefined,
       component: (
         <DoctorEMRView
+          selectedEncounterId={selectedPatientId}
           onNavigateTab={handleNavigateTab}
           dateFilterMode={dateFilterMode}
           customDate={customDate}
@@ -163,48 +200,18 @@ export const DoctorWorkspaceView: React.FC = () => {
     },
     {
       id: 'icd10-diagnosis',
-      label: 'Chẩn đoán bệnh ',
+      label: 'Chẩn đoán bệnh',
       icon: FileText,
       component: (
-        <DoctorDiagnosisView
+        <DoctorDiagnosisContainerView
+          selectedEncounterId={selectedPatientId}
           onNavigateTab={handleNavigateTab}
           dateFilterMode={dateFilterMode}
           customDate={customDate}
         />
       )
-    },
-    {
-      id: 'prescription',
-      label: 'Kê đơn thuốc & Ký số',
-      icon: Pill,
-      component: (
-        <DoctorPrescriptionView
-          onNavigateTab={handleNavigateTab}
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
-        />
-      )
-    },
-    {
-      id: 'ecg-review',
-      label: 'Điện tâm đồ ECG & Review',
-      icon: Activity,
-      badge: 'AI',
-      component: (
-        <EcgWorkspacePage
-          defaultMode="review"
-          dateFilterMode={dateFilterMode}
-          customDate={customDate}
-        />
-      )
-    },
-    {
-      id: 'zalo-bot-qr',
-      label: 'QR Zalo Bot',
-      icon: QrCode,
-      component: <ZaloBotQrPanel />
     }
-  ], [encounterCount, handleNavigateTab, dateFilterMode, customDate]);
+  ], [selectedPatientId, handleNavigateTab, dateFilterMode, customDate]);
 
   // Cụm lọc ngày nhỏ gọn đặt ngay cạnh nút "Làm mới"
   const dateFilterAction = (
@@ -250,14 +257,67 @@ export const DoctorWorkspaceView: React.FC = () => {
     </div>
   );
 
+  const zaloFloatingWidget = (
+    <>
+      <button
+        type="button"
+        onClick={() => setIsZaloQrModalOpen(true)}
+        title="Mở mã QR Zalo Bot"
+        aria-label="Mở mã QR Zalo Bot"
+        className="fixed bottom-6 right-6 z-40 w-13 h-13 rounded-full bg-[#0068FF] hover:bg-[#0057D9] text-white shadow-xl shadow-blue-600/30 hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer border-2 border-white"
+      >
+        <span className="font-black text-sm tracking-tight leading-none">Zalo</span>
+      </button>
+
+      <Modal
+        isOpen={isZaloQrModalOpen}
+        onClose={() => setIsZaloQrModalOpen(false)}
+        maxWidth="4xl"
+        title="Mã QR Zalo Bot — Nhận Phiếu Khám Tự Động"
+        subtitle="Hướng dẫn bệnh nhân quét mã QR để liên kết SĐT & CCCD/CMND và nhận phiếu khám PDF qua Zalo"
+      >
+        <ZaloBotQrPanel />
+      </Modal>
+    </>
+  );
+
+  if (!isExamWorkspaceActive) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {dateFilterAction}
+        </div>
+        <DoctorPatientQueueView
+          dateFilterMode={dateFilterMode}
+          customDate={customDate}
+          selectedPatientId={selectedPatientId}
+          onSelectPatient={handleSelectPatient}
+        />
+        {zaloFloatingWidget}
+      </div>
+    );
+  }
+
   return (
-    <WorkspaceContainer
-      title="Bàn Làm Việc Bác Sĩ (Clinical Workspace)"
-      subtitle="Quản lý danh sách hàng chờ, tóm tắt AI hồ sơ EMR, chẩn đoán ICD-10 và kê đơn ký số đồng bộ trên 1 giao diện"
-      icon={Stethoscope}
-      tabs={tabs}
-      defaultTabId="emr-ai"
-      actions={dateFilterAction}
-    />
+    <>
+      <WorkspaceContainer
+        title="Bàn Làm Việc Bác Sĩ (Clinical Workspace)"
+        subtitle="Quản lý danh sách hàng chờ, tóm tắt AI hồ sơ EMR, chẩn đoán ICD-10 và kê đơn ký số đồng bộ trên 1 giao diện"
+        icon={Stethoscope}
+        tabs={tabs}
+        defaultTabId="emr-ai"
+        leftActions={
+          <button
+            type="button"
+            onClick={() => handleNavigateTab('patient-queue')}
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200/90 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Danh sách bệnh nhân</span>
+          </button>
+        }
+      />
+      {zaloFloatingWidget}
+    </>
   );
 };

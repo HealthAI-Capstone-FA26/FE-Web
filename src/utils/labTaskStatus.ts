@@ -30,12 +30,12 @@ export const LAB_TASK_STATUS_META: Record<LabTaskStatusKey, LabTaskStatusMeta> =
   },
   ready: {
     key: 'ready',
-    label: 'Chờ lấy mẫu',
+    label: 'Chờ thực hiện',
     badgeBg: 'bg-amber-50',
     badgeText: 'text-amber-800',
     badgeBorder: 'border-amber-200',
     dotColor: 'bg-amber-500',
-    description: 'Đã thanh toán, sẵn sàng để KTV tiếp nhận mẫu',
+    description: 'Đã thanh toán, sẵn sàng để KTV bắt đầu xét nghiệm',
   },
   in_progress: {
     key: 'in_progress',
@@ -44,7 +44,7 @@ export const LAB_TASK_STATUS_META: Record<LabTaskStatusKey, LabTaskStatusMeta> =
     badgeText: 'text-blue-800',
     badgeBorder: 'border-blue-200',
     dotColor: 'bg-blue-600',
-    description: 'KTV đã nhận mẫu, đang đo đạc và nhập chỉ số EMR',
+    description: 'KTV đang đo đạc và nhập chỉ số EMR',
   },
   on_hold: {
     key: 'on_hold',

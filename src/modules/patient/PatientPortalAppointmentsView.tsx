@@ -66,7 +66,6 @@ export const PatientPortalAppointmentsView: React.FC = () => {
 
   const handleBookingSuccess = () => {
     fetchAppointments();
-    setActiveTab('my-appointments');
   };
 
   // Filtered appointments by selected patient

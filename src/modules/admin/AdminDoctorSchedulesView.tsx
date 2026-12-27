@@ -69,16 +69,16 @@ export const AdminDoctorSchedulesView: React.FC = () => {
   const [createDefaultDoctorId, setCreateDefaultDoctorId] = useState<string>('');
   const [createDefaultDate, setCreateDefaultDate] = useState<string>('');
   const [isWeeklyGenerating, setIsWeeklyGenerating] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // Detail Modal state
   const [selectedScheduleForDetail, setSelectedScheduleForDetail] = useState<DoctorScheduleResponse | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message: msg, type });
     setTimeout(() => {
-      setToastMessage(null);
+      setToast(null);
     }, 4000);
   };
 
@@ -158,7 +158,7 @@ export const AdminDoctorSchedulesView: React.FC = () => {
       showToast(res.message || `Đã tự động sinh thành công ${res.generated} ca trực trong tuần!`);
       fetchSchedules();
     } catch (err: any) {
-      alert(err?.message || 'Không thể sinh lịch tuần tự động.');
+      showToast(err?.message || 'Không thể sinh lịch tuần tự động.', 'error');
     } finally {
       setIsWeeklyGenerating(false);
     }
@@ -624,7 +624,7 @@ export const AdminDoctorSchedulesView: React.FC = () => {
                                       </div>
 
                                       <div className="text-[10px] text-slate-500 font-medium mt-1 truncate group-hover:text-blue-600 transition-colors">
-                                        {sch.roomLocation || 'Phòng khám Tim mạch'}
+                                        Phòng khám Tim mạch
                                       </div>
 
                                       <div className="flex items-center justify-between mt-1 pt-1 border-t border-slate-100 text-[10px]">
@@ -657,10 +657,18 @@ export const AdminDoctorSchedulesView: React.FC = () => {
       </div>
 
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in slide-in-from-bottom-5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-100" />
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={`fixed bottom-6 right-6 z-50 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs font-bold animate-in slide-in-from-bottom-5 ${
+            toast.type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-100 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-100 shrink-0" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
 

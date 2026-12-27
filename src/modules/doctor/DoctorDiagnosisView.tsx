@@ -5,8 +5,7 @@ import { QueueStatusFilter, type QueueStatusKey } from './components/QueueStatus
 import {
   Search, CheckCircle2, Clock, FileText,
   Clipboard, BookOpen, AlertCircle, ArrowRight, User, Loader2,
-  Eye, Image as ImageIcon, ExternalLink, RefreshCw, X, AlertTriangle, Check, FlaskConical,
-  Stethoscope, Calendar, Activity, Maximize2
+  Eye, Image as ImageIcon, Check, ExternalLink, X, AlertTriangle, RefreshCw, Activity, FlaskConical, ChevronUp, ChevronDown
 } from 'lucide-react';
 
 import { Badge } from '../../components/common/Badge';
@@ -20,13 +19,18 @@ import {
   type FollowUpAppointmentInfo,
 } from '../../services/doctor/post-test-consultation.service';
 import { type TimelineEvent } from '../../services/doctor/case-timeline.service';
+import { testOrderService, type TestCatalogItem } from '../../services/doctor/test-order.service';
 import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
 import { appointmentService, type AppointmentSlotResponse } from '../../services/appointment/appointment.service';
 import { resolveAttachmentUrl } from '../../services/lab/lab-result.service';
 import { formatServiceName } from '../../utils/serviceName';
 import { EmrTimelineModal } from './components/EmrTimelineModal';
+import { EmrTimelineEvent } from './components/EmrTimelineEvent';
+import { TestOrderCreationCard } from './components/TestOrderCreationCard';
+import { buildIndexedEvents, type IndexedTimelineEvent } from './emrTimeline.utils';
 import { useAuth } from '../../context/AuthContext';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
+import { EcgWorkspacePage } from '../lab/ecg/EcgWorkspacePage';
 
 import { Mascot } from 'page-mascot';
 
@@ -37,20 +41,6 @@ import { Mascot } from 'page-mascot';
  * Audience: Cardiologists reviewing completed paraclinical tests (Blood/Troponin, ECG, Echo, X-ray),
  *           selecting official ICD-10 cardiovascular diagnosis, and formulating treatment consultations.
  */
-
-// Danh mục mã bệnh ICD-10 tim mạch phổ biến (Gợi ý nhanh cho Bác sĩ Tim mạch)
-const CARDIOLOGY_QUICK_ICD10 = [
-  { code: 'I20.9', name: 'Đau thắt ngực, không đặc hiệu (Angina pectoris, unspecified)', shortName: 'Đau thắt ngực' },
-  { code: 'I21.9', name: 'Nhồi máu cơ tim cấp, không đặc hiệu (Acute myocardial infarction)', shortName: 'Nhồi máu cơ tim cấp' },
-  { code: 'I25.1', name: 'Bệnh tim do xơ vữa động mạch (Atherosclerotic heart disease)', shortName: 'Bệnh tim xơ vữa' },
-  { code: 'I50.9', name: 'Suy tim, không đặc hiệu (Heart failure, unspecified)', shortName: 'Suy tim' },
-  { code: 'I10', name: 'Tăng huyết áp vô căn (nguyên phát) (Essential hypertension)', shortName: 'Tăng huyết áp' },
-  { code: 'I48.9', name: 'Rung nhĩ và cuồng nhĩ, không đặc hiệu (Atrial fibrillation & flutter)', shortName: 'Rung nhĩ / Cuồng nhĩ' },
-  { code: 'I47.1', name: 'Nhịp nhanh trên thất kịch phát (Supraventricular tachycardia)', shortName: 'Nhịp nhanh trên thất' },
-  { code: 'I42.0', name: 'Bệnh cơ tim giãn (Dilated cardiomyopathy)', shortName: 'Bệnh cơ tim giãn' },
-  { code: 'I35.0', name: 'Hẹp van động mạch chủ (Aortic valve stenosis)', shortName: 'Hẹp van ĐMC' },
-  { code: 'I05.0', name: 'Hẹp van hai lá do thấp (Rheumatic mitral stenosis)', shortName: 'Hẹp van 2 lá' },
-];
 
 interface CurrentPatientInfo {
   id: string;
@@ -86,15 +76,19 @@ interface CurrentPatientInfo {
 }
 
 export interface DoctorDiagnosisViewProps {
+  selectedEncounterId?: string;
   onNavigateTab?: (tabId: string) => void;
   dateFilterMode?: DoctorDateFilterMode;
   customDate?: string;
+  subTabHeader?: React.ReactNode;
 }
 
 export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
+  selectedEncounterId,
   onNavigateTab,
   dateFilterMode = 'today',
   customDate,
+  subTabHeader,
 }) => {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -116,8 +110,14 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   );
 
   const [selectedPatientId, setSelectedPatientId] = useState(() => {
-    return localStorage.getItem('doctor_selected_patient_id') || '';
+    return selectedEncounterId || localStorage.getItem('doctor_selected_patient_id') || '';
   });
+
+  useEffect(() => {
+    if (selectedEncounterId && selectedEncounterId !== selectedPatientId) {
+      setSelectedPatientId(selectedEncounterId);
+    }
+  }, [selectedEncounterId]);
 
   const effectiveCustomDate = useMemo(() => {
     if (customDate) return customDate;
@@ -133,9 +133,13 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const [timelineData, setTimelineData] = useState<PostTestTimelineResponse | null>(null);
   const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
   const [isTimelineOpen, setIsTimelineOpen] = useState(false);
+  const [isEmrTimelineCollapsed, setIsEmrTimelineCollapsed] = useState(false);
+  const [isEcgModalOpen, setIsEcgModalOpen] = useState(false);
+  const [selectedEcgRecordingId, setSelectedEcgRecordingId] = useState<string | undefined>(undefined);
   const [timelineLastUpdatedAt, setTimelineLastUpdatedAt] = useState<Date | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [previewAttachmentUrl, setPreviewAttachmentUrl] = useState<string | null>(null);
+  const [selectedTimelineStep, setSelectedTimelineStep] = useState<IndexedTimelineEvent | null>(null);
   const [selectedLabEvent, setSelectedLabEvent] = useState<TimelineEvent | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -146,7 +150,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const queueCounts = useMemo(() => {
     return {
       all: apiEncounters.length,
-      waiting: apiEncounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'arrived' || e.status === 'pending').length,
+      waiting: apiEncounters.filter((e) => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending').length,
       in_progress: apiEncounters.filter((e) => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress').length,
       awaiting_review: apiEncounters.filter((e) => e.status === 'awaiting_review').length,
       finished: apiEncounters.filter((e) => e.status === 'finished' || e.status === 'completed').length,
@@ -195,10 +199,12 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       if (reqId !== fetchEncountersReqIdRef.current) return;
       if (Array.isArray(data)) {
         setApiEncounters(data);
-        const currentSaved = localStorage.getItem('doctor_selected_patient_id');
+        const currentSaved = selectedEncounterId || localStorage.getItem('doctor_selected_patient_id');
         const match = data.find((e) => e.encounterId === currentSaved || e.encounterCode === currentSaved);
         if (match) {
           setSelectedPatientId(match.encounterId);
+        } else if (currentSaved) {
+          setSelectedPatientId(currentSaved);
         } else if (data.length > 0) {
           setSelectedPatientId(data[0].encounterId);
           localStorage.setItem('doctor_selected_patient_id', data[0].encounterId);
@@ -229,9 +235,11 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       }
     };
     window.addEventListener('storage', handleStorage);
+    window.addEventListener('doctor-patient-selected', handleStorage);
     const interval = setInterval(handleStorage, 1000);
     return () => {
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('doctor-patient-selected', handleStorage);
       clearInterval(interval);
     };
   }, [selectedPatientId]);
@@ -253,7 +261,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   const filteredEncounters = useMemo(() => {
     let result = apiEncounters;
     if (statusFilter === 'waiting') {
-      result = result.filter(e => !e.status || e.status === 'waiting_for_doctor' || e.status === 'arrived' || e.status === 'pending');
+      result = result.filter(e => !e.status || e.status === 'waiting_for_doctor' || e.status === 'pending');
     } else if (statusFilter === 'in_progress') {
       result = result.filter(e => e.status === 'in_progress' || e.status === 'awaiting_diagnostics' || e.status === 'diagnostics_in_progress');
     } else if (statusFilter === 'awaiting_review') {
@@ -407,8 +415,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   // Form states cho Chẩn đoán ICD-10 chính thức
   const [icd10Search, setIcd10Search] = useState('');
   const [selectedIcd, setSelectedIcd] = useState<{ code: string; name: string }>({
-    code: 'I20.9',
-    name: 'Đau thắt ngực, không đặc hiệu (Angina pectoris, unspecified)',
+    code: '',
+    name: '',
   });
   const [diagnosisNotes, setDiagnosisNotes] = useState('');
   const [isPrimaryDiagnosis, setIsPrimaryDiagnosis] = useState(true);
@@ -427,6 +435,144 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   // Lịch hẹn tái khám đã đặt cho ca khám (GET treatment-consultation → encounter.followUpAppointment)
   const [bookedFollowUp, setBookedFollowUp] = useState<FollowUpAppointmentInfo | null>(null);
   const [isRescheduling, setIsRescheduling] = useState(false);
+
+  // Chỉ định thêm CLS sau khi có kết quả xét nghiệm (tạo Order mới)
+  const [isAddClsModalOpen, setIsAddClsModalOpen] = useState(false);
+  const [clsServicesCatalog, setClsServicesCatalog] = useState<TestCatalogItem[]>([]);
+  const [orderedClsServiceIds, setOrderedClsServiceIds] = useState<Set<string>>(new Set());
+  const [isLoadingClsServices, setIsLoadingClsServices] = useState(false);
+  const [selectedClsTypeIds, setSelectedClsTypeIds] = useState<string[]>([]);
+  const [clsOrderNotes, setClsOrderNotes] = useState('');
+  const [isSubmittingClsOrder, setIsSubmittingClsOrder] = useState(false);
+  const [clsSuccessMsg, setClsSuccessMsg] = useState<string | null>(null);
+  const [clsErrorMsg, setClsErrorMsg] = useState<string | null>(null);
+
+  const fetchOrderedClsServiceIds = useCallback(async (encounterId: string) => {
+    try {
+      const orders = await testOrderService.getTestOrdersByEncounter(encounterId);
+      const ids = new Set<string>();
+      for (const order of orders || []) {
+        if (order.status === 'cancelled') continue;
+        for (const item of order.items || []) {
+          if (item.status !== 'cancelled') {
+            const sid = item.service?.serviceId || item.serviceId || item.testTypeId;
+            if (sid) ids.add(sid);
+          }
+        }
+      }
+      setOrderedClsServiceIds(ids);
+    } catch {
+      setOrderedClsServiceIds(new Set());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (clsServicesCatalog.length > 0) return;
+    let mounted = true;
+    setIsLoadingClsServices(true);
+    testOrderService
+      .getAvailableServices()
+      .then((list) => {
+        if (mounted && list?.length) setClsServicesCatalog(list);
+      })
+      .catch((err) => console.warn('Không thể tải danh mục CLS:', err))
+      .finally(() => {
+        if (mounted) setIsLoadingClsServices(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [clsServicesCatalog.length]);
+
+  useEffect(() => {
+    if (!activeEncounterId) {
+      setOrderedClsServiceIds(new Set());
+      return;
+    }
+    void fetchOrderedClsServiceIds(activeEncounterId);
+  }, [activeEncounterId, fetchOrderedClsServiceIds]);
+
+  const allClsCatalogOrdered = useMemo(() => {
+    if (clsServicesCatalog.length === 0) return false;
+    return clsServicesCatalog.every(
+      (item) =>
+        orderedClsServiceIds.has(item.serviceId || item.testTypeId) ||
+        orderedClsServiceIds.has(item.testTypeId),
+    );
+  }, [clsServicesCatalog, orderedClsServiceIds]);
+
+  const clsTotalEstimatedCost = useMemo(() => {
+    return clsServicesCatalog
+      .filter((item) => selectedClsTypeIds.includes(item.testTypeId))
+      .reduce((sum, item) => sum + item.price, 0);
+  }, [selectedClsTypeIds, clsServicesCatalog]);
+
+  const handleToggleClsItem = (typeId: string) => {
+    setSelectedClsTypeIds((prev) =>
+      prev.includes(typeId) ? prev.filter((id) => id !== typeId) : [...prev, typeId]
+    );
+  };
+
+  const handleOpenAddClsModal = () => {
+    setSelectedClsTypeIds([]);
+    setClsOrderNotes('');
+    setClsSuccessMsg(null);
+    setClsErrorMsg(null);
+    setIsAddClsModalOpen(true);
+  };
+
+  const handleSubmitAdditionalClsOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEncounterId || selectedClsTypeIds.length === 0) return;
+
+    setIsSubmittingClsOrder(true);
+    setClsSuccessMsg(null);
+    setClsErrorMsg(null);
+    try {
+      const diagEvents = (timelineData?.timeline || []).filter((t) => t.type === 'diagnosis');
+      const initialDiag = diagEvents.find((t) => t.data?.diagnosisType === 'initial') || diagEvents[0];
+      let diagnosisId: string | undefined = initialDiag?.data?.diagnosisId;
+
+      if (!diagnosisId) {
+        const orders = await testOrderService.getTestOrdersByEncounter(activeEncounterId);
+        diagnosisId = orders?.[0]?.diagnosisId;
+      }
+
+      if (!diagnosisId) {
+        throw new Error('Không tìm thấy chẩn đoán sơ bộ (initial) của ca khám để tạo phiếu chỉ định mới.');
+      }
+
+      const itemsPayload = selectedClsTypeIds.map((typeId) => {
+        const catalogItem = clsServicesCatalog.find((c) => c.testTypeId === typeId);
+        return {
+          serviceId: catalogItem?.serviceId || typeId,
+          testTypeId: typeId,
+          wasAiSuggested: false,
+        };
+      });
+
+      const created = await testOrderService.createTestOrder(activeEncounterId, {
+        diagnosisId,
+        notes: clsOrderNotes.trim() || undefined,
+        items: itemsPayload,
+      });
+
+      setClsSuccessMsg(`Đã tạo phiếu chỉ định mới ${created.orderCode} thành công!`);
+      setSelectedClsTypeIds([]);
+      setClsOrderNotes('');
+      setIsAddClsModalOpen(false);
+      await Promise.all([
+        fetchTimeline(activeEncounterId, true),
+        fetchEncounters(),
+        fetchOrderedClsServiceIds(activeEncounterId),
+      ]);
+    } catch (err: any) {
+      const errMsg = err?.data?.message || err?.message || 'Không thể tạo phiếu chỉ định mới.';
+      setClsErrorMsg(errMsg);
+    } finally {
+      setIsSubmittingClsOrder(false);
+    }
+  };
 
   const fetchBookedFollowUp = useCallback(async (encounterId: string) => {
     const consult = await postTestConsultationService.getTreatmentConsultation(encounterId);
@@ -488,11 +634,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       ? validTimeline.medicalHistories.map((h) => h.conditionName).join(', ')
       : 'Chưa ghi nhận tiền sử';
 
-    // Trích xuất các sự kiện từ timeline đúng ca khám (Ưu tiên lấy chẩn đoán chính thức 'final', sau đó lấy chẩn đoán mới nhất)
+    // Trích xuất các sự kiện từ timeline đúng ca khám (Chỉ lấy chẩn đoán chính thức 'final' cho ô chẩn đoán chính thức; chẩn đoán 'initial' hiển thị riêng ở khung sơ bộ)
     const diagEvents = (validTimeline?.timeline || []).filter((t) => t.type === 'diagnosis');
-    const diagEvent =
-      [...diagEvents].reverse().find((t) => t.data?.diagnosisType === 'final') ||
-      diagEvents[diagEvents.length - 1];
+    const diagEvent = [...diagEvents].reverse().find((t) => t.data?.diagnosisType === 'final');
     const clinicalExamEvent = validTimeline?.timeline?.find((t) => t.type === 'clinical_examination');
     const chiefComplaintEvent = validTimeline?.timeline?.find((t) => t.type === 'chief_complaint');
     const consultEvent = validTimeline?.timeline?.find((t) => t.type === 'treatment_consultation');
@@ -572,8 +716,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
     setSelectedSlotId('');
     setAvailableSlots([]);
     setSelectedIcd({
-      code: 'I20.9',
-      name: 'Đau thắt ngực, không đặc hiệu (Angina pectoris, unspecified)',
+      code: '',
+      name: '',
     });
     setDiagnosisNotes('');
     setIsPrimaryDiagnosis(true);
@@ -719,6 +863,20 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
     };
   }, [followUpRequired, user?.doctorId, targetDateStr, bookedFollowUp, isRescheduling]);
 
+  const existingFinalDiagnosis = useMemo(() => {
+    const validTimeline = timelineData?.encounter?.encounterId === activeEncounterId ? timelineData : null;
+    if (!validTimeline?.timeline) return null;
+    const finalEvents = validTimeline.timeline.filter(
+      (ev) => ev.type === 'diagnosis' && ev.data?.diagnosisType === 'final' && ev.data?.diagnosisId,
+    );
+    if (finalEvents.length === 0) return null;
+    const primary = finalEvents.find((ev) => ev.data?.isPrimary) || finalEvents[finalEvents.length - 1];
+    return {
+      diagnosisId: primary.data.diagnosisId as string,
+      icd10Code: primary.data.icd10Code as string | undefined,
+    };
+  }, [timelineData, activeEncounterId]);
+
   // Lưu Chẩn đoán & Tư vấn điều trị
   const handleSaveDiagnosis = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -755,13 +913,30 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      // 1. Ghi nhận kết luận chẩn đoán chính thức (POST /post-test-consultation/encounters/:id/diagnosis-conclusion)
-      await postTestConsultationService.createDiagnosisConclusion(activeEncounterId, {
-        icd10Code: selectedIcd.code,
-        diagnosisName: selectedIcd.name,
-        isPrimary: isPrimaryDiagnosis,
-        notes: diagnosisNotes.trim() || undefined,
-      });
+      // 1. Giữ nguyên mã ICD-10 gần nhất -> PATCH cập nhật bản ghi đó; đổi mã ICD-10 khác -> POST tạo mới để giữ lịch sử
+      const isSameAsLatestFinal =
+        Boolean(existingFinalDiagnosis?.diagnosisId) &&
+        existingFinalDiagnosis?.icd10Code === selectedIcd.code;
+
+      if (isSameAsLatestFinal && existingFinalDiagnosis) {
+        await postTestConsultationService.updateDiagnosisConclusion(
+          activeEncounterId,
+          existingFinalDiagnosis.diagnosisId,
+          {
+            icd10Code: selectedIcd.code,
+            diagnosisName: selectedIcd.name,
+            isPrimary: isPrimaryDiagnosis,
+            notes: diagnosisNotes.trim(),
+          },
+        );
+      } else {
+        await postTestConsultationService.createDiagnosisConclusion(activeEncounterId, {
+          icd10Code: selectedIcd.code,
+          diagnosisName: selectedIcd.name,
+          isPrimary: isPrimaryDiagnosis,
+          notes: diagnosisNotes.trim() || undefined,
+        });
+      }
 
       // 2. Lưu tư vấn điều trị (PUT /post-test-consultation/encounters/:id/treatment-consultation)
       await postTestConsultationService.upsertTreatmentConsultation(activeEncounterId, {
@@ -778,9 +953,9 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
       setIsRescheduling(false);
       await fetchBookedFollowUp(activeEncounterId).catch(() => null);
 
-      // Invalidate cache và refresh timeline
-      timelineCache.current.delete(activeEncounterId);
+      // Refresh timeline ngầm (giữ nguyên dữ liệu hiện tại trong lúc đồng bộ để không nháy trắng / nháy cảnh báo)
       await fetchTimeline(activeEncounterId, true);
+      window.dispatchEvent(new CustomEvent('workspace-refresh'));
 
       // Tự động chuyển tiếp sang Tab Kê đơn thuốc (Tab 3) sau 1.2s
       setTimeout(() => {
@@ -798,250 +973,371 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto text-slate-800 animate-in fade-in duration-200">
+    <div className="space-y-5 w-full text-slate-800 animate-in fade-in duration-200">
 
-      {/* Module Title Banner */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Mascot
-            directions="/mascots/mydoctor-directions.png"
-            reactions="/mascots/mydoctor-reactions.png"
-            size={120}
-            className="shrink-0"
-          />
-          <div>
-            <h2 className="text-xl font-bold text-slate-900">
-              Kết Luận Chẩn Đoán & Tư Vấn Phác Đồ Tim Mạch
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Đối chiếu kết quả xét nghiệm, điện tim ECG; ra quyết định chẩn đoán ICD-10 và tư vấn điều trị.
-            </p>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
 
-        <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold text-blue-900 shrink-0">
-          <User className="w-4 h-4 text-blue-700" />
-          <span>
-            {activeEncounter || currentPatient
-              ? (() => {
-                const name = timelineData?.patient?.fullName || activeEncounter?.patient?.fullName || currentPatient?.name;
-                const pCode = timelineData?.patient?.patientCode || activeEncounter?.patient?.patientCode;
-                const encCode = timelineData?.encounter?.encounterCode || activeEncounter?.encounterCode;
-                const codeDetails = [pCode, encCode].filter(Boolean).join(' • ');
-                return `Bệnh nhân: ${name}${codeDetails ? ` (${codeDetails})` : ''}`;
-              })()
-              : 'Chưa chọn bệnh nhân'}
-          </span>
-        </div>
-      </div>
+        {/* Left column: Module Banner + Always-Visible Lab Results & EMR Timeline (5 cols) */}
+        <div className="lg:col-span-5 space-y-4">
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-
-        {/* Left column: Patient Queue & EMR Timeline (4 cols) */}
-        <div className="lg:col-span-4 space-y-6">
-
-          {/* Patient Selector */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                <Stethoscope className="w-4 h-4 text-rose-600" />
-                <span>Hàng đợi khám Bác sĩ Tim mạch</span>
-              </h3>
-              <div className="flex items-center gap-2">
-                <Badge variant="info" size="sm">
-                  {searchTerm
-                    ? `${filteredEncounters.length}/${apiEncounters.length} Ca`
-                    : `${String(apiEncounters.length).padStart(2, '0')} Ca`}
-                </Badge>
-                <button
-                  type="button"
-                  onClick={fetchEncounters}
-                  disabled={isLoadingEncounters}
-                  className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer p-1"
-                  title="Làm mới danh sách"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingEncounters ? 'animate-spin text-blue-600' : ''}`} />
-                </button>
+          {/* Module Title Banner (ngang với cột trái kết quả xét nghiệm) */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3">
+            <div className="flex items-center gap-3">
+              <Mascot
+                directions="/mascots/mydoctor-directions.png"
+                reactions="/mascots/mydoctor-reactions.png"
+                size={76}
+                className="shrink-0"
+              />
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                  Kết Luận Chẩn Đoán &amp; Tư Vấn Phác Đồ Tim Mạch
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Đối chiếu kết quả xét nghiệm, điện tim ECG; ra quyết định chẩn đoán ICD-10 và tư vấn điều trị.
+                </p>
               </div>
             </div>
 
-            {/* Ô tìm kiếm bệnh nhân nhanh */}
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Tìm tên, mã LK, mã BN, SĐT..."
-                className="w-full pl-8 pr-7 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-blue-600 transition-colors"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-
-            {/* Bộ lọc nhanh trạng thái hàng chờ */}
-            <QueueStatusFilter value={statusFilter} onChange={setStatusFilter} counts={queueCounts} />
-
-            <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto pr-1">
-              {isLoadingEncounters && (
-                <div className="p-4 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                  <span>Đang tải danh sách ca khám...</span>
-                </div>
-              )}
-
-              {!isLoadingEncounters && filteredEncounters.length === 0 && (
-                <div className="p-6 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-1.5">
-                  <p>{searchTerm ? `Không tìm thấy ca khám nào khớp với "${searchTerm}"` : 'Chưa có ca khám nào trong hàng đợi'}</p>
-                  {(statusFilter !== 'all' || searchTerm) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchTerm('');
-                        setStatusFilter('all');
-                      }}
-                      className="text-[11px] text-blue-600 hover:text-blue-700 font-bold hover:underline cursor-pointer block mx-auto"
-                    >
-                      Đặt lại bộ lọc
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {filteredEncounters.map((enc) => {
-                const patName = enc.patient?.fullName || 'Bệnh nhân';
-                const patCode = enc.encounterCode || enc.patient?.patientCode || enc.encounterId.slice(0, 8);
-                const isSelected = selectedPatientId === enc.encounterId || selectedPatientId === enc.encounterCode;
-
-                return (
-                  <div
-                    key={enc.encounterId}
-                    onClick={() => handleSelectPatientId(enc.encounterId)}
-                    className={`p-3 rounded-2xl border text-left cursor-pointer transition-all flex justify-between items-center ${isSelected
-                      ? 'bg-blue-50/80 border-blue-500 ring-2 ring-blue-300'
-                      : 'bg-slate-50 border-slate-200/80 hover:bg-slate-100'
-                      }`}
-                  >
-                    <div>
-                      <div className="text-xs font-extrabold text-slate-800">{patName}</div>
-                      <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{patCode}</div>
-                    </div>
-                    <div>
-                      {enc.status === 'awaiting_review' ? (
-                        <span className="text-[9px] font-black px-2 py-0.5 rounded bg-purple-600 text-white animate-pulse shadow-xs">
-                          Đã có KQ CLS
-                        </span>
-                      ) : enc.status === 'in_progress' ? (
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white">
-                          Đang khám
-                        </span>
-                      ) : enc.status === 'awaiting_diagnostics' || enc.status === 'diagnostics_in_progress' ? (
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-indigo-500 text-white">
-                          Chờ CLS
-                        </span>
-                      ) : enc.status === 'finished' || enc.status === 'completed' ? (
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
-                          Đã xong
-                        </span>
-                      ) : (
-                        <span className="text-[9px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
-                          Chờ khám
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold text-blue-900">
+              <User className="w-4 h-4 text-blue-700 shrink-0" />
+              <span className="truncate">
+                {activeEncounter || currentPatient
+                  ? (() => {
+                    const name = timelineData?.patient?.fullName || activeEncounter?.patient?.fullName || currentPatient?.name;
+                    const pCode = timelineData?.patient?.patientCode || activeEncounter?.patient?.patientCode;
+                    const encCode = timelineData?.encounter?.encounterCode || activeEncounter?.encounterCode;
+                    const codeDetails = [pCode, encCode].filter(Boolean).join(' • ');
+                    return `Bệnh nhân: ${name}${codeDetails ? ` (${codeDetails})` : ''}`;
+                  })()
+                  : 'Chưa chọn bệnh nhân'}
+              </span>
             </div>
           </div>
 
 
-          {/* EMR Timeline Trigger Card */}
+          {/* Inline EMR Timeline Card (Thu gọn: chỉ hiện tiêu đề + thời gian, bấm để xem chi tiết) */}
           {(() => {
             const validTl =
               timelineData?.encounter?.encounterId === activeEncounterId ? timelineData : null;
-            const eventCount = validTl?.timeline?.length ?? 0;
-            const hasCompletedCls = Boolean(
-              validTl?.timeline?.some(
-                (ev) =>
-                  ev.type === 'lab_result' ||
-                  ev.type === 'diagnostic_result' ||
-                  ev.type === 'ecg_ai_analysis',
-              ),
-            );
+            const indexedEvents = buildIndexedEvents(validTl?.timeline || []);
+            const splitEvents = indexedEvents.flatMap((item) => {
+              if (
+                (item.event.type === 'test_order' || item.event.type === 'diagnostic_order') &&
+                Array.isArray(item.data.items) &&
+                item.data.items.length >= 2
+              ) {
+                return item.data.items.map((subItem, subIdx) => {
+                  const subName = formatServiceName(
+                    subItem.service?.serviceName || subItem.testType?.testName || 'Xét nghiệm'
+                  );
+                  return {
+                    ...item,
+                    key: `${item.key}-sub-${subIdx}`,
+                    event: {
+                      ...item.event,
+                      summary: subName,
+                    },
+                    data: {
+                      ...item.data,
+                      items: [subItem],
+                      serviceName: subName,
+                      testName: subName,
+                    },
+                  };
+                });
+              }
+              return [item];
+            });
+            const eventCount = splitEvents.length;
             const updatedTimeText = timelineLastUpdatedAt
               ? timelineLastUpdatedAt.toLocaleTimeString('vi-VN', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })
+                hour: '2-digit',
+                minute: '2-digit',
+              })
               : null;
 
             return (
-              <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs space-y-3.5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
-                      <Clock className="w-5 h-5" />
+              <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs space-y-3.5">
+                <div className={`flex items-center justify-between gap-2 ${isEmrTimelineCollapsed ? '' : 'border-b border-slate-100 pb-2.5'}`}>
+                  <div
+                    onClick={() => setIsEmrTimelineCollapsed((prev) => !prev)}
+                    className="flex items-center gap-2.5 min-w-0 cursor-pointer select-none flex-1"
+                  >
+                    <div className="w-8 h-8 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
+                      <Clock className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-extrabold tracking-tight text-slate-900 truncate">
-                          Tiến trình bệnh án điện tử
-                        </h3>
-                        {hasCompletedCls && (
-                          <span
-                            className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"
-                            title="Đã có kết quả cận lâm sàng"
-                          />
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-500 tabular-nums">
+                      <h3 className="text-xs font-extrabold tracking-tight text-slate-900 truncate uppercase">
+                        Tiến trình bệnh án điện tử (EMR)
+                      </h3>
+                      <p className="text-[11px] text-slate-500 tabular-nums">
                         {!activeEncounterId
-                          ? 'Chọn một ca khám để xem dòng thời gian EMR'
+                          ? 'Chọn một ca khám để xem tiến trình'
                           : isLoadingTimeline
-                            ? 'Đang đồng bộ dòng thời gian...'
-                            : `${eventCount} sự kiện${updatedTimeText ? ` • Cập nhật lúc ${updatedTimeText}` : ''}`}
+                            ? 'Đang đồng bộ...'
+                            : `${eventCount} bước${updatedTimeText ? ` • Cập nhật ${updatedTimeText}` : ''}`}
                       </p>
                     </div>
                   </div>
 
-                  {activeEncounterId && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 tabular-nums shrink-0">
-                      {eventCount}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {activeEncounterId && !isEmrTimelineCollapsed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          timelineCache.current.delete(activeEncounterId);
+                          void fetchTimeline(activeEncounterId);
+                        }}
+                        disabled={isLoadingTimeline}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                        title="Cập nhật tiến trình EMR"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${isLoadingTimeline ? 'animate-spin text-blue-600' : ''}`} />
+                        <span>Cập nhật</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsEmrTimelineCollapsed((prev) => !prev)}
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 transition-colors cursor-pointer border-none"
+                      title={isEmrTimelineCollapsed ? 'Mở Tiến trình bệnh án điện tử (EMR)' : 'Thu gọn Tiến trình bệnh án điện tử (EMR)'}
+                      aria-label={isEmrTimelineCollapsed ? 'Mở Tiến trình EMR' : 'Thu gọn Tiến trình EMR'}
+                    >
+                      {isEmrTimelineCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={!activeEncounterId}
-                  onClick={() => {
-                    setIsTimelineOpen(true);
-                    if (activeEncounterId && !timelineCache.current.has(activeEncounterId)) {
-                      void fetchTimeline(activeEncounterId);
-                    }
-                  }}
-                  title={!activeEncounterId ? 'Vui lòng chọn bệnh nhân để xem tiến trình EMR' : undefined}
-                  className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-sm"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Xem tiến trình EMR</span>
-                </button>
+                {!isEmrTimelineCollapsed && (
+                  <>
+
+                {!activeEncounterId ? (
+                  <p className="text-xs text-slate-400 text-center py-4">Chưa chọn bệnh nhân.</p>
+                ) : isLoadingTimeline && indexedEvents.length === 0 ? (
+                  <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                    <span>Đang tải tiến trình EMR...</span>
+                  </div>
+                ) : indexedEvents.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-4">Chưa có sự kiện nào trong tiến trình.</p>
+                ) : (
+                  <div className="max-h-[540px] overflow-y-auto custom-scrollbar pl-5 pr-1 py-1">
+                    <div className="relative border-l-2 border-slate-200 space-y-2.5">
+                      {splitEvents.map((item, idx) => {
+                          const handleStepClick = () => {
+                            if (item.event.type === 'ecg_recording' || item.event.type === 'ecg_ai_analysis') {
+                              const recId =
+                                (item.data as Record<string, any>)?.recordingId ||
+                                (item.data as Record<string, any>)?.ecgRecordingId ||
+                                (item.data as Record<string, any>)?.id;
+                              setSelectedEcgRecordingId(typeof recId === 'string' ? recId : undefined);
+                              setIsEcgModalOpen(true);
+                              return;
+                            }
+                            if (item.event.type === 'lab_result' || item.event.type === 'diagnostic_result') {
+                              setSelectedLabEvent(item.event);
+                              return;
+                            }
+                            if (item.event.type === 'test_order' || item.event.type === 'diagnostic_order') {
+                              const singleOrderItem = item.data.items?.[0];
+                              const targetOrderItemId = singleOrderItem?.orderItemId;
+                              const targetName = (
+                                singleOrderItem?.service?.serviceName ||
+                                singleOrderItem?.testType?.testName ||
+                                item.data.serviceName ||
+                                item.data.testName ||
+                                item.event.summary ||
+                                ''
+                              )
+                                .trim()
+                                .toLowerCase();
+
+                              const matchingResult = (validTl?.timeline || []).find((ev) => {
+                                if (ev.type !== 'lab_result' && ev.type !== 'diagnostic_result') return false;
+                                const evData = ev.data as Record<string, any> | undefined;
+                                if (targetOrderItemId && evData?.orderItemId === targetOrderItemId) return true;
+                                const evName = (
+                                  evData?.serviceName ||
+                                  evData?.testName ||
+                                  evData?.testType?.testName ||
+                                  ev.summary ||
+                                  ''
+                                )
+                                  .trim()
+                                  .toLowerCase();
+                                return Boolean(targetName && evName && (evName.includes(targetName) || targetName.includes(evName)));
+                              });
+
+                              if (matchingResult) {
+                                setSelectedLabEvent(matchingResult);
+                                return;
+                              }
+
+                              const isOrderEcg =
+                                /điện tâm đồ|electrocardiogram|\becg\b/i.test(targetName) ||
+                                String((singleOrderItem?.testType as any)?.modality || '').toLowerCase() === 'ecg';
+                              const matchingEcgEvent = isOrderEcg
+                                ? (validTl?.timeline || []).find(
+                                    (ev) => ev.type === 'ecg_recording' || ev.type === 'ecg_ai_analysis',
+                                  )
+                                : undefined;
+                              if (matchingEcgEvent) {
+                                const evData = matchingEcgEvent.data as Record<string, any> | undefined;
+                                const recId =
+                                  evData?.recordingId ||
+                                  evData?.ecgRecordingId ||
+                                  evData?.id;
+                                setSelectedEcgRecordingId(typeof recId === 'string' ? recId : undefined);
+                                setIsEcgModalOpen(true);
+                                return;
+                              }
+                            }
+                            setSelectedTimelineStep(item);
+                          };
+
+                          return (
+                            <EmrTimelineEvent
+                              key={item.key}
+                              item={item}
+                              index={idx}
+                              forceExpanded={null}
+                              defaultExpanded={false}
+                              compactMode
+                              onCardClick={handleStepClick}
+                              onViewLabDetail={(ev) => setSelectedLabEvent(ev)}
+                              onOpenImageLightbox={(url) => setPreviewAttachmentUrl(url)}
+                            />
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+                  </>
+                )}
               </div>
             );
           })()}
 
+        {/* Left column continuation: Lab Results Summary (always visible when patient selected) */}
+        {currentPatient && (
+          <div className="space-y-4">
+            {/* 1. Paraclinical Readiness & Completion Progress Banner */}
+            <div className="space-y-3">
+              {activeEncounter?.status === 'finished' || activeEncounter?.status === 'completed' ? (
+                <div className="p-4 bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-blue-50 border border-blue-400/50 rounded-2xl flex items-start gap-3 shadow-xs">
+                  <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-600/20">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-black text-blue-950 uppercase tracking-tight">
+                        Ca khám đã hoàn tất &amp; đóng hồ sơ bệnh án
+                      </h4>
+                      <span className="text-[10px] font-black text-blue-800 bg-blue-200/80 px-2 py-0.5 rounded-full shrink-0">
+                        Đã xong
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-blue-800 mt-1 leading-relaxed">
+                      Lượt khám này đã được Bác sĩ kết luận chẩn đoán, tư vấn điều trị và đóng ca khám chính thức trên hệ thống EMR.
+                    </p>
+                  </div>
+                </div>
+              ) : timelineData?.readyForConclusion || activeEncounter?.status === 'awaiting_review' ? (
+                <div className="p-4 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-emerald-50 border border-emerald-500/40 rounded-2xl flex items-start gap-3 shadow-xs">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/20">
+                    <CheckCircle2 className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h4 className="text-xs font-black text-emerald-950 uppercase tracking-tight">
+                        Đã đủ điều kiện ra kết luận chẩn đoán chính thức
+                      </h4>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] font-black text-emerald-800 bg-emerald-200/80 px-2 py-0.5 rounded-full">
+                          100% Hoàn tất
+                        </span>
+                        {!isEncounterFinished && !allClsCatalogOrdered && (
+                          <button
+                            type="button"
+                            onClick={handleOpenAddClsModal}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            + Chỉ định thêm CLS
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-emerald-800 mt-1 leading-relaxed">
+                      {timelineData?.paraclinicalProgress
+                        ? `Tất cả ${timelineData.paraclinicalProgress.totalOrders} dịch vụ Cận lâm sàng đã có kết quả chính thức từ các phòng chức năng.`
+                        : 'Tất cả các dịch vụ Cận lâm sàng đã có kết quả chính thức từ các phòng chức năng.'}
+                    </p>
+                    {clsSuccessMsg && (
+                      <p className="text-[11px] font-bold text-blue-700 mt-1.5">
+                        {clsSuccessMsg}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-50 border border-amber-400/50 rounded-2xl flex items-start gap-3 shadow-xs">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-amber-500/20">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-black text-amber-950 uppercase tracking-tight">
+                        Đang chờ kết quả cận lâm sàng
+                      </h4>
+                      {timelineData?.paraclinicalProgress && (
+                        <span className="text-[10px] font-black text-amber-900 bg-amber-200/80 px-2 py-0.5 rounded-full font-mono shrink-0">
+                          {timelineData.paraclinicalProgress.completedOrders}/{timelineData.paraclinicalProgress.totalOrders} Dịch vụ
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-amber-800 mt-1 leading-relaxed">
+                      Vẫn còn chỉ định cận lâm sàng đang trong quá trình thực hiện tại phòng chức năng. Nút kết luận chính thức sẽ mở khi tất cả kết quả đã hoàn tất.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Paraclinical Progress Stats Card */}
+              {timelineData?.paraclinicalProgress && (
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-blue-600" />
+                    <span className="text-slate-600">Tiến độ CLS:</span>
+                    <span className="font-extrabold text-slate-900">
+                      {timelineData.paraclinicalProgress.completedOrders} / {timelineData.paraclinicalProgress.totalOrders} phiếu
+                    </span>
+                  </div>
+
+                  <div className="w-36 bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200">
+                    <div
+                      className="bg-emerald-500 h-full rounded-full transition-all duration-500"
+                      style={{ width: `${timelineData.paraclinicalProgress.percentCompleted}%` }}
+                    />
+                  </div>
+
+                  {timelineData.unresolvedAlerts && timelineData.unresolvedAlerts.total > 0 && (
+                    <div className="flex items-center gap-1.5 text-rose-700 bg-rose-50 px-2.5 py-1 rounded-xl border border-rose-200 font-bold text-[11px]">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      <span>Có {timelineData.unresolvedAlerts.total} cảnh báo bất thường</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         </div>
 
-        {/* Right column: Paraclinical Readiness, ICD-10 Diagnosis & Treatment Consultation (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
+        {/* Right column: Official ICD-10 Diagnosis & Treatment Consultation (7 cols) */}
+        <div className="lg:col-span-7 space-y-5">
+          {subTabHeader}
           {!currentPatient ? (
             <div className="bg-white p-12 rounded-3xl border border-slate-200/90 text-center space-y-4 shadow-xs">
               <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center">
@@ -1054,252 +1350,6 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
             </div>
           ) : (
             <>
-              {/* 1. Paraclinical Readiness & Completion Progress Banner */}
-              <div className="space-y-3">
-                {activeEncounter?.status === 'finished' || activeEncounter?.status === 'completed' ? (
-                  <div className="p-4 bg-gradient-to-r from-blue-500/10 via-indigo-500/10 to-blue-50 border border-blue-400/50 rounded-3xl flex items-start gap-3.5 shadow-xs">
-                    <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-600/20">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-black text-blue-950 uppercase tracking-tight">
-                          Ca khám đã hoàn tất & đóng hồ sơ bệnh án
-                        </h4>
-                        <span className="text-[11px] font-black text-blue-800 bg-blue-200/80 px-2.5 py-0.5 rounded-full">
-                          Đã xong
-                        </span>
-                      </div>
-                      <p className="text-xs text-blue-800 mt-1 leading-relaxed">
-                        Lượt khám này đã được Bác sĩ kết luận chẩn đoán, tư vấn điều trị và đóng ca khám chính thức trên hệ thống EMR.
-                      </p>
-                    </div>
-                  </div>
-                ) : timelineData?.readyForConclusion || activeEncounter?.status === 'awaiting_review' ? (
-                  <div className="p-4 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-emerald-50 border border-emerald-500/40 rounded-3xl flex items-start gap-3.5 shadow-xs">
-                    <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/20">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-black text-emerald-950 uppercase tracking-tight">
-                          Đã đủ điều kiện ra kết luận chẩn đoán chính thức
-                        </h4>
-                        <span className="text-[11px] font-black text-emerald-800 bg-emerald-200/80 px-2.5 py-0.5 rounded-full">
-                          100% Hoàn tất
-                        </span>
-                      </div>
-                      <p className="text-xs text-emerald-800 mt-1 leading-relaxed">
-                        {timelineData?.paraclinicalProgress
-                          ? `Tất cả ${timelineData.paraclinicalProgress.totalOrders} dịch vụ Cận lâm sàng đã có kết quả chính thức từ các phòng chức năng.`
-                          : 'Tất cả các dịch vụ Cận lâm sàng đã có kết quả chính thức từ các phòng chức năng.'}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-4 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-amber-50 border border-amber-400/50 rounded-3xl flex items-start gap-3.5 shadow-xs">
-                    <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-amber-500/20">
-                      <AlertTriangle className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-black text-amber-950 uppercase tracking-tight">
-                          Đang chờ kết quả cận lâm sàng
-                        </h4>
-                        {timelineData?.paraclinicalProgress && (
-                          <span className="text-[11px] font-black text-amber-900 bg-amber-200/80 px-2.5 py-0.5 rounded-full font-mono">
-                            {timelineData.paraclinicalProgress.completedOrders}/{timelineData.paraclinicalProgress.totalOrders} Dịch vụ
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                        Vẫn còn chỉ định cận lâm sàng đang trong quá trình thực hiện tại phòng chức năng. Nút kết luận chính thức sẽ mở khi tất cả kết quả đã hoàn tất.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* Paraclinical Progress Stats Card */}
-                {timelineData?.paraclinicalProgress && (
-                  <div className="bg-white p-4 rounded-2xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-4 text-xs font-semibold">
-                    <div className="flex items-center gap-2">
-                      <Activity className="w-4 h-4 text-blue-600" />
-                      <span className="text-slate-600">Tiến độ CLS:</span>
-                      <span className="font-extrabold text-slate-900">
-                        {timelineData.paraclinicalProgress.completedOrders} / {timelineData.paraclinicalProgress.totalOrders} phiếu
-                      </span>
-                    </div>
-
-                    <div className="w-48 bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200">
-                      <div
-                        className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                        style={{ width: `${timelineData.paraclinicalProgress.percentCompleted}%` }}
-                      />
-                    </div>
-
-                    {timelineData.unresolvedAlerts && timelineData.unresolvedAlerts.total > 0 && (
-                      <div className="flex items-center gap-1.5 text-rose-700 bg-rose-50 px-2.5 py-1 rounded-xl border border-rose-200 font-bold text-[11px]">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        <span>Có {timelineData.unresolvedAlerts.total} cảnh báo bất thường</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Paraclinical Results & Imaging Summary Card */}
-              {labResultsSummary.length > 0 && (
-                <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div className="flex items-center gap-2">
-                      <FlaskConical className="w-5 h-5 text-purple-600" />
-                      <div>
-                        <h4 className="text-sm font-extrabold text-slate-800">
-                          Tổng hợp Kết quả Cận lâm sàng & Hình ảnh
-                        </h4>
-                        <p className="text-[11px] text-slate-500">
-                          Gom tất cả {labResultsSummary.length} kết quả xét nghiệm máu, điện tim, siêu âm & chẩn đoán hình ảnh
-                        </p>
-                      </div>
-                    </div>
-                    {abnormalParameters.length > 0 ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-black self-start sm:self-auto">
-                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 animate-bounce" />
-                        <span>{abnormalParameters.length} chỉ số bất thường (Tô đỏ)</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold self-start sm:self-auto">
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Tất cả chỉ số trong giới hạn an toàn</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* 1. Bảng chỉ số bất thường cần lưu ý */}
-                  {abnormalParameters.length > 0 && (
-                    <div className="space-y-2">
-                      <span className="text-[11px] font-extrabold text-rose-800 uppercase tracking-wider block">
-                        Các chỉ số ngoài khoảng tham chiếu:
-                      </span>
-                      <div className="overflow-x-auto rounded-2xl border border-rose-200/90 bg-rose-50/30">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-rose-100/60 text-rose-950 font-black border-b border-rose-200">
-                            <tr>
-                              <th className="py-2.5 px-3">Tên xét nghiệm / Chỉ số</th>
-                              <th className="py-2.5 px-3 text-center">Kết quả đo</th>
-                              <th className="py-2.5 px-3">Đơn vị</th>
-                              <th className="py-2.5 px-3">Khoảng tham chiếu</th>
-                              <th className="py-2.5 px-3 text-center">Đánh giá</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-rose-100">
-                            {abnormalParameters.map((p: any, idx: number) => (
-                              <tr key={idx} className="bg-white/80 hover:bg-rose-50/50">
-                                <td className="py-2 px-3 text-slate-800 font-bold">
-                                  <span>{p.parameter?.parameterName || p.parameter?.parameterCode || 'Chỉ số'}</span>
-                                  <span className="text-[10px] text-slate-400 block font-normal">{p.testTitle}</span>
-                                </td>
-                                <td className="py-2 px-3 text-center font-black text-rose-700 text-sm">
-                                  {p.valueNumeric ?? p.valueText ?? '—'}
-                                </td>
-                                <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">
-                                  {p.parameter?.unit || '—'}
-                                </td>
-                                <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">
-                                  {p.parameter?.referenceRange || '—'}
-                                </td>
-                                <td className="py-2 px-3 text-center">
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-200">
-                                    <AlertTriangle className="w-3 h-3 text-rose-600" />
-                                    Bất thường
-                                  </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 2. Kết luận của Kỹ thuật viên / Bác sĩ phòng cận lâm sàng */}
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider block">
-                      Nhận xét & Kết luận kỹ thuật viên:
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {labResultsSummary.map((event, idx) => {
-                        const testTitle = event.data?.testType?.testName || event.data?.testName || event.summary || 'Xét nghiệm';
-                        const conclusion = event.data?.labResult?.overallConclusion || event.data?.labResult?.technicianConclusion || event.data?.technicianConclusion || event.data?.labResult?.clinicalNote || event.summary || 'Chưa ghi nhận kết luận bổ sung.';
-                        const resultedAt = event.data?.labResult?.resultedAt || event.occurredAt;
-                        return (
-                          <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="text-xs font-bold text-slate-900">{testTitle}</span>
-                              {resultedAt && (
-                                <span className="text-[10px] text-slate-400 font-mono">
-                                  {new Date(resultedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-700 leading-relaxed font-medium">
-                              {conclusion}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 3. Thư viện hình ảnh cận lâm sàng (ECG, X-quang, Siêu âm tim) */}
-                  {allParaclinicalAttachments.length > 0 && (
-                    <div className="space-y-2 pt-1 border-t border-slate-100">
-                      <span className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        <ImageIcon className="w-4 h-4 text-purple-600" />
-                        <span>Hình ảnh chẩn đoán & Sóng điện tim ({allParaclinicalAttachments.length}):</span>
-                      </span>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                        {allParaclinicalAttachments.map((att: any, idx: number) => {
-                          const resolvedUrl = resolveAttachmentUrl(att.fileUrl);
-                          const isImage = att.fileType?.includes('image') || att.fileUrl?.match(/\.(jpg|jpeg|png|webp|gif)/i);
-
-                          return (
-                            <div
-                              key={idx}
-                              onClick={() => setPreviewAttachmentUrl(resolvedUrl)}
-                              className="group relative rounded-2xl border border-slate-200 overflow-hidden bg-slate-100 cursor-pointer shadow-2xs hover:shadow-md hover:border-purple-400 transition-all aspect-video flex flex-col justify-end"
-                            >
-                              {isImage ? (
-                                <img
-                                  src={resolvedUrl}
-                                  alt={att.description || 'Ảnh kết quả'}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 gap-1 p-2">
-                                  <FileText className="w-6 h-6 text-blue-600" />
-                                  <span className="text-[10px] text-center font-bold text-slate-600 truncate max-w-full">
-                                    {att.description || 'Tệp kết quả'}
-                                  </span>
-                                </div>
-                              )}
-                              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent opacity-80 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-2 text-white">
-                                <div className="flex items-center justify-between text-[10px]">
-                                  <span className="font-bold truncate">{att.testTitle}</span>
-                                  <Eye className="w-3.5 h-3.5 shrink-0 opacity-80 group-hover:opacity-100" />
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-
-              {/* 2. Form container: Official ICD-10 Diagnosis & Treatment Consultation */}
               <form onSubmit={handleSaveDiagnosis} className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs space-y-6">
                 <fieldset disabled={isEncounterFinished} className="space-y-6 border-none p-0 m-0 disabled:opacity-85">
 
@@ -1357,32 +1407,6 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                       </div>
                     )}
 
-                    {/* Quick Pick Chips for Cardiology ICD-10 */}
-                    <div className="space-y-2">
-                      <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider block">
-                        Gợi ý bệnh lý tim mạch thường gặp:
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {CARDIOLOGY_QUICK_ICD10.map((cardio) => {
-                          const isChosen = selectedIcd.code === cardio.code;
-                          return (
-                            <button
-                              key={cardio.code}
-                              type="button"
-                              onClick={() => handleSelectIcd({ code: cardio.code, name: cardio.name })}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${isChosen
-                                ? 'bg-rose-600 text-white border-rose-600 shadow-sm shadow-rose-600/30 ring-2 ring-rose-200'
-                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                                }`}
-                            >
-                              <span className="font-mono text-[10px] opacity-80">{cardio.code}</span>
-                              <span>{cardio.shortName}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
                     {/* Search bar for full ICD-10 catalog */}
                     <div className="space-y-2">
                       <label className="block text-xs font-extrabold text-slate-700">
@@ -1431,27 +1455,41 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     </div>
 
                     {/* Selected ICD-10 Card */}
-                    <div className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-900 shadow-2xs">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-                          <BookOpen className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <span className="text-blue-800 font-semibold block text-[10px] uppercase tracking-wider">
-                            Mã bệnh lý chính thức đã chọn:
-                          </span>
-                          <div className="flex items-center gap-2 mt-0.5">
-                            <span className="font-mono bg-blue-700 text-white px-2.5 py-0.5 rounded-md text-xs font-black">
-                              {selectedIcd.code}
+                    {selectedIcd.code ? (
+                      <div className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs font-bold text-slate-900 shadow-2xs">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                            <BookOpen className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <span className="text-blue-800 font-semibold block text-[10px] uppercase tracking-wider">
+                              Mã bệnh lý chính thức đã chọn:
                             </span>
-                            <span className="text-slate-900 font-extrabold text-sm">{selectedIcd.name}</span>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <span className="font-mono bg-blue-700 text-white px-2.5 py-0.5 rounded-md text-xs font-black">
+                                {selectedIcd.code}
+                              </span>
+                              <span className="text-slate-900 font-extrabold text-sm">{selectedIcd.name}</span>
+                            </div>
                           </div>
                         </div>
+                        <Badge variant={isPrimaryDiagnosis ? 'normal' : 'info'} size="sm">
+                          {isPrimaryDiagnosis ? 'Chẩn đoán chính' : 'Chẩn đoán phụ'}
+                        </Badge>
                       </div>
-                      <Badge variant={isPrimaryDiagnosis ? 'normal' : 'info'} size="sm">
-                        {isPrimaryDiagnosis ? 'Chẩn đoán chính' : 'Chẩn đoán phụ'}
-                      </Badge>
-                    </div>
+                    ) : (
+                      <div className="p-4 bg-slate-50/80 border border-dashed border-slate-300 rounded-2xl flex items-center gap-3 text-xs text-slate-500">
+                        <div className="w-9 h-9 rounded-xl bg-slate-200/70 text-slate-500 flex items-center justify-center shrink-0">
+                          <BookOpen className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="font-bold text-slate-700 block">Chưa chọn mã bệnh lý chính thức</span>
+                          <span className="text-[11px] text-slate-500">
+                            Vui lòng tra cứu và chọn mã bệnh ở ô tìm kiếm
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Clinical diagnostic notes */}
                     <div className="space-y-1.5 text-xs">
@@ -1460,6 +1498,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                       </label>
                       <textarea
                         rows={2}
+                        maxLength={255}
                         value={diagnosisNotes}
                         onChange={(e) => setDiagnosisNotes(e.target.value)}
                         placeholder="Ví dụ: Siêu âm tim EF 48%, ST chênh xuống V4-V6, men tim Troponin I trong giới hạn an toàn..."
@@ -1574,7 +1613,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                     </div>
                   ) : (
                     <>
-                      {!timelineData?.readyForConclusion && (
+                      {!isLoadingTimeline && !isSubmitting && !isSubmitSuccess && timelineData && !timelineData.readyForConclusion && (
                         <div className="text-xs text-amber-800 bg-amber-50 px-3.5 py-2 rounded-xl border border-amber-200 flex items-center gap-2">
                           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                           <span>Chưa đủ điều kiện: Cần hoàn tất tất cả cận lâm sàng để ra kết luận chính thức.</span>
@@ -1594,7 +1633,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         ) : (
                           <>
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>Ghi Nhận Kết Luận Chẩn Đoán &amp; Chuyển Kê Đơn</span>
+                            <span>{existingFinalDiagnosis ? 'Cập nhật' : 'Ghi nhận kết luận'}</span>
                           </>
                         )}
                       </button>
@@ -1625,6 +1664,67 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
         onViewLabDetail={(ev) => setSelectedLabEvent(ev)}
       />
 
+      <Modal
+        isOpen={isEcgModalOpen}
+        onClose={() => {
+          setIsEcgModalOpen(false);
+          setSelectedEcgRecordingId(undefined);
+        }}
+        title="Điện tâm đồ & ECG Anomaly"
+        subtitle="Kết quả cận lâm sàng chi tiết trong Tiến trình EMR"
+        maxWidth="6xl"
+      >
+        {activeEncounterId && (
+          <EcgWorkspacePage
+            key={activeEncounterId}
+            defaultMode="anomaly"
+            encounterId={activeEncounterId}
+            initialRecordingId={selectedEcgRecordingId}
+            hideTaskSelector
+          />
+        )}
+      </Modal>
+
+      {/* Modal Chi tiết 1 Step trên EMR Timeline */}
+      <Modal
+        isOpen={Boolean(selectedTimelineStep)}
+        onClose={() => setSelectedTimelineStep(null)}
+        title="Chi Tiết Bước Trong Tiến Trình Bệnh Án (EMR)"
+        subtitle={
+          selectedTimelineStep?.event.occurredAt
+            ? `Thời gian ghi nhận: ${new Date(selectedTimelineStep.event.occurredAt).toLocaleString('vi-VN')}`
+            : undefined
+        }
+        maxWidth="2xl"
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelectedTimelineStep(null)}
+            className="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs rounded-xl cursor-pointer border-none"
+          >
+            Đóng
+          </button>
+        }
+      >
+        {selectedTimelineStep && (
+          <div className="pl-5 py-1">
+            <div className="relative border-l-2 border-slate-200">
+              <EmrTimelineEvent
+                item={selectedTimelineStep}
+                index={0}
+                forceExpanded={true}
+                defaultExpanded={true}
+                onViewLabDetail={(ev) => {
+                  setSelectedTimelineStep(null);
+                  setSelectedLabEvent(ev);
+                }}
+                onOpenImageLightbox={(url) => setPreviewAttachmentUrl(url)}
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* Modal Chi Tiết Kết Quả Xét Nghiệm (Lab Result Detail) */}
       <Modal
         isOpen={!!selectedLabEvent}
@@ -1645,7 +1745,22 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
             }`
             : undefined
         }
-        maxWidth="4xl"
+        maxWidth={
+          selectedLabEvent &&
+          (selectedLabEvent.type === 'ecg_recording' ||
+            selectedLabEvent.type === 'ecg_ai_analysis' ||
+            String(selectedLabEvent.data?.modality || '').toLowerCase() === 'ecg' ||
+            /điện tâm đồ|electrocardiogram|\becg\b/i.test(
+              String(
+                selectedLabEvent.data?.serviceName ||
+                  selectedLabEvent.data?.testName ||
+                  selectedLabEvent.summary ||
+                  '',
+              ),
+            ))
+            ? '6xl'
+            : '4xl'
+        }
         footer={
           <div className="flex items-center justify-between w-full">
             <div className="text-[11px] text-slate-500 font-medium">
@@ -1665,12 +1780,15 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
           const labRes = selectedLabEvent.data?.result || selectedLabEvent.data?.labResult;
           const testTitle = selectedLabEvent.data?.serviceName || selectedLabEvent.data?.testName || selectedLabEvent.summary;
           const categoryName = selectedLabEvent.data?.modality || selectedLabEvent.data?.panelGroup || selectedLabEvent.data?.category || 'Chung';
+          const isEcgResult =
+            String(selectedLabEvent.data?.modality || '').toLowerCase() === 'ecg' ||
+            /điện tâm đồ|electrocardiogram|\becg\b/i.test(String(testTitle || ''));
           const values = labRes?.values || [];
           const attachments = labRes?.attachments || [];
           const abnormalCount = values.filter((v: any) => v.isAbnormal).length;
 
           return (
-            <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
+            <div className="space-y-4 max-h-[75vh] overflow-y-auto pr-1">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-0.5">
                   <span className="text-[10px] font-extrabold text-slate-500 uppercase">Tên xét nghiệm</span>
@@ -1703,12 +1821,30 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                   </div>
                   {labRes?.resultedAt && (
                     <div className="text-[10px] text-slate-500 font-medium">
-                      Ngày trả: {new Date(labRes.resultedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                      Ngày trả: {new Date(labRes.resultedAt).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })} ({new Date(labRes.resultedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})
                     </div>
                   )}
                 </div>
               </div>
 
+              {isEcgResult && activeEncounterId && (
+                <div className="space-y-2">
+                  <h5 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Sơ đồ Điện tâm đồ (ECG) &amp; Phân tích bất thường AI</span>
+                  </h5>
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+                    <EcgWorkspacePage
+                      key={`${activeEncounterId}-${selectedLabEvent.occurredAt || 'ecg'}`}
+                      defaultMode="anomaly"
+                      encounterId={activeEncounterId}
+                      hideTaskSelector
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(!isEcgResult || values.length > 0) && (
               <div className="space-y-2">
                 <h5 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                   <Clipboard className="w-3.5 h-3.5 text-blue-600" />
@@ -1734,8 +1870,8 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                         {values.map((v: any) => {
                           const enumOpt = Array.isArray(v.parameter?.allowedValues)
                             ? v.parameter.allowedValues.find((opt: any) =>
-                                typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
-                              )
+                              typeof opt === 'string' ? opt === v.valueText : opt?.value === v.valueText
+                            )
                             : undefined;
                           const enumLabel = enumOpt
                             ? typeof enumOpt === 'string'
@@ -1746,10 +1882,10 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                             v.valueNumeric !== null && v.valueNumeric !== undefined
                               ? v.valueNumeric
                               : typeof v.valueBoolean === 'boolean'
-                              ? v.valueBoolean
-                                ? 'Có'
-                                : 'Không'
-                              : enumLabel || '—';
+                                ? v.valueBoolean
+                                  ? 'Có'
+                                  : 'Không'
+                                : enumLabel || '—';
                           return (
                             <tr key={v.resultValueId || v.parameterId} className={v.isAbnormal ? 'bg-rose-50/70 font-semibold' : 'hover:bg-slate-50'}>
                               <td className="py-2 px-3 text-slate-800 font-bold">
@@ -1781,6 +1917,7 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
                   </div>
                 )}
               </div>
+              )}
 
               {attachments.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-slate-100">
@@ -1894,6 +2031,33 @@ export const DoctorDiagnosisView: React.FC<DoctorDiagnosisViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Modal Chỉ định thêm CLS (tạo phiếu Order mới sau khi có kết quả xét nghiệm) */}
+      <Modal
+        isOpen={isAddClsModalOpen}
+        onClose={() => !isSubmittingClsOrder && setIsAddClsModalOpen(false)}
+        title="Chỉ định thêm Cận lâm sàng (Tạo phiếu mới)"
+        subtitle={currentPatient ? `Bệnh nhân: ${currentPatient.name}` : undefined}
+        maxWidth="4xl"
+      >
+        <TestOrderCreationCard
+          services={clsServicesCatalog}
+          isLoadingServices={isLoadingClsServices}
+          selectedTestTypeIds={selectedClsTypeIds}
+          onToggleCatalogItem={handleToggleClsItem}
+          totalEstimatedCost={clsTotalEstimatedCost}
+          orderNotes={clsOrderNotes}
+          setOrderNotes={setClsOrderNotes}
+          isSubmittingOrder={isSubmittingClsOrder}
+          submitSuccessMsg={clsSuccessMsg}
+          submitErrorMsg={clsErrorMsg}
+          onSubmitOrder={handleSubmitAdditionalClsOrder}
+          disabledServiceIds={orderedClsServiceIds}
+          titleOverride="Chọn dịch vụ Cận lâm sàng bổ sung"
+          subtitleOverride="Các dịch vụ chỉ định tại đây sẽ được tạo thành một phiếu chỉ định mới và chuyển sang quầy thu phí."
+          submitButtonLabel="Tạo phiếu chỉ định mới & Chuyển Thu phí"
+        />
+      </Modal>
 
     </div>
   );

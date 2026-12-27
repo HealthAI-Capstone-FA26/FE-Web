@@ -19,6 +19,7 @@ import {
   type EncounterItem,
   type EncounterVitalSession,
 } from '../../../services/encounter/encounter.service';
+import { doctorService } from '../../../services/doctor/doctor.service';
 import { IdentityVerificationHistoryModal } from '../../reception/components/IdentityVerificationHistoryModal';
 import { EncounterDetailAllergiesTab } from './tabs/EncounterDetailAllergiesTab';
 import { EncounterDetailMedicalHistoryTab } from './tabs/EncounterDetailMedicalHistoryTab';
@@ -38,11 +39,11 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
   onClose,
   encounterId,
   initialTab = 'overview',
-  onOpenMeasure,
   onSuccess,
   onError,
 }) => {
   const [encounter, setEncounter] = useState<EncounterItem | null>(null);
+  const [doctorEmail, setDoctorEmail] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'allergies' | 'medical_history'>(initialTab);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,8 +73,35 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
       loadEncounter();
     } else {
       setEncounter(null);
+      setDoctorEmail(null);
     }
   }, [isOpen, encounterId, initialTab]);
+
+  useEffect(() => {
+    let active = true;
+    const doctor = encounter?.doctor as (EncounterItem['doctor'] & { email?: string; user?: { email?: string } }) | undefined;
+    const inlineEmail = doctor?.user?.email || doctor?.email || null;
+    if (inlineEmail) {
+      setDoctorEmail(inlineEmail);
+      return;
+    }
+    const docId = encounter?.doctorId || encounter?.doctor?.doctorId;
+    if (!docId) {
+      setDoctorEmail(null);
+      return;
+    }
+    doctorService
+      .getDoctorById(docId)
+      .then((doc) => {
+        if (active) setDoctorEmail((doc as any)?.user?.email || (doc as any)?.email || null);
+      })
+      .catch(() => {
+        if (active) setDoctorEmail(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [encounter]);
 
 
   // Format date helper
@@ -108,15 +136,21 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
   const renderStatusBadge = (status?: string) => {
     switch (status) {
       case 'arrived':
-        return <Badge variant="warning" size="sm">Vừa tiếp nhận (Arrived)</Badge>;
+        return <Badge variant="warning" size="sm">Đang tiếp nhận</Badge>;
       case 'registered':
-        return <Badge variant="info" size="sm">Đã đăng ký (Registered)</Badge>;
+        return <Badge variant="warning" size="sm">Chờ đo sinh hiệu</Badge>;
       case 'waiting_for_doctor':
-        return <Badge variant="neutral" size="sm">Chờ khám bác sĩ</Badge>;
+        return <Badge variant="info" size="sm">Chờ bác sĩ khám</Badge>;
       case 'in_progress':
-        return <Badge variant="info" size="sm">Đang khám (In Progress)</Badge>;
+        return <Badge variant="info" size="sm">Đang khám</Badge>;
+      case 'awaiting_diagnostics':
+        return <Badge variant="warning" size="sm">Chờ thực hiện CLS</Badge>;
+      case 'diagnostics_in_progress':
+        return <Badge variant="info" size="sm">Đang thực hiện CLS</Badge>;
+      case 'awaiting_review':
+        return <Badge variant="info" size="sm">Đã có kết quả CLS</Badge>;
       case 'finished':
-        return <Badge variant="success" size="sm">Đã hoàn tất (Finished)</Badge>;
+        return <Badge variant="success" size="sm">Đã khám xong</Badge>;
       case 'cancelled':
         return <Badge variant="critical" size="sm">Đã hủy</Badge>;
       default:
@@ -180,19 +214,6 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
             >
               Đóng
             </button>
-            {onOpenMeasure && encounterId && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenMeasure(encounterId);
-                }}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition flex items-center gap-1.5"
-              >
-                <Activity className="w-4 h-4" />
-                <span>{hasVitals ? 'Đo lại sinh hiệu' : 'Đo sinh hiệu ngay'}</span>
-              </button>
-            )}
           </div>
         </div>
       }
@@ -291,36 +312,14 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
                     <FileText className="w-4 h-4 text-amber-700" />
                     <span>Tiếp Đón Lâm Sàng (Chief Complaint):</span>
                   </span>
-                  {typeof encounter.chiefComplaint?.painLevel === 'number' && (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                        encounter.chiefComplaint.painLevel >= 7
-                          ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                          : encounter.chiefComplaint.painLevel >= 4
-                          ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                          : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      }`}
-                    >
-                      🔥 Mức đau: {encounter.chiefComplaint.painLevel}/10
-                    </span>
-                  )}
                 </div>
 
                 {encounter.chiefComplaint ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-slate-800">
-                    <div>
+                    <div className="sm:col-span-2">
                       <span className="text-[11px] font-bold text-slate-500 block">Lý do đến khám:</span>
                       <span className="text-sm font-bold text-slate-900">
                         {encounter.chiefComplaint.reasonForVisit || 'Khám bệnh'}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] font-bold text-slate-500 block">Ngày bắt đầu triệu chứng:</span>
-                      <span className="font-semibold text-slate-800">
-                        {encounter.chiefComplaint.symptomOnsetDate
-                          ? encounter.chiefComplaint.symptomOnsetDate.slice(0, 10)
-                          : 'Chưa ghi nhận'}
                       </span>
                     </div>
 
@@ -353,6 +352,11 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
                         ? `${encounter.doctor.title ? `${encounter.doctor.title} ` : ''}${encounter.doctor.fullName}`
                         : 'Bác sĩ trực chuyên khoa Tim mạch'}
                     </p>
+                    {doctorEmail && (
+                      <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
+                        {doctorEmail}
+                      </span>
+                    )}
                   </div>
                 </div>
                 {encounter.doctor?.specialization && (
@@ -509,6 +513,8 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
               encounterId={encounter.encounterId}
               onSuccess={onSuccess}
               onError={onError}
+              readOnly
+              readOnlyMessage="Chế độ xem chi tiết — chỉ có thể thêm hoặc chỉnh sửa dị ứng khi mở màn hình đo / chỉnh sửa sinh hiệu."
             />
           )}
 
@@ -520,6 +526,8 @@ export const EncounterDetailModal: React.FC<EncounterDetailModalProps> = ({
               encounterId={encounter.encounterId}
               onSuccess={onSuccess}
               onError={onError}
+              readOnly
+              readOnlyMessage="Chế độ xem chi tiết — chỉ có thể thêm hoặc chỉnh sửa tiền sử bệnh khi mở màn hình đo / chỉnh sửa sinh hiệu."
             />
           )}
         </div>

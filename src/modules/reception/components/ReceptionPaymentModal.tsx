@@ -14,6 +14,26 @@ import {
   type PaymentTransaction,
   type BankTransferResult,
 } from '../../../services/payment/payment-transaction.service';
+import { appointmentService } from '../../../services/appointment/appointment.service';
+
+import { buildVietQrString } from '../../../utils/vietqr';
+
+// Tài khoản nhận tiền cho QR tĩnh khi PayOS lỗi (khai báo trong .env của FE)
+const buildStaticQr = (amount: number, content: string): BankTransferResult | null => {
+  const bankBin = import.meta.env.VITE_VIETQR_BANK_BIN;
+  const accountNumber = import.meta.env.VITE_VIETQR_ACCOUNT_NUMBER;
+  const accountName = import.meta.env.VITE_VIETQR_ACCOUNT_NAME;
+  if (!bankBin || !accountNumber || !accountName) return null;
+  return {
+    type: 'static',
+    paymentId: '',
+    checkoutUrl: '',
+    accountNumber,
+    accountName,
+    description: content,
+    qrData: buildVietQrString({ bankBin, accountNumber, amount, content }),
+  };
+};
 
 const fmtVND = (amount: number | string) =>
   Number(amount).toLocaleString('vi-VN') + ' ₫';
@@ -67,6 +87,31 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
     onPaymentSuccessRef.current();
   };
 
+  // null = đang kiểm tra kênh đặt lịch
+  const [isOnline, setIsOnline] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setIsOnline(null);
+    if (!isOpen || !invoice) return;
+    if (!invoice.appointmentId) {
+      setIsOnline(false);
+      return;
+    }
+    appointmentService
+      .getAppointmentById(invoice.appointmentId)
+      .then((appt) => {
+        if (cancelled) return;
+        setIsOnline(appt?.bookingChannel === 'online');
+        if (appt?.bookingChannel === 'online') setPaymentMethod('bank_transfer');
+      })
+      .catch(() => {
+        if (!cancelled) setIsOnline(false); // server vẫn chặn tiền mặt với lịch online
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, invoice?.invoiceId]);
+
   // Reset state khi mở modal với invoice mới
   useEffect(() => {
     if (isOpen && invoice) {
@@ -86,7 +131,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
 
   // Polling trạng thái thanh toán QR PayOS (mỗi 5 giây)
   useEffect(() => {
-    if (paymentStep !== 'qr_waiting' || !bankTransferResult || !invoice) return;
+    if (paymentStep !== 'qr_waiting' || !bankTransferResult || !invoice || bankTransferResult.type === 'static') return;
 
     let cancelled = false;
     const intervalId = setInterval(async () => {
@@ -157,6 +202,15 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
       setBankTransferResult(result);
       setPaymentStep('qr_waiting');
     } catch (err: any) {
+      // PayOS lỗi với bệnh nhân online: chuyển sang QR tĩnh, lễ tân đối chiếu rồi xác nhận
+      const alreadyPaid = /đã (được )?thanh toán/i.test(err?.message || '');
+      const staticQr =
+        isOnline && !alreadyPaid ? buildStaticQr(Number(invoice.totalAmount), invoice.invoiceCode) : null;
+      if (staticQr) {
+        setBankTransferResult(staticQr);
+        setPaymentStep('qr_waiting');
+        return;
+      }
       setActionError(err?.message || 'Không thể tạo mã QR chuyển khoản.');
     } finally {
       setIsProcessing(false);
@@ -262,7 +316,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
           <button
             type="button"
             onClick={paymentMethod === 'cash' ? handleCreateCashPayment : handleCreateBankTransfer}
-            disabled={isProcessing}
+            disabled={isProcessing || isOnline === null}
             className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-xs"
           >
             {isProcessing ? (
@@ -320,9 +374,10 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
             }}
             className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none transition-colors"
           >
-            Đổi sang tiền mặt
+            {isOnline ? 'Quay lại' : 'Đổi sang tiền mặt'}
           </button>
           <div className="flex items-center gap-2">
+            {bankTransferResult?.type !== 'static' && (
             <button
               type="button"
               onClick={handleManualCheckPayment}
@@ -337,6 +392,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
               )}
               <span>Kiểm tra</span>
             </button>
+            )}
             <button
               type="button"
               onClick={() => setShowManualConfirmModal(true)}
@@ -505,6 +561,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
             <div className="space-y-2">
               <p className="font-extrabold text-slate-800">Phương thức thanh toán</p>
               <div className="grid grid-cols-2 gap-3">
+                {isOnline === false && (
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}
@@ -520,6 +577,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
                   </p>
                   <p className="text-slate-400 text-[11px] mt-0.5">Thu trực tiếp tại quầy</p>
                 </button>
+                )}
 
                 <button
                   type="button"
@@ -564,7 +622,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
           <div className="space-y-4 text-center">
             <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-xs inline-block mx-auto">
               <QRCodeSVG
-                value={bankTransferResult.qrCode || bankTransferResult.checkoutUrl}
+                value={bankTransferResult.qrData || bankTransferResult.qrCode || bankTransferResult.checkoutUrl}
                 size={220}
                 level="M"
                 includeMargin
@@ -621,8 +679,14 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
             )}
 
             <div className="flex items-center justify-center gap-2 text-xs text-blue-700 bg-blue-50 py-2.5 px-3 rounded-xl border border-blue-100 font-medium">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
-              <span>Hệ thống tự động xác nhận sau khi chuyển khoản thành công...</span>
+              {bankTransferResult.type === 'static' ? (
+                <span>PayOS đang lỗi: đây là QR tĩnh. Đối chiếu tiền đã về tài khoản rồi bấm “Đã nhận tiền”.</span>
+              ) : (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                  <span>Hệ thống tự động xác nhận sau khi chuyển khoản thành công...</span>
+                </>
+              )}
             </div>
           </div>
         )}

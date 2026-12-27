@@ -135,8 +135,11 @@ export const CreatePatientProfileModal: React.FC<CreatePatientProfileModalProps>
             identityNumber: payload.identityNumber,
           });
 
-          if (suggestion?.matched && suggestion.patient?.patientId) {
-            await patientService.linkUser(suggestion.patient.patientId);
+          if (suggestion?.matched && suggestion.patient?.patientId && payload.identityNumber && cleanPhone) {
+            await patientService.linkUser(suggestion.patient.patientId, {
+              identityNumber: payload.identityNumber,
+              phoneNumber: cleanPhone,
+            });
             newPatientId = suggestion.patient.patientId;
           } else {
             throw createErr;
@@ -149,7 +152,18 @@ export const CreatePatientProfileModal: React.FC<CreatePatientProfileModalProps>
       onSuccess(`Đã tạo thành công hồ sơ bệnh nhân ${formData.fullName}!`, newPatientId);
       onClose();
     } catch (err: any) {
-      setFormError(err?.message || 'Tạo hồ sơ bệnh nhân thất bại. Vui lòng kiểm tra lại.');
+      const status = err?.status ?? err?.statusCode;
+      if (status === 409) {
+        setFormError(
+          'Thông tin CCCD/CMND hoặc số điện thoại đã tồn tại trong hệ thống. Vui lòng kiểm tra lại hoặc sử dụng chức năng Liên kết hồ sơ.',
+        );
+      } else if (status === 400) {
+        setFormError('Thông tin khai báo chưa hợp lệ. Vui lòng kiểm tra lại các trường đã nhập.');
+      } else if (status === 401 || status === 403) {
+        setFormError('Phiên đăng nhập đã hết hạn hoặc bạn không có quyền thực hiện thao tác này.');
+      } else {
+        setFormError('Không thể tạo hồ sơ bệnh nhân lúc này. Vui lòng thử lại sau.');
+      }
     } finally {
       setIsSubmitting(false);
     }

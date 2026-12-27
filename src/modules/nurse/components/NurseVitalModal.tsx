@@ -81,6 +81,32 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
               if (session.notes) {
                 setNotes((prev) => prev || session.notes || '');
               }
+              if (!patientRow.vitals && Array.isArray(session.observations)) {
+                const findVal = (...codes: string[]) => {
+                  const obs = session.observations?.find((o) =>
+                    o.item?.itemCode && codes.some((c) => c.toLowerCase() === o.item?.itemCode?.toLowerCase())
+                  );
+                  return obs?.observationValue !== undefined && obs?.observationValue !== null
+                    ? Number(obs.observationValue)
+                    : undefined;
+                };
+                const p = findVal('HR', 'PULSE');
+                const sys = findVal('SBP', 'BP_SYS', 'BP_SYSTOLIC');
+                const dia = findVal('DBP', 'BP_DIA', 'BP_DIASTOLIC');
+                const t = findVal('TEMP', 'TEMPERATURE');
+                const rr = findVal('RR', 'RESP', 'RESPIRATORY_RATE');
+                const sp = findVal('SPO2');
+                const h = findVal('HEIGHT');
+                const w = findVal('WEIGHT');
+                if (p !== undefined) setPulse((prev) => (prev === '' ? p : prev));
+                if (sys !== undefined) setBpSystolic((prev) => (prev === '' ? sys : prev));
+                if (dia !== undefined) setBpDiastolic((prev) => (prev === '' ? dia : prev));
+                if (t !== undefined) setTemp((prev) => (prev === '' ? t : prev));
+                if (rr !== undefined) setRespiratoryRate((prev) => (prev === '' ? rr : prev));
+                if (sp !== undefined) setSpo2((prev) => (prev === '' ? sp : prev));
+                if (h !== undefined) setHeight((prev) => (prev === '' ? h : prev));
+                if (w !== undefined) setWeight((prev) => (prev === '' ? w : prev));
+              }
             }
           })
           .catch(() => {});
@@ -423,19 +449,7 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <div className="flex-1 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-amber-900">Lý do tiếp đón & Triệu chứng ban đầu:</span>
-                {typeof patientRow.chiefComplaint.painLevel === 'number' && (
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${patientRow.chiefComplaint.painLevel >= 7
-                      ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                      : patientRow.chiefComplaint.painLevel >= 4
-                        ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                      }`}
-                  >
-                    Mức đau: {patientRow.chiefComplaint.painLevel}/10
-                  </span>
-                )}
+                <span className="font-bold text-amber-900">Lý do tiếp đón &amp; Triệu chứng ban đầu:</span>
               </div>
               <p className="text-slate-800 font-medium">
                 <span className="font-bold text-slate-700">Lý do:</span>{' '}
@@ -444,12 +458,6 @@ export const NurseVitalModal: React.FC<NurseVitalModalProps> = ({
                   <>
                     {' '}• <span className="font-bold text-slate-700">Triệu chứng:</span>{' '}
                     {patientRow.chiefComplaint.symptoms}
-                  </>
-                )}
-                {patientRow.chiefComplaint.symptomOnsetDate && (
-                  <>
-                    {' '}• <span className="font-bold text-slate-700">Khởi phát:</span>{' '}
-                    {patientRow.chiefComplaint.symptomOnsetDate.slice(0, 10)}
                   </>
                 )}
               </p>

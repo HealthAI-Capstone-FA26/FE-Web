@@ -156,7 +156,7 @@ export const ExceptionTimelineDrawer: React.FC<ExceptionTimelineDrawerProps> = (
                 </div>
               </div>
 
-              {/* Step 3: Tiếp nhận mẫu */}
+              {/* Step 3: Bắt đầu thực hiện */}
               <div className="relative pl-6">
                 <div
                   className={`absolute -left-2.25 top-0.5 w-4.5 h-4.5 rounded-full border-2 flex items-center justify-center ${
@@ -168,11 +168,11 @@ export const ExceptionTimelineDrawer: React.FC<ExceptionTimelineDrawerProps> = (
                   <User className="w-2.5 h-2.5" />
                 </div>
                 <div className="text-xs">
-                  <div className="font-semibold text-slate-800">Tiếp nhận mẫu xét nghiệm</div>
+                  <div className="font-semibold text-slate-800">Bắt đầu thực hiện xét nghiệm</div>
                   <div className="text-slate-500 text-[11px] mt-0.5">
                     {task.assignedLabStaff ? (
                       <>
-                        KTV tiếp nhận: <strong className="text-slate-700">{task.assignedLabStaff.profile?.fullName || task.assignedLabStaff.email}</strong>
+                        KTV phụ trách: <strong className="text-slate-700">{task.assignedLabStaff.profile?.fullName || task.assignedLabStaff.email}</strong>
                       </>
                     ) : (
                       'Chưa có KTV cố định'

@@ -8,14 +8,17 @@ import {
 import { Badge, type BadgeVariant } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { invoiceService, type InvoiceData } from '../../services/payment/invoice.service';
-import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
-import { patientService } from '../../services/patient/patient.service';
-import { chiefComplaintService } from '../../services/reception/chief-complaint.service';
-import { consentService } from '../../services/consent/consent.service';
-import type { IntakeData } from './components/ReceptionIntakeModal';
+import {
+  encounterService,
+  formatAssignedNurseMessage,
+  type EncounterItem,
+} from '../../services/encounter/encounter.service';
+import { completePaidConsultationIntake } from './receptionIntake.utils';
 import { ReceptionGenerateInvoiceModal } from './components/ReceptionGenerateInvoiceModal';
 import { ReceptionPaymentModal } from './components/ReceptionPaymentModal';
 import { ReceptionCancelInvoiceModal } from './components/ReceptionCancelInvoiceModal';
+import { ReceptionAppointmentDetailModal } from './components/ReceptionAppointmentDetailModal';
+import { appointmentService, type AppointmentItem } from '../../services/appointment/appointment.service';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -50,6 +53,26 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
   // ── State: phân loại hóa đơn (Tổng, Phí khám riêng, Phí xét nghiệm riêng, Khám + XN) ────
   const [selectedType, setSelectedType] = useState<'all' | 'consultation' | 'diagnostics' | 'combined'>('all');
 
+  // Kênh đặt của lịch hẹn gắn với hóa đơn phí khám đang chờ thu
+  const [apptChannelById, setApptChannelById] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = Array.from(
+      new Set(
+        invoices
+          .filter((i) => i.status === 'pending' && i.appointmentId)
+          .map((i) => i.appointmentId!)
+      )
+    );
+    if (ids.length === 0) return;
+    Promise.allSettled(ids.map((id) => appointmentService.getAppointmentById(id))).then((results) => {
+      const map: Record<string, string> = {};
+      results.forEach((r, index) => {
+        map[ids[index]] = r.status === 'fulfilled' ? r.value?.bookingChannel || 'unknown' : 'unknown';
+      });
+      setApptChannelById((prev) => ({ ...prev, ...map }));
+    });
+  }, [invoices]);
+
   // Reset filter khi đổi tab
   useEffect(() => {
     setSelectedType('all');
@@ -70,6 +93,9 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [selectedInvoiceForCancel, setSelectedInvoiceForCancel] = useState<InvoiceData | null>(null);
 
+  const [detailAppointment, setDetailAppointment] = useState<AppointmentItem | null>(null);
+  const [loadingDetailInvoiceId, setLoadingDetailInvoiceId] = useState<string | null>(null);
+
   // Toast notification
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -77,121 +103,9 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     setTimeout(() => setToast(null), 4000);
   };
 
-  const [isCreatingEncounterId, setIsCreatingEncounterId] = useState<string | null>(null);
-
   /** Xử lý hoàn tất đăng ký cho lịch hẹn đã thanh toán phí khám */
-  const processPaidConsultationAppointment = async (apptId: string) => {
-    // 1. Tạo Encounter từ appointment đã thanh toán
-    const createdEnc = await encounterService.createFromPaidAppointment(apptId);
-    const encId = createdEnc.encounterId;
-    let patientId = createdEnc.patientId;
-
-    if (!patientId) {
-      try {
-        const detail = await encounterService.getEncounterById(encId);
-        patientId = detail?.patientId;
-      } catch (e) {
-        console.warn('Không thể tra cứu patientId từ encounter:', e);
-      }
-    }
-
-    // 2. Tìm intakeData từ localStorage (đã lưu lúc lễ tân xác nhận tiếp nhận ở quầy gọi số)
-    let intakeData: IntakeData | null = null;
-    try {
-      const stored = localStorage.getItem(`pending_intake_${apptId}`);
-      if (stored) {
-        intakeData = JSON.parse(stored);
-      }
-    } catch (e) {
-      console.warn('Không thể đọc intakeData từ localStorage:', e);
-    }
-
-    if (intakeData) {
-      // 2.1 Ghi nhận lý do khám lâm sàng & triệu chứng
-      if (intakeData.chiefComplaint?.reasonForVisit) {
-        try {
-          await chiefComplaintService.upsert(encId, intakeData.chiefComplaint);
-        } catch (ccErr) {
-          console.warn('Lỗi ghi nhận lý do khám:', ccErr);
-        }
-      }
-
-      // 2.2 Ghi nhận đối chiếu CCCD
-      if (intakeData.identityVerification) {
-        try {
-          let idNum: string | undefined = intakeData.identityVerification.identityNumber;
-          let insNum: string | undefined = intakeData.identityVerification.insuranceNumber;
-          if ((!idNum || !insNum) && patientId) {
-            try {
-              const p = await patientService.getPatientById(patientId);
-              if (!idNum) idNum = p?.identityNumber || undefined;
-              if (!insNum) insNum = p?.insuranceNumber || undefined;
-            } catch { }
-          }
-          await encounterService.recordIdentityVerification(encId, {
-            ...intakeData.identityVerification,
-            identityNumber: idNum || undefined,
-            insuranceNumber: insNum || undefined,
-          });
-        } catch (idErr) {
-          console.warn('Lỗi ghi nhận xác minh danh tính:', idErr);
-        }
-      }
-
-      // 2.3 Ghi nhận cam kết y tế (Consent)
-      if (patientId) {
-        try {
-          await consentService.ensureMandatoryConsents(patientId, encId, intakeData.consents);
-        } catch (csErr) {
-          console.warn('Lỗi lưu cam kết bệnh nhân:', csErr);
-        }
-      }
-    }
-
-    // 3. Hoàn tất đăng ký tiếp nhận -> Chuyển status arrived -> registered -> Hàng đợi Điều dưỡng
-    try {
-      await encounterService.completeRegistration(encId);
-    } catch (regErr: any) {
-      console.warn('Lỗi completeRegistration tự động:', regErr);
-    }
-
-    // 4. Xóa dữ liệu tạm khỏi localStorage
-    try {
-      localStorage.removeItem(`pending_intake_${apptId}`);
-    } catch {}
-
-    return createdEnc;
-  };
-
-  /** Tự động tạo Encounter cho hóa đơn phí khám đã thanh toán */
-  const handleCreateEncounterForPaidInvoice = async (invoice: InvoiceData) => {
-    let apptId = invoice.appointmentId;
-    if (!apptId && invoice.invoiceId) {
-      try {
-        const fresh = await invoiceService.findById(invoice.invoiceId);
-        apptId = fresh?.appointmentId;
-      } catch (e) {
-        console.warn('Lỗi tải hóa đơn chi tiết:', e);
-      }
-    }
-
-    if (!apptId) {
-      showToast('Hóa đơn này không có mã lịch hẹn để khởi tạo ca khám.', 'error');
-      return;
-    }
-
-    setIsCreatingEncounterId(invoice.invoiceId);
-    try {
-      await processPaidConsultationAppointment(apptId);
-      showToast('Đã khởi tạo ca khám (Encounter) và chuyển sang phòng Điều dưỡng thành công!', 'success');
-      await fetchInvoices();
-    } catch (err: any) {
-      console.error('Lỗi khởi tạo ca khám:', err);
-      showToast(err?.message || 'Không thể tạo ca khám cho hóa đơn này.', 'error');
-    } finally {
-      setIsCreatingEncounterId(null);
-    }
-  };
+  const processPaidConsultationAppointment = (apptId: string) =>
+    completePaidConsultationIntake({ appointmentId: apptId });
 
   // ─────────────────────────────────────────────────────────────────────────
   // Fetch danh sách hóa đơn
@@ -216,16 +130,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
           pendingInvoices.map((inv) => inv.encounterId).filter(Boolean)
         );
 
-        // Hiển thị các ca awaiting_diagnostics chưa có HĐ pending và còn dịch vụ CLS chưa lập hoá đơn
-        // (bao gồm cả trường hợp bác sĩ chỉ định thêm CLS lần 2 sau khi lần 1 đã thanh toán/có kết quả)
+        // Hiển thị các ca còn dịch vụ CLS chưa lập hoá đơn (kể cả khi đã có HĐ pending hoặc paid trước đó)
         setPendingLabEncounters(
           labEncounters.filter((e) => {
-            if (pendingEncounterIds.has(e.encounterId)) return false;
             const orders = (e as any).diagnosticOrders;
             if (Array.isArray(orders)) {
               return orders.some((o: any) => Array.isArray(o.items) && o.items.length > 0);
             }
-            return true;
+            return !pendingEncounterIds.has(e.encounterId);
           })
         );
       } else {
@@ -249,7 +161,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
       await fetchInvoices();
       openPaymentModal(newInvoice);
     } catch (err: any) {
-      alert(err?.message || 'Không thể lập hóa đơn cho ca khám này.');
+      showToast(err?.message || 'Không thể lập hóa đơn cho ca khám này.', 'error');
     } finally {
       setIsQuickGeneratingId(null);
     }
@@ -321,6 +233,22 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     setIsCancelModalOpen(true);
   };
 
+  const handleViewAppointmentDetail = async (invoice: InvoiceData) => {
+    if (!invoice.appointmentId) {
+      showToast('Hóa đơn này chưa liên kết với lịch hẹn khám.', 'error');
+      return;
+    }
+    setLoadingDetailInvoiceId(invoice.invoiceId);
+    try {
+      const appt = await appointmentService.getAppointmentById(invoice.appointmentId);
+      setDetailAppointment(appt);
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tải chi tiết lịch hẹn.', 'error');
+    } finally {
+      setLoadingDetailInvoiceId(null);
+    }
+  };
+
   // ─────────────────────────────────────────────────────────────────────────
   // Cấu hình cột bảng
   // ─────────────────────────────────────────────────────────────────────────
@@ -332,6 +260,24 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         <span className="font-mono font-bold text-blue-700 text-xs">
           {row.invoiceCode}
         </span>
+      ),
+    },
+    {
+      header: 'Bệnh Nhân',
+      cell: (row) => (
+        <div className="space-y-0.5">
+          <div className="font-bold text-slate-800 text-xs">
+            {row.patient?.fullName || '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+            {row.patient?.patientCode && (
+              <span className="font-mono text-blue-700 font-semibold">{row.patient.patientCode}</span>
+            )}
+            {row.patient?.phoneNumber && (
+              <span>• {row.patient.phoneNumber}</span>
+            )}
+          </div>
+        </div>
       ),
     },
     {
@@ -407,14 +353,41 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
         <div className="flex items-center gap-1.5">
           {row.status === 'pending' && (
             <>
-              <button
-                type="button"
-                onClick={() => openPaymentModal(row)}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs"
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>Thanh toán</span>
-              </button>
+              {row.appointmentId && (
+                <button
+                  type="button"
+                  onClick={() => handleViewAppointmentDetail(row)}
+                  disabled={loadingDetailInvoiceId === row.invoiceId}
+                  title="Xem chi tiết lịch hẹn & bệnh nhân"
+                  className="p-1.5 text-slate-500 hover:text-blue-700 bg-slate-100 hover:bg-blue-50 rounded-lg cursor-pointer border-none transition-colors disabled:opacity-50"
+                >
+                  {loadingDetailInvoiceId === row.invoiceId ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              )}
+              {(() => {
+                // Phí khám của lịch online chỉ thu qua PayOS do bệnh nhân tự thanh toán
+                if (row.appointmentId) {
+                  const channel = apptChannelById[row.appointmentId];
+                  if (!channel) return <Loader2 className="w-4 h-4 animate-spin text-slate-400" />;
+                  if (channel === 'online' && row.invoiceType === 'consultation') {
+                    return <span className="text-[11px] font-bold text-amber-700">Chờ BN trả PayOS</span>;
+                  }
+                }
+                return (
+                  <button
+                    type="button"
+                    onClick={() => openPaymentModal(row)}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>{apptChannelById[row.appointmentId || ''] === 'online' ? 'QR chuyển khoản' : 'Thanh toán'}</span>
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => openCancelModal(row)}
@@ -425,30 +398,32 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
               </button>
             </>
           )}
-          {row.status === 'paid' && (
+          {(row.status === 'paid' || row.status === 'cancelled') && (
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => openPaymentModal(row)}
-                className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl flex items-center gap-1 border border-emerald-200 cursor-pointer transition-colors"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>Xem chi tiết</span>
-              </button>
-              {row.appointmentId && !row.encounterId && (
+              {row.appointmentId && (
                 <button
                   type="button"
-                  onClick={() => handleCreateEncounterForPaidInvoice(row)}
-                  disabled={isCreatingEncounterId === row.invoiceId}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs disabled:opacity-50"
-                  title="Hóa đơn đã thu tiền nhưng chưa khởi tạo ca khám"
+                  onClick={() => handleViewAppointmentDetail(row)}
+                  disabled={loadingDetailInvoiceId === row.invoiceId}
+                  title="Xem chi tiết lịch hẹn & bệnh nhân"
+                  className="p-1.5 text-slate-500 hover:text-blue-700 bg-slate-100 hover:bg-blue-50 rounded-lg cursor-pointer border-none transition-colors disabled:opacity-50"
                 >
-                  {isCreatingEncounterId === row.invoiceId ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  {loadingDetailInvoiceId === row.invoiceId ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <Stethoscope className="w-3.5 h-3.5" />
+                    <Eye className="w-4 h-4" />
                   )}
-                  <span>Khởi tạo ca khám</span>
+                </button>
+              )}
+              {row.status === 'paid' && (
+                <button
+                  type="button"
+                  onClick={() => openPaymentModal(row)}
+                  title="Xem hóa đơn & phiếu thu PDF"
+                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs rounded-xl flex items-center gap-1 border border-emerald-200 cursor-pointer transition-colors"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>Xem hóa đơn</span>
                 </button>
               )}
             </div>
@@ -783,8 +758,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
           // Tự động tạo Encounter và chuyển tiếp nếu là hóa đơn phí khám ban đầu
           if (apptId && !paidInv?.encounterId) {
             try {
-              await processPaidConsultationAppointment(apptId);
-              showToast('Đã thu tiền và tự động chuyển ca khám sang phòng Điều dưỡng thành công!', 'success');
+              const { registrationResult } = await processPaidConsultationAppointment(apptId);
+              showToast(
+                formatAssignedNurseMessage(
+                  registrationResult,
+                  'Đã thu tiền và tự động chuyển ca khám sang phòng Điều dưỡng thành công!',
+                ),
+                'success',
+              );
             } catch (encErr) {
               console.error('Lỗi tự động tạo Encounter sau thanh toán:', encErr);
             }
@@ -827,6 +808,14 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
           fetchInvoices();
         }}
       />
+      {/* ── Modal 4: Chi tiết Lịch hẹn & Bệnh nhân của hóa đơn ────────────── */}
+      {detailAppointment && (
+        <ReceptionAppointmentDetailModal
+          isOpen={!!detailAppointment}
+          appointment={detailAppointment}
+          onClose={() => setDetailAppointment(null)}
+        />
+      )}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatVietnameseName } from '../../utils/name.utils';
 import { Eye, EyeOff, ShieldAlert } from 'lucide-react';
 
 interface RegisterFormProps {
@@ -57,6 +58,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
           placeholder="Nhập họ và tên bệnh nhân"
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
+          onBlur={(e) => setFullName(formatVietnameseName(e.target.value))}
           className="w-full bg-white text-slate-800 font-semibold py-2 px-3.5 rounded-xl border text-xs outline-none border-slate-200 focus:border-[#0b3c8f]"
         />
       </div>

@@ -21,7 +21,11 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { type QueueTicketItem, queueTicketService } from '../../../services/queue/queue-ticket.service';
+import {
+  type AvailableDoctorSlotItem,
+  type QueueTicketItem,
+  queueTicketService,
+} from '../../../services/queue/queue-ticket.service';
 import { type DoctorResponse } from '../../../services/doctor/doctor.service';
 import { chiefComplaintService } from '../../../services/reception/chief-complaint.service';
 import {
@@ -33,6 +37,7 @@ import { consentService, type ConsentPolicyItem, type ConsentItem } from '../../
 import { patientService, type PatientResponse } from '../../../services/patient/patient.service';
 import { appointmentService, type AppointmentItem, type PatientDetail } from '../../../services/appointment/appointment.service';
 import { getLocalDateString, formatSlotTimeRange } from '../../../utils/booking.utils';
+import { savePendingIntakeDraft } from '../receptionIntake.utils';
 
 const QUICK_SYMPTOM_TAGS = [
   'Đau đầu / Chóng mặt',
@@ -50,8 +55,6 @@ export interface IntakeData {
   chiefComplaint: {
     reasonForVisit: string;
     symptoms?: string;
-    symptomOnsetDate?: string;
-    painLevel?: number;
     inputChannel: 'receptionist_assisted';
   };
   identityVerification: {
@@ -81,6 +84,7 @@ interface ReceptionIntakeModalProps {
   isOpen: boolean;
   onClose: () => void;
   ticket: QueueTicketItem | null;
+  counterNumber: string;
   doctors: DoctorResponse[];
   onSuccess: (result: IntakeSuccessResult | string) => void;
   showToast: (message: string, type?: 'success' | 'info' | 'error') => void;
@@ -90,6 +94,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   isOpen,
   onClose,
   ticket,
+  counterNumber,
   doctors,
   onSuccess,
   showToast,
@@ -98,8 +103,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('');
   const [reasonForVisit, setReasonForVisit] = useState<string>('');
   const [symptoms, setSymptoms] = useState<string>('');
-  const [symptomOnsetDate, setSymptomOnsetDate] = useState<string>('');
-  const [painLevel, setPainLevel] = useState<number>(0);
 
   // Phân biệt lượt khám Online (Prefix A) hay Vãng lai (Prefix B / chưa có appointment)
   const isWalkIn = !ticket?.appointment || ticket.ticketPrefix === 'B';
@@ -120,6 +123,11 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const [newPhoneNumber, setNewPhoneNumber] = useState<string>('');
   const [newEmail, setNewEmail] = useState<string>('');
   const [newDateOfBirth, setNewDateOfBirth] = useState<string>('');
+  const [newDateOfBirthBadInput, setNewDateOfBirthBadInput] = useState<boolean>(false);
+  const todayIsoDate = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
   const [newGender, setNewGender] = useState<'male' | 'female' | 'other'>('male');
   const [newIdentityNumber, setNewIdentityNumber] = useState<string>('');
   const [newInsuranceNumber, setNewInsuranceNumber] = useState<string>('');
@@ -158,6 +166,27 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Danh sách bác sĩ khả dụng
+  const hasTicketSlotWindow = Boolean(isWalkIn && ticket?.slotStartTime);
+  const [slotAvailableDoctors, setSlotAvailableDoctors] = useState<AvailableDoctorSlotItem[]>([]);
+  const [isLoadingAvailableDoctors, setIsLoadingAvailableDoctors] = useState<boolean>(false);
+
+  const loadAvailableDoctorsForTicket = async (ticketId: string) => {
+    setIsLoadingAvailableDoctors(true);
+    try {
+      const list = await queueTicketService.getAvailableDoctors(ticketId);
+      const normalized = Array.isArray(list) ? list : [];
+      setSlotAvailableDoctors(normalized);
+      setSelectedDoctorId((prev) =>
+        normalized.some((item) => item.doctorId === prev) ? prev : ''
+      );
+    } catch (err) {
+      console.warn('Không thể tải danh sách bác sĩ còn chỗ theo khung giờ vé:', err);
+      setSlotAvailableDoctors([]);
+    } finally {
+      setIsLoadingAvailableDoctors(false);
+    }
+  };
+
   const availableDoctors = useMemo(() => {
     const activeDocs = doctors.filter((d) => d.isActive !== false);
     if (ticket?.departmentId) {
@@ -172,10 +201,13 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   useEffect(() => {
     if (isOpen && ticket) {
       setSelectedDoctorId(ticket.appointment?.doctorId || '');
+      if (!ticket.appointment && ticket.slotStartTime) {
+        void loadAvailableDoctorsForTicket(ticket.ticketId);
+      } else {
+        setSlotAvailableDoctors([]);
+      }
       setReasonForVisit(ticket.appointment?.reasonForVisit || '');
       setSymptoms('');
-      setSymptomOnsetDate(getLocalDateString());
-      setPainLevel(0);
       setSignatureType('checkbox_click');
       setWitnessedAtCounter(true);
       setSignatureDataUrl('');
@@ -194,6 +226,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       setNewPhoneNumber('');
       setNewEmail('');
       setNewDateOfBirth('');
+      setNewDateOfBirthBadInput(false);
       setNewGender('male');
       setNewIdentityNumber('');
       setNewInsuranceNumber('');
@@ -246,7 +279,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       consentService.getEffectivePolicies()
         .then((fetchedPolicies) => {
           setPolicies(fetchedPolicies);
-          setSelectedPolicyIds(fetchedPolicies.map((p) => p.policyId));
+          setSelectedPolicyIds([]);
         })
         .catch((err) => console.warn('Lỗi tải danh sách policy:', err));
 
@@ -414,8 +447,16 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
   };
 
   const handleCreatePatientForUnsynced = async (appt: AppointmentItem) => {
+    if (newDateOfBirthBadInput) {
+      showToast('Ngày sinh không hợp lệ (ngày không tồn tại trên lịch). Vui lòng kiểm tra lại.', 'error');
+      return;
+    }
     if (!newFullName.trim() || !newPhoneNumber.trim() || !newDateOfBirth || !newIdentityNumber.trim()) {
       showToast('Vui lòng nhập đầy đủ Họ tên, SĐT, Ngày sinh và Số CCCD/CMND để tạo hồ sơ mới', 'error');
+      return;
+    }
+    if (newDateOfBirth > todayIsoDate) {
+      showToast('Ngày sinh không được lớn hơn ngày hiện tại', 'error');
       return;
     }
     setIsCreatingForUnsynced(true);
@@ -599,10 +640,22 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                 <label className="text-[10px] font-bold text-slate-700">Ngày sinh <span className="text-rose-500">*</span></label>
                 <input
                   type="date"
+                  max={todayIsoDate}
                   value={newDateOfBirth}
-                  onChange={(e) => setNewDateOfBirth(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                  onInput={(e) => setNewDateOfBirthBadInput(e.currentTarget.validity.badInput)}
+                  onChange={(e) => {
+                    setNewDateOfBirthBadInput(e.currentTarget.validity.badInput);
+                    setNewDateOfBirth(e.target.value);
+                  }}
+                  className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs mt-0.5 focus:outline-none ${
+                    newDateOfBirthBadInput ? 'border-rose-400 focus:border-rose-500' : 'border-slate-200 focus:border-teal-500'
+                  }`}
                 />
+                {newDateOfBirthBadInput && (
+                  <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                    Ngày sinh không tồn tại trên lịch. Vui lòng nhập lại.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="text-[10px] font-bold text-slate-700">Giới tính <span className="text-rose-500">*</span></label>
@@ -807,8 +860,16 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
           showToast('Email không đúng định dạng', 'error');
           return;
         }
+        if (newDateOfBirthBadInput) {
+          showToast('Ngày sinh không hợp lệ (ngày không tồn tại trên lịch). Vui lòng kiểm tra lại.', 'error');
+          return;
+        }
         if (!newDateOfBirth) {
           showToast('Vui lòng chọn ngày sinh bệnh nhân', 'error');
+          return;
+        }
+        if (newDateOfBirth > todayIsoDate) {
+          showToast('Ngày sinh không được lớn hơn ngày hiện tại', 'error');
           return;
         }
       }
@@ -854,7 +915,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
       if (isWalkIn) {
         if (walkinMode === 'online_appointment' && selectedOnlineAppointment) {
-          payload.appointmentId = selectedOnlineAppointment.appointmentId;
           if (selectedOnlineAppointment.patientId) {
             payload.patientId = selectedOnlineAppointment.patientId;
           } else if (selectedOnlineAppointment.suggestedPatientId) {
@@ -882,7 +942,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
       }
 
       // 1. Chuyển trạng thái ticket -> done, tạo appointment & lập invoice phí khám
-      const res = await queueTicketService.serveDoneTicket(ticket.ticketId, payload);
+      const res = await queueTicketService.serveDoneTicket(ticket.ticketId, { ...payload, counterNumber });
       const code = formatTicketCode(ticket);
 
       showToast(
@@ -894,8 +954,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         chiefComplaint: {
           reasonForVisit: finalReason,
           symptoms: symptoms.trim() || undefined,
-          symptomOnsetDate: symptomOnsetDate || undefined,
-          painLevel: painLevel,
           inputChannel: 'receptionist_assisted',
         },
         identityVerification: {
@@ -913,13 +971,9 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         },
       };
 
-      const targetApptId = res.appointment?.appointmentId || payload.appointmentId || ticket.appointmentId;
+      const targetApptId = res.appointment?.appointmentId || ticket.appointmentId;
       if (targetApptId) {
-        try {
-          localStorage.setItem(`pending_intake_${targetApptId}`, JSON.stringify(intakeData));
-        } catch (e) {
-          console.warn('Không thể lưu tạm intakeData vào localStorage:', e);
-        }
+        await savePendingIntakeDraft(targetApptId, intakeData);
       }
 
       onSuccess({
@@ -940,6 +994,17 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
         } catch (callErr) {
           console.warn('Không thể hoàn tác ticket về trạng thái called:', callErr);
         }
+      }
+
+      const status = err?.status ?? err?.statusCode ?? err?.data?.statusCode ?? err?.response?.status;
+      if (status === 409 && isWalkIn && ticket?.slotStartTime) {
+        void loadAvailableDoctorsForTicket(ticket.ticketId);
+        showToast(
+          err?.message ||
+            'Bác sĩ vừa hết chỗ trong khung giờ này. Vui lòng chọn bác sĩ khác hoặc hủy số để bốc lại khung khác.',
+          'error'
+        );
+        return;
       }
 
       const missingArr = err?.data?.missing || err?.response?.data?.missing;
@@ -1268,10 +1333,22 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                     <label className="text-[10px] font-bold text-slate-700">Ngày sinh <span className="text-rose-500">*</span></label>
                     <input
                       type="date"
+                      max={todayIsoDate}
                       value={newDateOfBirth}
-                      onChange={(e) => setNewDateOfBirth(e.target.value)}
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs mt-0.5 focus:border-teal-500 focus:outline-none"
+                      onInput={(e) => setNewDateOfBirthBadInput(e.currentTarget.validity.badInput)}
+                      onChange={(e) => {
+                        setNewDateOfBirthBadInput(e.currentTarget.validity.badInput);
+                        setNewDateOfBirth(e.target.value);
+                      }}
+                      className={`w-full px-2.5 py-1.5 bg-white border rounded-lg text-xs mt-0.5 focus:outline-none ${
+                        newDateOfBirthBadInput ? 'border-rose-400 focus:border-rose-500' : 'border-slate-200 focus:border-teal-500'
+                      }`}
                     />
+                    {newDateOfBirthBadInput && (
+                      <p className="text-[10px] text-rose-600 font-semibold mt-0.5">
+                        Ngày sinh không tồn tại trên lịch. Vui lòng nhập lại.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="text-[10px] font-bold text-slate-700">Giới tính <span className="text-rose-500">*</span></label>
@@ -1419,23 +1496,64 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
 
           {/* Chọn Bác Sĩ */}
           <div className="space-y-1.5">
-            <label className="font-bold text-slate-700 flex items-center gap-1.5">
-              <Stethoscope className="w-3.5 h-3.5 text-teal-600" />
-              <span>Bác sĩ phụ trách ca khám:</span>
-              <span className="text-rose-500">*</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-bold text-slate-700 flex items-center gap-1.5">
+                <Stethoscope className="w-3.5 h-3.5 text-teal-600" />
+                <span>Bác sĩ phụ trách ca khám:</span>
+                <span className="text-rose-500">*</span>
+              </label>
+              {hasTicketSlotWindow && ticket?.slotStartTime && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                  Khung giờ vé:{' '}
+                  {`${String(new Date(ticket.slotStartTime).getUTCHours()).padStart(2, '0')}:${String(
+                    new Date(ticket.slotStartTime).getUTCMinutes()
+                  ).padStart(2, '0')}`}
+                  {ticket.slotEndTime
+                    ? ` – ${String(new Date(ticket.slotEndTime).getUTCHours()).padStart(2, '0')}:${String(
+                        new Date(ticket.slotEndTime).getUTCMinutes()
+                      ).padStart(2, '0')}`
+                    : ''}
+                </span>
+              )}
+            </div>
             <select
               value={selectedDoctorId}
               onChange={(e) => setSelectedDoctorId(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
+              disabled={hasTicketSlotWindow && isLoadingAvailableDoctors}
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500 disabled:opacity-60"
             >
-              <option value="" disabled>-- Chọn bác sĩ --</option>
-              {availableDoctors.map((doc) => (
-                <option key={doc.doctorId} value={doc.doctorId}>
-                  {doc.title ? `${doc.title} ` : 'BS. '}{doc.fullName} ({doc.specialization || 'Khoa Tim Mạch'})
-                </option>
-              ))}
+              {hasTicketSlotWindow ? (
+                <>
+                  <option value="" disabled>
+                    {isLoadingAvailableDoctors
+                      ? '-- Đang tải bác sĩ còn chỗ theo khung giờ... --'
+                      : slotAvailableDoctors.length === 0
+                        ? '-- Không còn bác sĩ trống chỗ trong khung giờ này --'
+                        : '-- Chọn bác sĩ còn chỗ --'}
+                  </option>
+                  {slotAvailableDoctors.map((item) => (
+                    <option key={item.slotId} value={item.doctorId}>
+                      {item.doctor.title ? `${item.doctor.title} ` : 'BS. '}
+                      {item.doctor.fullName} — Còn {item.remainingSeats} chỗ
+                    </option>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <option value="" disabled>-- Chọn bác sĩ --</option>
+                  {availableDoctors.map((doc) => (
+                    <option key={doc.doctorId} value={doc.doctorId}>
+                      {doc.title ? `${doc.title} ` : 'BS. '}{doc.fullName} ({doc.specialization || 'Khoa Tim Mạch'})
+                    </option>
+                  ))}
+                </>
+              )}
             </select>
+            {hasTicketSlotWindow && !isLoadingAvailableDoctors && slotAvailableDoctors.length === 0 && (
+              <p className="text-[11px] font-medium text-rose-600">
+                Khung giờ của số thứ tự này đã hết chỗ bác sĩ. Vui lòng đóng modal và bấm Hủy số để bốc lại khung khác.
+              </p>
+            )}
           </div>
 
           {/* KHỐI XÁC MINH DANH TÍNH TẠI QUẦY (CCCD / BHYT / BỆNH NHI) */}
@@ -1554,33 +1672,32 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
             </div>
           </div>
 
-          {/* KHỐI CAM KẾT ĐỒNG Ý Y TẾ & CHỮ KÝ ĐIỆN TỬ (CONSENT) */}
+          {/* Consent tùy chọn cho các tính năng AI */}
           <div className="p-3.5 bg-gradient-to-br from-teal-50/60 to-emerald-50/40 rounded-2xl border border-teal-200/90 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <FileCheck2 className="w-4 h-4 text-teal-700" />
                 <span className="font-bold text-slate-800 text-xs">
-                  Giấy Cam Kết Đồng Ý Y Tế & Chữ Ký Điện Tử (Consent):
+                  Đồng ý sử dụng tính năng AI (không bắt buộc):
                 </span>
-                <span className="text-rose-500">*</span>
               </div>
               {activeConsents.length > 0 ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                   <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>Đã có {activeConsents.length} cam kết còn hiệu lực</span>
+                  <span>Đã có {activeConsents.length} consent còn hiệu lực</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                   <AlertCircle className="w-3 h-3 text-amber-600" />
-                  <span>Cần xác nhận ký tại quầy</span>
+                  <span>Có thể chọn hoặc bỏ qua</span>
                 </span>
               )}
             </div>
 
-            {/* Danh sách các khoản cam kết (chỉ hiển thị 2 tuỳ chọn AI; 4 điều khoản cơ bản mặc định chọn) */}
+            {/* Consent AI được chọn riêng, không ảnh hưởng tới quy trình khám. */}
             <div className="space-y-1.5 bg-white p-3 rounded-xl border border-slate-200/80">
               <span className="text-[11px] font-semibold text-slate-700 block mb-1">
-                Tuỳ chọn đồng ý sử dụng AI (các điều khoản khám & bảo mật dữ liệu cơ bản mặc định được áp dụng):
+                Bạn có thể chọn một hoặc cả hai mục dưới đây:
               </span>
               {policies.length === 0 ? (
                 <div className="text-[11px] text-slate-400 italic py-1">Đang tải danh sách điều khoản y tế...</div>
@@ -1594,10 +1711,10 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                       p.policyCode === 'CONSENT-AI-TRAINING-V1'
                   )
                   .map((p) => {
-                    const isChecked = selectedPolicyIds.includes(p.policyId);
                     const hasActive = activeConsents.some(
-                      (ac) => ac.policyId === p.policyId || ac.policy?.policyType === p.policyType
+                      (ac) => ac.policyId === p.policyId
                     );
+                    const isChecked = hasActive || selectedPolicyIds.includes(p.policyId);
 
                     const labelText =
                       p.policyType === 'ai_assisted_analysis' || p.policyCode === 'CONSENT-AI-ANALYSIS-V1'
@@ -1609,6 +1726,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                         <input
                           type="checkbox"
                           checked={isChecked}
+                          disabled={hasActive}
                           onChange={(e) => {
                             if (e.target.checked) {
                               setSelectedPolicyIds((prev) => [...prev, p.policyId]);
@@ -1616,7 +1734,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                               setSelectedPolicyIds((prev) => prev.filter((id) => id !== p.policyId));
                             }
                           }}
-                          className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer disabled:cursor-not-allowed"
                         />
                         <div className="flex-1 flex items-center justify-between">
                           <span className={`font-semibold ${isChecked ? 'text-slate-800' : 'text-slate-500'}`}>
@@ -1624,7 +1742,7 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
                           </span>
                           {hasActive && (
                             <span className="ml-2 text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 shrink-0">
-                              ✓ Đã ký
+                              ✓ Đã ký đến {new Date(activeConsents.find((c) => c.policyId === p.policyId)!.expiresAt).toLocaleDateString('vi-VN')}
                             </span>
                           )}
                         </div>
@@ -1778,66 +1896,6 @@ export const ReceptionIntakeModal: React.FC<ReceptionIntakeModalProps> = ({
               placeholder="Nhập chi tiết các biểu hiện bất thường hoặc triệu chứng bệnh nhân đang gặp phải..."
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
             />
-          </div>
-
-          {/* Grid 2 cột: Ngày khởi phát & Thang điểm đau */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            {/* Ngày khởi phát */}
-            <div className="space-y-1.5">
-              <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-teal-600" />
-                <span>Ngày bắt đầu xuất hiện:</span>
-              </label>
-              <input
-                type="date"
-                value={symptomOnsetDate}
-                onChange={(e) => setSymptomOnsetDate(e.target.value)}
-                className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-500"
-              />
-            </div>
-
-            {/* Thang điểm đau (VAS Pain Scale 0 - 10) */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Mức độ đau (0 - 10):</span>
-                </label>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${painLevel >= 7
-                    ? 'bg-rose-100 text-rose-700 border border-rose-200'
-                    : painLevel >= 4
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : painLevel > 0
-                        ? 'bg-blue-100 text-blue-700 border border-blue-200'
-                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                    }`}
-                >
-                  {painLevel === 0
-                    ? '0 - Không đau'
-                    : painLevel < 4
-                      ? `${painLevel} - Đau nhẹ`
-                      : painLevel < 7
-                        ? `${painLevel} - Đau vừa`
-                        : `${painLevel} - Đau dữ dội`}
-                </span>
-              </div>
-
-              <input
-                type="range"
-                min="0"
-                max="10"
-                step="1"
-                value={painLevel}
-                onChange={(e) => setPainLevel(parseInt(e.target.value, 10))}
-                className="w-full accent-teal-600 cursor-pointer h-2 bg-slate-200 rounded-lg"
-              />
-              <div className="flex justify-between text-[10px] text-slate-400 font-medium px-0.5">
-                <span>0 (Êm dịu)</span>
-                <span>5 (Đau vừa)</span>
-                <span>10 (Dữ dội)</span>
-              </div>
-            </div>
           </div>
         </div>
 

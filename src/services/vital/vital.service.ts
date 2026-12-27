@@ -49,6 +49,9 @@ export interface VitalSignSessionResponse {
   recordedByUserId: string;
   measuredAt: string;
   notes?: string;
+  isLocked?: boolean;
+  confirmedAt?: string | null;
+  confirmedByUserId?: string | null;
   createdAt: string;
   observations: VitalSignObservationItem[];
 }
@@ -196,6 +199,20 @@ export const vitalService = {
     return apiFetch<VitalSignSessionResponse>(`/vital-sessions/${vitalSessionId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
+    });
+  },
+
+  /**
+   * POST /api/v1/vital-sessions/:id/confirm
+   * Xác nhận hoàn tất & khóa phiên sinh hiệu, hoàn tất triage và chuyển encounter sang waiting_for_doctor
+   */
+  async confirmVitalSession(
+    vitalSessionId: string,
+    queueEntryId?: string,
+  ): Promise<VitalSignSessionResponse> {
+    return apiFetch<VitalSignSessionResponse>(`/vital-sessions/${vitalSessionId}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(queueEntryId ? { queueEntryId } : {}),
     });
   },
 

@@ -2,12 +2,10 @@ import React, { useState } from 'react';
 import { FileCheck2, Upload, X } from 'lucide-react';
 import type {
   EcgRecording,
-  EcgRecordingType,
   EcgSignal,
   EcgSignalFormat,
   EcgUploadPayload,
 } from '../../../types/ecg';
-import { STANDARD_12_LEADS } from '../../../types/ecg';
 import { ecgErrorMessage, ecgService } from '../../../services/lab/ecg.service';
 import { parseSignalInWorker } from './chart/data/parserClient';
 import { parseNpyBuffer } from './chart/data/parseNpy';
@@ -21,13 +19,6 @@ interface EcgUploadFormProps {
 }
 
 const MAX_BYTES = 50 * 1024 * 1024; // 50MB
-
-const RECORDING_TYPES: { id: EcgRecordingType; label: string; desc: string }[] = [
-  { id: 'resting_12_lead', label: 'Điện tâm đồ', desc: 'Chuẩn 10–30 giây tại giường khám' },
-  { id: 'rhythm_strip', label: 'Dải nhịp (Rhythm Strip)', desc: 'Theo dõi tập trung 1–3 đạo trình (thường Lead II)' },
-  { id: 'continuous_monitoring', label: 'Monitoring liên tục', desc: 'Theo dõi bệnh nhân cấp cứu / hồi sức' },
-  { id: 'holter', label: 'Holter ECG dài hạn', desc: 'Ghi lưu động 24–48 giờ' },
-];
 
 function inferFormat(fileName: string): EcgSignalFormat {
   const lower = fileName.toLowerCase();
@@ -43,16 +34,10 @@ function inferFormat(fileName: string): EcgSignalFormat {
 
 export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, taskId, onUploaded }) => {
   const [file, setFile] = useState<File | null>(null);
-  const [recordingType, setRecordingType] = useState<EcgRecordingType>('rhythm_strip');
   const [signalFormat, setSignalFormat] = useState<EcgSignalFormat>('json');
-  const [sampleRateHz, setSampleRateHz] = useState<number>(500);
+  const [sampleRateHz] = useState<number>(1);
   const [numLeads, setNumLeads] = useState<number>(2);
-  const [leadNames, setLeadNames] = useState<string>('II,V5');
-  const [deviceModel, setDeviceModel] = useState('Nihon Kohden ECG-2350');
-  const [deviceSerial, setDeviceSerial] = useState('NK-23-08814');
-  const [startedAt, setStartedAt] = useState('');
-  const [endedAt, setEndedAt] = useState('');
-  const [autoAnalyze, setAutoAnalyze] = useState(true);
+  const [leadNames, setLeadNames] = useState<string>('I,II');
 
   const [previewSignal, setPreviewSignal] = useState<EcgSignal | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -60,6 +45,45 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const parsePreviewFile = async (
+    targetFile: File,
+    fmt: EcgSignalFormat,
+    hz: number,
+    leads: string,
+  ) => {
+    setPreviewError(null);
+    if (fmt === 'csv' || fmt === 'json') {
+      try {
+        const text = await targetFile.text();
+        const sig = await parseSignalInWorker({
+          format: fmt,
+          text,
+          sampleRateHz: hz,
+          leadNames: leads.split(',').map((s) => s.trim()).filter(Boolean),
+          overviewPoints: 800,
+        });
+        setPreviewSignal(sig);
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp tín hiệu.');
+      }
+    } else if (fmt === 'npy') {
+      try {
+        const buf = await targetFile.arrayBuffer();
+        const sig = parseNpyBuffer(
+          buf,
+          hz,
+          leads.split(',').map((s) => s.trim()).filter(Boolean),
+          1600,
+        );
+        setNumLeads(2);
+        setLeadNames('I,II');
+        setPreviewSignal(sig);
+      } catch (err) {
+        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp .npy.');
+      }
+    }
+  };
 
   const handleSelectFile = async (selected: File | null) => {
     setError(null);
@@ -76,37 +100,7 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
     setFile(selected);
     const fmt = inferFormat(selected.name);
     setSignalFormat(fmt);
-
-    if (fmt === 'csv' || fmt === 'json') {
-      try {
-        const text = await selected.text();
-        const sig = await parseSignalInWorker({
-          format: fmt,
-          text,
-          sampleRateHz,
-          leadNames: leadNames.split(',').map((s) => s.trim()).filter(Boolean),
-          overviewPoints: 800,
-        });
-        setPreviewSignal(sig);
-      } catch (err) {
-        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp tín hiệu.');
-      }
-    } else if (fmt === 'npy') {
-      try {
-        const buf = await selected.arrayBuffer();
-        const sig = parseNpyBuffer(
-          buf,
-          sampleRateHz,
-          leadNames.split(',').map((s) => s.trim()).filter(Boolean),
-          800,
-        );
-        setNumLeads(sig.leadNames.length);
-        setLeadNames(sig.leadNames.join(','));
-        setPreviewSignal(sig);
-      } catch (err) {
-        setPreviewError(err instanceof Error ? err.message : 'Không đọc trước được tệp .npy.');
-      }
-    }
+    await parsePreviewFile(selected, fmt, sampleRateHz, leadNames);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -119,17 +113,7 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
     setProgress(0);
     const payload: EcgUploadPayload = {
       file,
-      recordingType,
-      signalFormat,
-      sampleRateHz,
-      numLeads,
-      leadNames,
       durationMs: previewSignal ? Math.round(previewSignal.durationMs) : undefined,
-      startedAt: startedAt ? new Date(startedAt).toISOString() : undefined,
-      endedAt: endedAt ? new Date(endedAt).toISOString() : undefined,
-      deviceModel: deviceModel || undefined,
-      deviceSerial: deviceSerial || undefined,
-      autoAnalyze,
     };
 
     try {
@@ -206,12 +190,18 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
             </label>
           </div>
 
-          {/* Preview 10s đầu Lead II trước khi upload (mục 3.8) */}
-          {previewSignal && (
+          {/* Preview tín hiệu trước khi upload */}
+          {previewSignal && (() => {
+            const previewEndMs =
+              previewSignal.sampleRateHz >= 50
+                ? Math.min(10000, previewSignal.durationMs)
+                : previewSignal.durationMs;
+            const previewSec = Math.max(1, Math.round(previewEndMs / 1000));
+            return (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-600">
                 <span className="font-semibold text-slate-800">
-                  Xem trước tín hiệu (10 giây đầu · Đạo trình {previewLead})
+                  Xem trước tín hiệu ({previewSec} giây đầu · Đạo trình {previewLead})
                 </span>
                 <span className="tabular-nums">
                   {previewSignal.sampleRateHz} Hz · {previewSignal.leadNames.length} đạo trình
@@ -225,16 +215,17 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
                 leadNames={[previewLead]}
                 showCalibrationPulse
                 viewStartMs={0}
-                viewEndMs={Math.min(10000, previewSignal.durationMs)}
+                viewEndMs={previewEndMs}
                 durationMs={previewSignal.durationMs}
                 anomalies={[]}
-                heightPx={115}
+                heightPx={135}
                 showYAxis={false}
                 showXAxis
-                ariaLabel="Xem trước 10 giây đầu bản ghi ECG"
+                ariaLabel={`Xem trước ${previewSec} giây đầu bản ghi ECG`}
               />
             </div>
-          )}
+            );
+          })()}
 
           {previewError && (
             <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800">
@@ -242,146 +233,43 @@ export const EcgUploadForm: React.FC<EcgUploadFormProps> = ({ open, onClose, tas
             </div>
           )}
 
-          {/* Thông số bản ghi */}
+          {/* Thông số cố định */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-medium text-slate-700 block">Loại bản ghi</label>
-              <select
-                value={recordingType}
-                onChange={(e) => {
-                  const val = e.target.value as EcgRecordingType;
-                  setRecordingType(val);
-                  if (val === 'rhythm_strip') {
-                    setNumLeads(2);
-                    setLeadNames('II,V5');
-                  } else {
-                    setNumLeads(12);
-                    setLeadNames(STANDARD_12_LEADS.join(','));
-                  }
-                }}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium"
-              >
-                {RECORDING_TYPES.map((rt) => (
-                  <option key={rt.id} value={rt.id}>
-                    {rt.label} — {rt.desc}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
               <label className="font-medium text-slate-700 block">Định dạng tín hiệu</label>
-              <select
-                value={signalFormat}
-                onChange={(e) => setSignalFormat(e.target.value as EcgSignalFormat)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800 font-medium"
-              >
-                <option value="json">JSON (.json)</option>
-                <option value="csv">CSV (.csv)</option>
-                <option value="npy">NumPy (.npy)</option>
-                <option value="wfdb">WFDB (.zip gồm .hea + .dat)</option>
-                <option value="edf">EDF (.edf)</option>
-                <option value="dicom_ecg">DICOM ECG (.dcm)</option>
-                <option value="scp_ecg">SCP-ECG (.scp)</option>
-              </select>
+              <input
+                value={file ? inferFormat(file.name) : 'Chưa chọn tệp'}
+                disabled
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
+              />
             </div>
-
             <div className="space-y-1">
               <label className="font-medium text-slate-700 block">Tần số lấy mẫu (Hz)</label>
-              <div className="flex items-center gap-1.5">
-                {([250, 360, 500, 1000] as const).map((hz) => (
-                  <button
-                    key={hz}
-                    type="button"
-                    onClick={() => setSampleRateHz(hz)}
-                    className={`px-2.5 py-1.5 rounded-lg font-semibold border transition cursor-pointer tabular-nums ${
-                      sampleRateHz === hz
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {hz}
-                  </button>
-                ))}
-              </div>
+              <input
+                value="1 Hz"
+                disabled
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
+              />
             </div>
-
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <label className="font-medium text-slate-700">Danh sách đạo trình ({numLeads})</label>
                 <button
                   type="button"
-                  onClick={() => {
-                    setNumLeads(12);
-                    setLeadNames(STANDARD_12_LEADS.join(','));
-                  }}
-                  className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                  disabled
+                  className="text-[11px] font-semibold text-slate-400 cursor-not-allowed"
                 >
-                  Preset 12 đạo trình chuẩn
+                  Cố định I, II
                 </button>
               </div>
               <input
                 type="text"
                 value={leadNames}
-                onChange={(e) => {
-                  setLeadNames(e.target.value);
-                  const count = e.target.value.split(',').map((s) => s.trim()).filter(Boolean).length;
-                  if (count > 0) setNumLeads(count);
-                }}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-medium text-slate-700 block">Thiết bị ghi (Model)</label>
-              <input
-                type="text"
-                value={deviceModel}
-                onChange={(e) => setDeviceModel(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-medium text-slate-700 block">Số Serial thiết bị</label>
-              <input
-                type="text"
-                value={deviceSerial}
-                onChange={(e) => setDeviceSerial(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-medium text-slate-700 block">Thời điểm bắt đầu ghi</label>
-              <input
-                type="datetime-local"
-                value={startedAt}
-                onChange={(e) => setStartedAt(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-medium text-slate-700 block">Thời điểm kết thúc ghi</label>
-              <input
-                type="datetime-local"
-                value={endedAt}
-                onChange={(e) => setEndedAt(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-800"
+                disabled
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed"
               />
             </div>
           </div>
-
-          <label className="inline-flex items-center gap-2 font-medium text-slate-700 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={autoAnalyze}
-              onChange={(e) => setAutoAnalyze(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
-            />
-            <span>Tự động chạy phân tích AI ngay sau khi tải lên</span>
-          </label>
 
           {/* Thanh tiến trình upload */}
           {progress !== null && (

@@ -1,11 +1,13 @@
 import { apiFetch } from '../api';
 
+export type ExaminationFeeType = 'standard' | 'follow_up';
+
 export interface ExaminationFeeItem {
   feeId: string;
   feeCode: string;
   departmentId?: string | null;
   feeName: string;
-  feeType: string;
+  feeType: ExaminationFeeType | string;
   price: number;
   isActive: boolean;
   effectiveFrom: string;
@@ -22,7 +24,7 @@ export interface ExaminationFeeItem {
 export interface CreateExaminationFeeData {
   departmentId?: string;
   feeName: string;
-  feeType?: string;
+  feeType?: ExaminationFeeType;
   price: number;
   effectiveFrom?: string;
   isActive?: boolean;
@@ -31,7 +33,7 @@ export interface CreateExaminationFeeData {
 export interface UpdateExaminationFeeData {
   departmentId?: string | null;
   feeName?: string;
-  feeType?: string;
+  feeType?: ExaminationFeeType;
   price?: number;
   effectiveFrom?: string;
   isActive?: boolean;
@@ -39,6 +41,7 @@ export interface UpdateExaminationFeeData {
 
 export interface FindExaminationFeesQuery {
   departmentId?: string;
+  feeType?: ExaminationFeeType;
   isActive?: boolean;
 }
 
@@ -47,6 +50,7 @@ export const examinationFeeService = {
   async getExaminationFees(query?: FindExaminationFeesQuery): Promise<ExaminationFeeItem[]> {
     const params = new URLSearchParams();
     if (query?.departmentId) params.append('departmentId', query.departmentId);
+    if (query?.feeType) params.append('feeType', query.feeType);
     if (query?.isActive !== undefined) params.append('isActive', String(query.isActive));
 
     const queryString = params.toString();

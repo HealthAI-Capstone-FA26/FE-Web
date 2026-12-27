@@ -28,12 +28,14 @@ interface WorkspaceContainerProps {
   icon?: LucideIcon;
   tabs: WorkspaceTab[];
   defaultTabId?: string;
+  leftActions?: React.ReactNode;
   actions?: React.ReactNode;
 }
 
 export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
   tabs,
   defaultTabId,
+  leftActions,
   actions
 }) => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -45,6 +47,7 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
   // Quản lý các tab đã từng được mở (Lazy Mount + Keep-Alive)
   const [visitedTabs, setVisitedTabs] = useState<Set<string>>(() => new Set([activeTabId]));
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const prevActiveTabRef = useRef<string>(activeTabId);
 
   useEffect(() => {
     if (activeTabId) {
@@ -54,6 +57,10 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
         next.add(activeTabId);
         return next;
       });
+      if (prevActiveTabRef.current !== activeTabId) {
+        prevActiveTabRef.current = activeTabId;
+        window.dispatchEvent(new CustomEvent('workspace-refresh'));
+      }
     }
   }, [activeTabId]);
 
@@ -86,7 +93,8 @@ export const WorkspaceContainer: React.FC<WorkspaceContainerProps> = ({
       {/* Floating Sub-Tabs Row */}
       <div className="flex flex-wrap items-center justify-between gap-3 no-scrollbar">
         <div className="flex flex-wrap items-center gap-2 max-w-full no-scrollbar py-0.5">
-          {tabs.map((tab) => {
+          {leftActions}
+          {tabs.length > 1 && tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
             const Icon = tab.icon;
 
