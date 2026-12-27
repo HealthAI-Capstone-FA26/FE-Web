@@ -214,9 +214,12 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
       registered: 'Đã tiếp nhận',
       waiting_for_doctor: 'Chờ bác sĩ',
       in_progress: 'Đang khám',
-      awaiting_review: 'Chờ đọc kết quả',
+      awaiting_diagnostics: 'Chờ làm cận lâm sàng',
+      diagnostics_in_progress: 'Đang thực hiện cận lâm sàng',
+      awaiting_review: 'Chờ bác sĩ kết luận',
       finished: 'Đã hoàn tất',
-      cancelled: 'Đã huỷ',
+      completed: 'Đã hoàn tất',
+      cancelled: 'Đã hủy',
     };
 
     getPatientEncounterHistory(selectedPatientId)
@@ -244,7 +247,7 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
               enc.chiefComplaint?.reasonForVisit ||
               enc.chiefComplaint?.symptoms ||
               'Khám chuyên khoa Tim mạch',
-            diagnosis: `Trạng thái: ${statusLabel}`,
+            diagnosis: statusLabel,
             doctor: enc.doctor?.fullName || 'Chưa phân công',
             specialty: enc.department?.departmentName || 'Khoa Tim mạch',
             prescription: '',
@@ -867,7 +870,8 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
                   </h4>
 
                   {/* Vertical Timeline Container */}
-                  <div className="relative pl-6 border-l-2 border-indigo-100 space-y-6 max-h-[420px] overflow-y-auto pr-2 py-2">
+                  <div className="max-h-[420px] overflow-y-auto pl-3 pr-2 py-2">
+                    <div className="relative pl-6 border-l-2 border-indigo-100 space-y-6">
                     {isLoadingVisitHistory ? (
                       <div className="flex items-center gap-2 py-8 text-xs font-semibold text-slate-500">
                         <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
@@ -901,7 +905,7 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
                           <div key={visit.encounterId || index} className="relative group">
 
                             {/* Timeline Node Dot */}
-                            <div className="absolute -left-[31px] top-0 w-4 h-4 rounded-full bg-white border-4 border-indigo-600 flex items-center justify-center group-hover:scale-125 transition-all shadow-xs" />
+                            <div className="absolute -left-[33px] top-1 w-4 h-4 rounded-full bg-white border-4 border-indigo-600 flex items-center justify-center group-hover:scale-125 transition-all shadow-xs" />
 
                             {/* Visit Card */}
                             <div className="bg-white hover:bg-slate-50/50 border border-slate-200/80 rounded-2xl p-4 shadow-xs transition-all space-y-2">
@@ -1173,6 +1177,7 @@ export const ReceptionPatientsView: React.FC<ReceptionPatientsViewProps> = () =>
                         );
                       })
                     )}
+                    </div>
                   </div>
 
                 </div>

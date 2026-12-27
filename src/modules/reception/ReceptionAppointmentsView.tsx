@@ -221,11 +221,20 @@ export const ReceptionAppointmentsView: React.FC = () => {
       .sort((a, b) => {
         // Nếu xem ngày hôm nay, ưu tiên sắp xếp theo giờ khám tăng dần (chronological)
         if (datePreset === 'today') {
-          const timeA = a.appointmentTime || '';
-          const timeB = b.appointmentTime || '';
+          const timeA = a.slot?.slotStartTime || a.appointmentTime || '';
+          const timeB = b.slot?.slotStartTime || b.appointmentTime || '';
           if (timeA && timeB && timeA !== timeB) return timeA.localeCompare(timeB);
+        } else {
+          // Sắp xếp theo ngày hẹn khám (appointmentDate) giảm dần, cùng ngày theo giờ khám giảm dần
+          const dateA = (a.appointmentDate || '').slice(0, 10);
+          const dateB = (b.appointmentDate || '').slice(0, 10);
+          if (dateB !== dateA) return dateB.localeCompare(dateA);
+
+          const slotA = a.slot?.slotStartTime || a.appointmentTime || '';
+          const slotB = b.slot?.slotStartTime || b.appointmentTime || '';
+          if (slotB !== slotA) return slotB.localeCompare(slotA);
         }
-        // Đưa lịch hẹn tạo mới nhất (createdAt giảm dần) lên đầu danh sách
+        // Tie-breaker: lịch hẹn tạo mới nhất (createdAt giảm dần) lên trước
         const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
         const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
         if (timeB !== timeA) return timeB - timeA;
@@ -845,12 +854,14 @@ export const ReceptionAppointmentsView: React.FC = () => {
                         <div className="text-[11px] font-bold text-teal-700 mt-0.5 flex items-center gap-1">
                           <Clock className="w-3 h-3 text-teal-500 shrink-0" />
                           <span>
-                            {app.bookingChannel === 'walk_in'
-                              ? 'Đăng ký tại quầy'
-                              : formatSlotTime(
-                                app.slot?.slotStartTime || app.appointmentTime,
-                                app.slot?.slotEndTime
-                              )}
+                            {app.slot?.slotStartTime || app.appointmentTime
+                              ? formatSlotTime(
+                                  app.slot?.slotStartTime || app.appointmentTime,
+                                  app.slot?.slotEndTime
+                                )
+                              : app.bookingChannel === 'walk_in'
+                                ? 'Đăng ký tại quầy'
+                                : '---'}
                           </span>
                         </div>
                       </td>
