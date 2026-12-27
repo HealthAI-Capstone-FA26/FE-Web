@@ -190,6 +190,7 @@ export interface LabResultDetail {
   signedAt?: string | null;
   signatureHash?: string | null;
   createdAt: string;
+  updatedAt?: string;
   values: LabResultValueItem[];
   attachments?: LabResultAttachmentItem[];
   aiLabAnalyses?: any[];
