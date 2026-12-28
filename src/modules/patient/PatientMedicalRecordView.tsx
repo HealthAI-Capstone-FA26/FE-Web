@@ -12,7 +12,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { ApiError } from '../../services/api';
-import { patientService, type PatientProfile } from '../../services/patient/patient.service';
+import { patientService, type PatientResponse } from '../../services/patient/patient.service';
 import {
   patientAllergyService,
   parseAllergyItem,
@@ -83,7 +83,7 @@ function mapFriendlyError(err: unknown, fallback: string): string {
 }
 
 export const PatientMedicalRecordView: React.FC = () => {
-  const [patient, setPatient] = useState<PatientProfile | null>(null);
+  const [patient, setPatient] = useState<PatientResponse | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -122,7 +122,7 @@ export const PatientMedicalRecordView: React.FC = () => {
       setIsLoading(true);
       setLoadError(null);
       try {
-        const myPatients = await patientService.getMyPatients(true);
+        const myPatients = await patientService.getMyPatients();
         const linked = Array.isArray(myPatients) ? myPatients[0] ?? null : null;
         if (cancelled) return;
         setPatient(linked);
