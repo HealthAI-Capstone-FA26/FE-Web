@@ -191,6 +191,31 @@ export const patientAllergyService = {
     });
   },
 
+  // PATCH /api/v1/patients/:patientId/allergies/:allergyId
+  async updateAllergy(
+    patientId: string,
+    allergyId: string,
+    payload: CreatePatientAllergyPayload
+  ): Promise<PatientAllergyItem> {
+    let allergyText = payload.allergyText;
+
+    if (!allergyText && payload.allergenName) {
+      allergyText = buildFormattedAllergyText({
+        allergyType: payload.allergyType || 'other',
+        allergenName: payload.allergenName,
+        reactionDescription: payload.reactionDescription,
+      });
+    }
+
+    return apiFetch<PatientAllergyItem>(`/patients/${patientId}/allergies/${allergyId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        allergyText: (allergyText || 'Chưa ghi nhận dị ứng').trim(),
+        ...(payload.encounterId ? { encounterId: payload.encounterId } : {}),
+      }),
+    });
+  },
+
   // GET /api/v1/patients/:patientId/allergies
   async getAllergies(patientId: string): Promise<PatientAllergyItem[]> {
     return apiFetch<PatientAllergyItem[]>(`/patients/${patientId}/allergies`, {

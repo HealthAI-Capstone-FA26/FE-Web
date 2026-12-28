@@ -537,7 +537,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               )}
             </NavLink>
 
-            {/* Tạm ẩn tab Bệnh án (Hồ sơ Y tế & Tiền sử) trên bottom nav mobile
             <NavLink
               to="/benh-nhan/ho-so-y-te"
               onClick={() => setIsProfileOpen(false)}
@@ -565,7 +564,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                       ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
                       : 'max-h-4 opacity-100 mt-0.5'
                   } ${isActive ? 'text-blue-700 font-black' : 'text-slate-500'}`}>
-                    Bệnh án
+                    Tiền sử
                   </span>
                   {isActive && !isBottomNavCompact && (
                     <span className="w-1 h-1 rounded-full bg-blue-600 mt-0.5 animate-pulse" />
@@ -573,7 +572,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
                 </>
               )}
             </NavLink>
-            */}
 
             {/* Tạm ẩn tab Khai báo trên bottom nav mobile
             <NavLink

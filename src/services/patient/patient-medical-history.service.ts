@@ -17,6 +17,15 @@ export interface CreatePatientMedicalHistoryPayload {
   encounterId?: string;
 }
 
+export interface UpdatePatientMedicalHistoryPayload {
+  historyType?: MedicalHistoryType;
+  conditionName?: string;
+  onsetDate?: string | null; // YYYY-MM-DD or null
+  notes?: string | null;
+  status?: MedicalHistoryStatus;
+  encounterId?: string;
+}
+
 export interface PatientMedicalHistoryItem {
   historyId: string;
   patientId: string;
@@ -72,6 +81,24 @@ export const patientMedicalHistoryService = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  /**
+   * PATCH /patients/:patientId/medical-history/:historyId
+   * Cập nhật thông tin tiền sử bệnh án của bệnh nhân
+   */
+  async updateMedicalHistory(
+    patientId: string,
+    historyId: string,
+    payload: UpdatePatientMedicalHistoryPayload
+  ): Promise<PatientMedicalHistoryItem> {
+    return apiFetch<PatientMedicalHistoryItem>(
+      `/patients/${patientId}/medical-history/${historyId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    );
   },
 
   /**
