@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Calendar as CalendarIcon,
   User,
@@ -99,10 +99,14 @@ export const PatientBookingForm: React.FC<PatientBookingFormProps> = ({ onSucces
   }, []);
 
   // Filter doctors by selected cardiology specialization
-  const filteredDoctors = doctors.filter((doc) => {
-    if (selectedSpecialization === 'all') return true;
-    return doc.specialization === selectedSpecialization;
-  });
+  const filteredDoctors = useMemo(
+    () =>
+      doctors.filter((doc) => {
+        if (selectedSpecialization === 'all') return true;
+        return doc.specialization === selectedSpecialization;
+      }),
+    [doctors, selectedSpecialization],
+  );
 
   // Reset selectedDoctorId if current selection is no longer in filtered list (keep '' optional)
   useEffect(() => {

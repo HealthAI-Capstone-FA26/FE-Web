@@ -226,6 +226,9 @@ export interface AppointmentItem {
   priority: string;
   cancelReason?: string;
   cancelledAt?: string;
+  paymentProofUrl?: string | null;
+  paymentProofUploadedAt?: string | null;
+  paymentProofNote?: string | null;
   pendingIntakeData?: Record<string, any> | null;
   createdAt: string;
   patient?: {

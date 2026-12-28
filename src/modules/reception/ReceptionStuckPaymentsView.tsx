@@ -18,6 +18,37 @@ import { doctorService } from '../../services/doctor/doctor.service';
 import { resolveAttachmentUrl } from '../../services/lab/lab-result.service';
 import { getLocalDateString } from '../../utils/booking.utils';
 
+function formatAppointmentDate(dateStr?: string | null): string | null {
+  if (!dateStr) return null;
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function getStatusLabel(status?: string): string {
+  switch (status) {
+    case 'pending':
+      return 'Chờ xác nhận';
+    case 'confirmed':
+      return 'Đã xác nhận';
+    case 'checked_in':
+      return 'Đã check-in';
+    case 'completed':
+      return 'Hoàn thành';
+    case 'cancelled':
+      return 'Đã hủy';
+    case 'no_show':
+      return 'Vắng mặt';
+    default:
+      return status || 'Chờ xử lý';
+  }
+}
+
 export const ReceptionStuckPaymentsView: React.FC = () => {
   const [items, setItems] = useState<StuckPaymentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -203,12 +234,20 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
                       <span className="text-slate-500">• {item.patient.phoneNumber}</span>
                     )}
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                      {item.status}
+                      {getStatusLabel(item.status)}
                     </span>
                   </div>
 
                   <div className="text-slate-600">
                     Bác sĩ: <strong>{item.doctor?.fullName || 'Hệ thống tự điều phối'}</strong>
+                    {formatAppointmentDate(item.slot?.slotStartTime || item.appointmentDate) && (
+                      <>
+                        {' • '}Ngày khám:{' '}
+                        <strong>
+                          {formatAppointmentDate(item.slot?.slotStartTime || item.appointmentDate)}
+                        </strong>
+                      </>
+                    )}
                     {item.slot && (
                       <>
                         {' • '}Slot:{' '}
@@ -322,6 +361,14 @@ export const ReceptionStuckPaymentsView: React.FC = () => {
                   {confirmItem.doctor?.fullName || 'Hệ thống tự điều phối'}
                 </strong>
               </div>
+              {formatAppointmentDate(confirmItem.slot?.slotStartTime || confirmItem.appointmentDate) && (
+                <div className="flex justify-between gap-3">
+                  <span className="text-slate-500">Ngày khám:</span>
+                  <strong className="text-slate-900">
+                    {formatAppointmentDate(confirmItem.slot?.slotStartTime || confirmItem.appointmentDate)}
+                  </strong>
+                </div>
+              )}
               {confirmItem.slot && (
                 <div className="flex justify-between gap-3">
                   <span className="text-slate-500">Khung giờ giữ chỗ:</span>
