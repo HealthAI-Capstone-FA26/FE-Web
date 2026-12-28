@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
 import {
   Calendar,
@@ -48,6 +49,7 @@ import {
 type DatePreset = 'today' | 'tomorrow' | 'this_week' | 'all' | 'custom';
 
 export const ReceptionAppointmentsView: React.FC = () => {
+  const [, setSearchParams] = useSearchParams();
   const [appointments, setAppointments] = useState<AppointmentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -940,6 +942,25 @@ export const ReceptionAppointmentsView: React.FC = () => {
                               app.bookingChannel === 'doctor_follow_up';
 
                             if (isPending && app.bookingChannel === 'online' && !isFollowUp) {
+                              if (app.paymentProofUrl) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSearchParams((prev) => {
+                                        const next = new URLSearchParams(prev);
+                                        next.set('tab', 'stuck-payments');
+                                        return next;
+                                      })
+                                    }
+                                    className="w-[130px] h-8 px-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all shadow-2xs border-none cursor-pointer"
+                                    title="Bệnh nhân đã gửi ảnh chứng từ chuyển khoản QR tĩnh — bấm để duyệt ở tab Thanh toán kẹt"
+                                  >
+                                    <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Duyệt chứng từ</span>
+                                  </button>
+                                );
+                              }
                               return (
                                 <span
                                   className="w-[130px] h-8 px-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center justify-center"
