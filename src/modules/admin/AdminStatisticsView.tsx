@@ -183,7 +183,7 @@ export const AdminStatisticsView: React.FC = () => {
   const triageDone = dashboard?.triageQueue?.done || 0;
 
   const doctorQueueActive = (dashboard?.doctorQueue || [])
-    .filter((d) => d.status === 'waiting' || d.status === 'called' || d.status === 'in_progress')
+    .filter((d) => d.status === 'waiting' || d.status === 'called' || d.status === 'in_progress' || d.status === 'paused')
     .reduce((sum, d) => sum + d.count, 0);
   const doctorEncounterActive =
     (dashboard?.encountersByStatus?.waiting_for_doctor || 0) +

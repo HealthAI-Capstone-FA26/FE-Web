@@ -185,5 +185,10 @@ export const clinicalExamService = {
       }
     );
   },
+
+  // 6. POST /api/v1/doctor-examination/encounters/:encounterId/pause (tiếp tục lại bằng startExamination)
+  async pauseExamination(encounterId: string): Promise<void> {
+    await apiFetch(`/doctor-examination/encounters/${encounterId}/pause`, { method: 'POST' });
+  },
 };
 

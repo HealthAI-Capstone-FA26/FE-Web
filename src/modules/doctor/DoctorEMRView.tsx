@@ -4,7 +4,7 @@ import { User, Stethoscope, ArrowLeft, CheckCircle2, AlertTriangle, AlertCircle,
 import { Modal } from '../../components/common/Modal';
 import { Mascot } from 'page-mascot';
 import {
-  encounterService,
+  encounterService, isExamPaused,
   type EncounterItem,
   type NursePatientRow,
 } from '../../services/encounter/encounter.service';
@@ -781,6 +781,53 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     setTimeout(() => setEmrToast(null), 4500);
   };
 
+  // Cập nhật trạng thái tạm dừng / đang khám ở cả chi tiết, danh sách và cache
+  const applyQueueStatus = (encounterId: string, queueStatus: 'in_progress' | 'paused') => {
+    const patch = (e: EncounterItem): EncounterItem =>
+      e.encounterId === encounterId
+        ? { ...e, status: 'in_progress', doctorQueueEntry: { ...e.doctorQueueEntry, status: queueStatus } }
+        : e;
+    setSelectedEncounterDetail((prev) => (prev ? patch(prev) : null));
+    setApiEncounters((prev) => {
+      globalApiEncounters = prev.map(patch);
+      return globalApiEncounters;
+    });
+    const cached = encounterCacheRef.current[encounterId];
+    if (cached?.encounterDetail) cached.encounterDetail = patch(cached.encounterDetail);
+  };
+
+  const [isPausingConsultation, setIsPausingConsultation] = useState<boolean>(false);
+
+  const handlePauseConsultation = async () => {
+    const encId = currentPatient?.encounterId;
+    if (!encId) return;
+    setIsPausingConsultation(true);
+    try {
+      await clinicalExamService.pauseExamination(encId);
+      // Giữ lại nội dung đang nhập dở khi bác sĩ chuyển sang bệnh nhân khác
+      encounterCacheRef.current[encId] = {
+        ...encounterCacheRef.current[encId],
+        clinicalExam: {
+          ...encounterCacheRef.current[encId]?.clinicalExam,
+          patientPosition,
+          inspectionFindings,
+          palpationFindings,
+          percussionFindings,
+          auscultationFindings,
+          examinationFindings: auscultationFindings,
+          clinicalNotes,
+          preliminaryDiag,
+        },
+      };
+      applyQueueStatus(encId, 'paused');
+      showEmrToast('Đã tạm dừng khám. Bạn có thể bắt đầu khám bệnh nhân khác.', 'success');
+    } catch (err: any) {
+      showEmrToast(err?.message || 'Không thể tạm dừng ca khám.', 'error');
+    } finally {
+      setIsPausingConsultation(false);
+    }
+  };
+
   // Bác sĩ bấm nút bắt đầu phiên khám (gọi POST /doctor-examination/encounters/:encounterId/start — Backend tự đồng bộ Appointment sang in_progress)
   const handleStartConsultation = async () => {
     const encId = currentPatient?.encounterId || selectedEncounterDetail?.encounterId;
@@ -813,6 +860,8 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
           setCurrentAppointment(updatedAppt);
         }
       }
+
+      if (encId) applyQueueStatus(encId, 'in_progress');
 
       // Cập nhật selectedEncounterDetail sang in_progress
       setSelectedEncounterDetail((prev) => (prev ? { ...prev, status: 'in_progress' } : null));
@@ -1164,7 +1213,10 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
     activeEncounterStatus === 'arrived' ||
     activeEncounterStatus === 'registered';
   const isWaitingForDoctorStart = activeEncounterStatus === 'waiting_for_doctor';
-  const isLockedBeforeExamStart = isWaitingForVitals || isWaitingForDoctorStart;
+  const isCurrentExamPaused = isExamPaused(
+    verifiedEncounterDetail || apiEncounters.find((e) => e.encounterId === activeEncounterId)
+  );
+  const isLockedBeforeExamStart = isWaitingForVitals || isWaitingForDoctorStart || isCurrentExamPaused;
   const cachedExamForActive = activeEncounterId
     ? encounterCacheRef.current[activeEncounterId]?.clinicalExam
     : undefined;
@@ -1481,6 +1533,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
               currentAppointment={currentAppointment}
               isStartingAppointment={isStartingAppointment}
               onStartConsultation={handleStartConsultation}
+              isExamPaused={isCurrentExamPaused}
+              isPausingConsultation={isPausingConsultation}
+              onPauseConsultation={handlePauseConsultation}
               onRefreshEncounter={() => handleSelectPatientId(selectedPatientId, true)}
               onNavigateToDiagnosis={() => navigateTab('icd10-diagnosis')}
               onNavigateToPrescription={() => navigateTab('prescription')}
@@ -1647,9 +1702,11 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       readOnlyLabel={
                         activeEncounterStatus === 'arrived'
                           ? 'Chờ hoàn tất tiếp nhận'
-                          : isWaitingForDoctorStart
-                            ? 'Chờ bắt đầu khám'
-                            : 'Chờ đo sinh hiệu'
+                          : isCurrentExamPaused
+                            ? 'Đang tạm dừng'
+                            : isWaitingForDoctorStart
+                              ? 'Chờ bắt đầu khám'
+                              : 'Chờ đo sinh hiệu'
                       }
                       collapsible
                       isCollapsed={!showClinicalExamWhileWaiting}
@@ -1657,8 +1714,10 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       subtitleOverride={
                         activeEncounterStatus === 'arrived'
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
-                          : isWaitingForDoctorStart
-                            ? 'Vui lòng bấm "Bắt đầu khám" ở phần Hồ sơ bệnh nhân bên trái trước khi ghi nhận khám lâm sàng.'
+                          : isCurrentExamPaused
+                            ? 'Ca khám đang tạm dừng. Bấm "Tiếp tục khám" ở phần Hồ sơ bệnh nhân để ghi nhận tiếp.'
+                            : isWaitingForDoctorStart
+                              ? 'Vui lòng bấm "Bắt đầu khám" ở phần Hồ sơ bệnh nhân bên trái trước khi ghi nhận khám lâm sàng.'
                             : 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi mở phiếu khám.'
                       }
                     />
@@ -1729,7 +1788,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       readOnlyLabel={
                         activeEncounterStatus === 'arrived'
                           ? 'Chờ hoàn tất tiếp nhận'
-                          : isWaitingForDoctorStart
+                          : isCurrentExamPaused
+                            ? 'Đang tạm dừng'
+                            : isWaitingForDoctorStart
                             ? 'Chờ bắt đầu khám'
                             : isWaitingForVitals
                               ? 'Chờ đo sinh hiệu'
@@ -1741,7 +1802,9 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
                       subtitleOverride={
                         activeEncounterStatus === 'arrived'
                           ? 'Bệnh nhân chưa hoàn tất thủ tục tiếp nhận tại quầy lễ tân.'
-                          : isWaitingForDoctorStart
+                          : isCurrentExamPaused
+                            ? 'Ca khám đang tạm dừng. Bấm "Tiếp tục khám" trước khi chỉ định cận lâm sàng.'
+                            : isWaitingForDoctorStart
                             ? 'Vui lòng bấm "Bắt đầu khám" ở phần Hồ sơ bệnh nhân bên trái trước khi chỉ định cận lâm sàng.'
                             : isWaitingForVitals
                               ? 'Đang chờ Điều dưỡng đo chỉ số sinh hiệu trước khi chỉ định cận lâm sàng.'

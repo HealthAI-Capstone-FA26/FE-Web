@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../../components/common/Badge';
 import { useWorkspaceRefresh } from '../../components/common/WorkspaceContainer';
-import { encounterService, type EncounterItem } from '../../services/encounter/encounter.service';
+import { encounterService, isExamPaused, type EncounterItem } from '../../services/encounter/encounter.service';
 import { useAuth } from '../../context/AuthContext';
 import type { DoctorDateFilterMode } from './DoctorEMRView';
 
@@ -21,6 +21,7 @@ type PatientQueueFilterKey =
   | 'all'
   | 'waiting'
   | 'in_progress'
+  | 'paused'
   | 'awaiting_diagnostics'
   | 'awaiting_review'
   | 'finished'
@@ -135,7 +136,8 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
     return {
       all: encounters.length,
       waiting: encounters.filter((e) => isWaitingStatus(e.status)).length,
-      in_progress: encounters.filter((e) => e.status === 'in_progress').length,
+      in_progress: encounters.filter((e) => e.status === 'in_progress' && !isExamPaused(e)).length,
+      paused: encounters.filter(isExamPaused).length,
       awaiting_diagnostics: encounters.filter((e) => isAwaitingDiagnosticsStatus(e.status)).length,
       awaiting_review: encounters.filter((e) => e.status === 'awaiting_review').length,
       finished: encounters.filter((e) => e.status === 'finished' || e.status === 'completed').length,
@@ -148,7 +150,9 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
     if (statusFilter === 'waiting') {
       result = result.filter((e) => isWaitingStatus(e.status));
     } else if (statusFilter === 'in_progress') {
-      result = result.filter((e) => e.status === 'in_progress');
+      result = result.filter((e) => e.status === 'in_progress' && !isExamPaused(e));
+    } else if (statusFilter === 'paused') {
+      result = result.filter(isExamPaused);
     } else if (statusFilter === 'awaiting_diagnostics') {
       result = result.filter((e) => isAwaitingDiagnosticsStatus(e.status));
     } else if (statusFilter === 'awaiting_review') {
@@ -208,7 +212,14 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
     }
   };
 
-  const renderStatusBadge = (status?: string) => {
+  const renderStatusBadge = (status?: string, paused = false) => {
+    if (paused) {
+      return (
+        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-600 text-white">
+          Tạm dừng
+        </span>
+      );
+    }
     if (status === 'awaiting_review') {
       return (
         <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-black bg-purple-600 text-white animate-pulse shadow-xs">
@@ -338,6 +349,7 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
               { key: 'all', label: 'Tất cả', count: counts.all, dot: '' },
               { key: 'waiting', label: 'Chờ khám', count: counts.waiting, dot: 'bg-amber-500' },
               { key: 'in_progress', label: 'Đang khám', count: counts.in_progress, dot: 'bg-blue-600' },
+              { key: 'paused', label: 'Tạm dừng', count: counts.paused, dot: 'bg-amber-600' },
               { key: 'awaiting_diagnostics', label: 'Chờ CLS', count: counts.awaiting_diagnostics, dot: 'bg-indigo-500' },
               { key: 'awaiting_review', label: 'Có KQ CLS', count: counts.awaiting_review, dot: 'bg-purple-600' },
               { key: 'finished', label: 'Hoàn tất', count: counts.finished, dot: 'bg-emerald-600' },
@@ -489,7 +501,7 @@ export const DoctorPatientQueueView: React.FC<DoctorPatientQueueViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap text-center">
-                        {renderStatusBadge(enc.status)}
+                        {renderStatusBadge(enc.status, isExamPaused(enc))}
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()}>

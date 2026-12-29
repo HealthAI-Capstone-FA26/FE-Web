@@ -4,6 +4,8 @@ import { Stethoscope, FileText, Calendar, ArrowLeft } from 'lucide-react';
 import { WorkspaceContainer, type WorkspaceTab } from '../../components/common/WorkspaceContainer';
 import { Modal } from '../../components/common/Modal';
 import { ZaloBotQrPanel } from '../../components/common/ZaloBotQrPanel';
+import { ActiveExamBanner } from './components/ActiveExamBanner';
+import type { EncounterItem } from '../../services/encounter/encounter.service';
 import { DoctorPatientQueueView } from './DoctorPatientQueueView';
 import { DoctorEMRView, type DoctorDateFilterMode } from './DoctorEMRView';
 import { DoctorDiagnosisContainerView } from './DoctorDiagnosisContainerView';
@@ -166,6 +168,22 @@ export const DoctorWorkspaceView: React.FC = () => {
     [handleNavigateTab]
   );
 
+  // Mở ca từ khung "đang khám / tạm dừng": đưa bộ lọc về đúng ngày của ca đó,
+  // nếu không màn khám không tìm thấy ca và hiển thị bệnh nhân đầu danh sách.
+  const handleOpenSession = useCallback(
+    (encounter: EncounterItem) => {
+      const arrivedDate = encounter.arrivedAt.slice(0, 10);
+      if (arrivedDate === toDateStr(new Date())) {
+        setDateFilterMode('today');
+      } else {
+        setCustomDate(arrivedDate);
+        setDateFilterMode('custom');
+      }
+      handleSelectPatient(encounter.encounterId);
+    },
+    [handleSelectPatient]
+  );
+
   const activeTabParam = searchParams.get('tab');
   const isExamWorkspaceActive =
     activeTabParam === 'emr-ai' ||
@@ -287,6 +305,7 @@ export const DoctorWorkspaceView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-end gap-2">
           {dateFilterAction}
         </div>
+        <ActiveExamBanner onOpen={handleOpenSession} />
         <DoctorPatientQueueView
           dateFilterMode={dateFilterMode}
           customDate={customDate}
