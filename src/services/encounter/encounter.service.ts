@@ -91,7 +91,12 @@ export interface EncounterItem {
     signedAt: string;
     expiresAt: string;
   }>;
+  doctorQueueEntry?: { status: string } | null;
 }
+
+/** Ca đã bắt đầu khám nhưng bác sĩ đang tạm dừng (Encounter vẫn 'in_progress'). */
+export const isExamPaused = (e?: Pick<EncounterItem, 'status' | 'doctorQueueEntry'> | null): boolean =>
+  e?.status === 'in_progress' && e.doctorQueueEntry?.status === 'paused';
 
 export interface ParsedVitals {
   pulse?: number;

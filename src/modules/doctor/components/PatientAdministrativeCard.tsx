@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   User, ShieldAlert, Heart, Thermometer, Activity,
-  AlertTriangle, Loader2, PlayCircle, CheckCircle2, RefreshCw,
+  AlertTriangle, Loader2, PlayCircle, PauseCircle, CheckCircle2, RefreshCw,
   History, ChevronDown, ChevronUp, Calendar, Stethoscope,
   ArrowRight, X, BadgeCheck
 } from 'lucide-react';
@@ -29,6 +29,9 @@ interface PatientAdministrativeCardProps {
   currentAppointment?: AppointmentItem | null;
   isStartingAppointment?: boolean;
   onStartConsultation?: () => void;
+  isExamPaused?: boolean;
+  isPausingConsultation?: boolean;
+  onPauseConsultation?: () => void;
   onRefreshEncounter?: () => void;
   onOpenAllergy?: () => void;
   onOpenMedicalHistory?: () => void;
@@ -59,6 +62,9 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
   currentAppointment,
   isStartingAppointment,
   onStartConsultation,
+  isExamPaused,
+  isPausingConsultation,
+  onPauseConsultation,
   onRefreshEncounter,
   onOpenAllergy,
   onOpenMedicalHistory,
@@ -364,12 +370,39 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
                 </button>
               )}
             </>
+          ) : isExamPaused ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                <span>Đang tạm dừng</span>
+              </span>
+              <button
+                type="button"
+                onClick={onStartConsultation}
+                disabled={isStartingAppointment}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {isStartingAppointment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
+                <span>Tiếp tục khám</span>
+              </button>
+            </>
           ) : (safeEncounterDetail?.status
               ? safeEncounterDetail.status === 'in_progress'
               : currentAppointment?.status === 'in_progress') ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>Đang khám</span>
+              {safeEncounterDetail?.status === 'in_progress' && onPauseConsultation && (
+                <button
+                  type="button"
+                  onClick={onPauseConsultation}
+                  disabled={isPausingConsultation}
+                  className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-50"
+                >
+                  {isPausingConsultation ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PauseCircle className="w-3.5 h-3.5" />}
+                  <span>Tạm dừng khám</span>
+                </button>
+              )}
             </span>
           ) : (safeEncounterDetail?.status
               ? safeEncounterDetail.status === 'finished'
