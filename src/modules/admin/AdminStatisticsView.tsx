@@ -68,10 +68,15 @@ const ENCOUNTER_STATUS_LABELS: Record<string, { label: string; color: string }> 
 };
 
 const MODALITY_LABELS: Record<string, string> = {
+  blood_test: 'Xét nghiệm máu',
+  ecg: 'Điện tâm đồ (ECG)',
+  xray: 'Chụp X-Quang ngực',
+  echo: 'Siêu âm tim',
+  ultrasound: 'Siêu âm',
   ECG: 'Điện tâm đồ (ECG)',
   LAB: 'Xét nghiệm sinh hóa / huyết học',
   XRAY: 'Chụp X-Quang ngực',
-  ECHO: 'Siêu âm tim (Echocardiography)',
+  ECHO: 'Siêu âm tim',
   ULTRASOUND: 'Siêu âm',
 };
 
@@ -196,6 +201,14 @@ export const AdminStatisticsView: React.FC = () => {
   const doctorDoneCount = Math.max(doctorQueueDone, dashboard?.encountersByStatus?.finished || 0);
 
   const labActiveCount = (dashboard?.diagnosticBacklog || []).reduce((sum, t) => sum + t.count, 0);
+  const labBacklogByStatus = (dashboard?.diagnosticBacklog || []).reduce<Record<string, number>>(
+    (acc, t) => {
+      acc[t.status] = (acc[t.status] || 0) + t.count;
+      return acc;
+    },
+    {}
+  );
+  const doctorAwaitingReviewToday = dashboard?.encountersByStatus?.awaiting_review || 0;
 
   // Max daily count để vẽ biểu đồ cột
   const maxDailyVolume = Math.max(
@@ -338,7 +351,7 @@ export const AdminStatisticsView: React.FC = () => {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           {/* Chặng 1: Quầy Tiếp Tân */}
           <div className="bg-white/10 backdrop-blur-xs border border-white/15 rounded-xl p-4 space-y-2">
             <div className="flex items-center justify-between">
@@ -381,36 +394,69 @@ export const AdminStatisticsView: React.FC = () => {
               <span className="text-xs font-bold text-cyan-200">3. Phòng Khám Bác Sĩ</span>
               <Stethoscope className="w-4 h-4 text-cyan-300" />
             </div>
-            <div className="flex items-baseline justify-between pt-1">
+            <div className="flex items-baseline justify-between pt-1 gap-2">
               <div>
                 <div className="text-2xl font-black text-white">{doctorWaitingCount}</div>
                 <div className="text-[11px] text-blue-200/80">Chờ / Đang khám</div>
               </div>
-              <div className="text-right">
-                <div className="text-sm font-extrabold text-emerald-300">{doctorDoneCount}</div>
-                <div className="text-[10px] text-blue-200/70">Đã khám xong</div>
+              <div className="flex items-baseline gap-4 text-right">
+                <div>
+                  <div className="text-sm font-extrabold text-amber-300">{doctorAwaitingReviewToday}</div>
+                  <div className="text-[10px] text-blue-200/70">Chờ đọc KQ</div>
+                </div>
+                <div>
+                  <div className="text-sm font-extrabold text-emerald-300">{doctorDoneCount}</div>
+                  <div className="text-[10px] text-blue-200/70">Đã khám xong</div>
+                </div>
               </div>
             </div>
           </div>
+        </div>
+      </div>
 
-          {/* Chặng 4: Cận Lâm Sàng & ECG */}
-          <div className="bg-white/10 backdrop-blur-xs border border-white/15 rounded-xl p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-purple-200">4. Cận Lâm Sàng / ECG</span>
-              <FlaskConical className="w-4 h-4 text-purple-300" />
+      {/* 2B. TỒN ĐỌNG CẬN LÂM SÀNG TOÀN HỆ THỐNG (Tách riêng khỏi luồng hôm nay vì tính xuyên ngày) */}
+      <div className="bg-white rounded-2xl border border-purple-200/80 p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 border border-purple-100 flex items-center justify-center shrink-0">
+            <FlaskConical className="w-5 h-5" />
+          </div>
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-black text-slate-900">
+                Tồn Đọng Cận Lâm Sàng / Phòng Lab
+              </h3>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-50 text-purple-700 border border-purple-200">
+                Toàn hệ thống • Không giới hạn ngày
+              </span>
             </div>
-            <div className="flex items-baseline justify-between pt-1">
-              <div>
-                <div className="text-2xl font-black text-white">{labActiveCount}</div>
-                <div className="text-[11px] text-blue-200/80">Chỉ định đang chờ / xử lý</div>
-              </div>
-              <div className="text-right">
-                <div className="text-sm font-extrabold text-amber-300">
-                  {dashboard?.encountersByStatus?.awaiting_review || 0}
-                </div>
-                <div className="text-[10px] text-blue-200/70">Ca chờ BS đọc KQ</div>
-              </div>
-            </div>
+            <p className="text-xs text-slate-500">
+              Tổng hợp toàn bộ chỉ định xét nghiệm / chẩn đoán hình ảnh chưa hoàn tất tính đến hiện tại (bao gồm các ca tồn từ ngày trước)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
+          <div className="flex items-baseline gap-1.5 px-3.5 py-2 rounded-xl bg-purple-50 border border-purple-200/80">
+            <span className="text-2xl font-black text-purple-700">{labActiveCount}</span>
+            <span className="text-xs font-bold text-purple-600">chỉ định đang mở</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80">
+              Chờ thực hiện: {labBacklogByStatus.ready || 0}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/80">
+              Đang xử lý: {labBacklogByStatus.in_progress || 0}
+            </span>
+            {(labBacklogByStatus.payment_pending || 0) > 0 && (
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">
+                Chờ thanh toán: {labBacklogByStatus.payment_pending}
+              </span>
+            )}
+            {(labBacklogByStatus.on_hold || 0) > 0 && (
+              <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">
+                Tạm dừng: {labBacklogByStatus.on_hold}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -458,7 +504,10 @@ export const AdminStatisticsView: React.FC = () => {
           <div className="text-xs text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
             <span>Khám mới / Tái khám:</span>
             <span className="font-bold text-slate-800">
-              {(overview?.appointments.byType?.new || 0) + (overview?.appointments.byType?.new_visit || 0)} / {overview?.appointments.byType?.follow_up || 0}
+              {(overview?.appointments.byType?.initial || 0) +
+                (overview?.appointments.byType?.new || 0) +
+                (overview?.appointments.byType?.new_visit || 0)}{' '}
+              / {overview?.appointments.byType?.follow_up || 0}
             </span>
           </div>
         </div>
@@ -503,7 +552,7 @@ export const AdminStatisticsView: React.FC = () => {
           <div className="text-xs text-slate-500 flex items-center justify-between pt-1 border-t border-slate-100">
             <span>Điện tâm đồ (ECG):</span>
             <span className="font-bold text-slate-800">
-              {overview?.diagnostics.byModality?.ECG || 0} ca
+              {(overview?.diagnostics.byModality?.ecg || 0) + (overview?.diagnostics.byModality?.ECG || 0)} ca
             </span>
           </div>
         </div>
@@ -586,23 +635,30 @@ export const AdminStatisticsView: React.FC = () => {
               </span>
             </div>
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-              <span className="text-[10px] text-slate-400 font-bold uppercase block">Khám Dịch vụ / Thường</span>
+              <span className="text-[10px] text-slate-400 font-bold uppercase block">Đã tiếp nhận khám</span>
               <span className="text-sm font-black text-slate-800">
-                {overview?.encounters.byPatientType?.standard ||
-                  overview?.encounters.byPatientType?.regular ||
-                  overview?.encounters.total ||
-                  0}{' '}
-                ca
+                {overview?.encounters.total || 0} ca
               </span>
             </div>
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-              <span className="text-[10px] text-slate-400 font-bold uppercase block">Cấp cứu / Ưu tiên</span>
-              <span className="text-sm font-black text-rose-600">
-                {(overview?.encounters.byPatientType?.emergency || 0) +
-                  (overview?.encounters.byPatientType?.vip || 0) +
-                  (overview?.encounters.byPatientType?.elderly || 0)}{' '}
-                ca
-              </span>
+              <span className="text-[10px] text-slate-400 font-bold uppercase block">Lịch hẹn hủy / Vắng mặt</span>
+              {(() => {
+                const cancelledCount = overview?.appointments.byStatus?.cancelled || 0;
+                const noShowCount = overview?.appointments.byStatus?.no_show || 0;
+                const totalMissed = cancelledCount + noShowCount;
+                return (
+                  <div className="flex items-baseline gap-1.5 flex-wrap">
+                    <span className="text-sm font-black text-rose-600">
+                      {totalMissed} lịch
+                    </span>
+                    {totalMissed > 0 && (
+                      <span className="text-[10px] font-medium text-slate-500">
+                        ({cancelledCount} hủy • {noShowCount} vắng)
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -671,7 +727,7 @@ export const AdminStatisticsView: React.FC = () => {
                     className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-purple-50/60 border border-purple-100"
                   >
                     <span className="font-semibold text-slate-700">
-                      {MODALITY_LABELS[mod] || mod}
+                      {MODALITY_LABELS[mod] || MODALITY_LABELS[mod.toLowerCase()] || mod}
                     </span>
                     <span className="font-black text-purple-700">{count} ca</span>
                   </div>
