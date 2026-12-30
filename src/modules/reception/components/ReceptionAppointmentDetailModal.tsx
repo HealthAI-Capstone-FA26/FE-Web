@@ -186,29 +186,25 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
         : null;
 
   // Format date helper
-  const formatDateVN = (dateStr?: string) => {
+  const formatDateVN = (dateStr?: string, includeWeekday = true) => {
     if (!dateStr) return '---';
+    const options: Intl.DateTimeFormatOptions = {
+      ...(includeWeekday ? { weekday: 'long' } : {}),
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    };
     if (typeof dateStr === 'string' && dateStr.includes('-')) {
       const cleanDate = dateStr.slice(0, 10);
       const [y, m, d] = cleanDate.split('-');
       if (y && m && d && y.length === 4) {
         const localDate = new Date(Number(y), Number(m) - 1, Number(d));
-        return localDate.toLocaleDateString('vi-VN', {
-          weekday: 'long',
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-        });
+        return localDate.toLocaleDateString('vi-VN', options);
       }
     }
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString('vi-VN', {
-      weekday: 'long',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    });
+    return d.toLocaleDateString('vi-VN', options);
   };
 
   const formatSingleTime = (timeStr?: string): string => {
@@ -449,7 +445,7 @@ export const ReceptionAppointmentDetailModal: React.FC<ReceptionAppointmentDetai
                 <div>
                   <span className="text-slate-400 font-medium block">Ngày sinh:</span>
                   <span className="font-semibold text-slate-800">
-                    {appointment.patient?.dateOfBirth ? formatDateVN(appointment.patient.dateOfBirth) : '---'}
+                    {appointment.patient?.dateOfBirth ? formatDateVN(appointment.patient.dateOfBirth, false) : '---'}
                   </span>
                 </div>
                 <div>

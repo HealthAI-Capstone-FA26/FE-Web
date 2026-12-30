@@ -352,103 +352,141 @@ export const PatientAdministrativeCard: React.FC<PatientAdministrativeCardProps>
 
         {/* Action Button: Bắt đầu khám / Trạng thái phiên khám / Điều hướng */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {safeEncounterDetail?.status === 'awaiting_review' ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs font-bold animate-pulse">
-                <span className="w-2 h-2 rounded-full bg-purple-600" />
-                <span>Đã có KQ CLS</span>
-              </span>
-              {onNavigateToDiagnosis && (
-                <button
-                  type="button"
-                  onClick={onNavigateToDiagnosis}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-98 text-white text-xs font-extrabold shadow-xs transition-all cursor-pointer"
-                  title="Xem kết quả cận lâm sàng và kết luận chẩn đoán tại Tab 2"
-                >
-                  <span>Xem KQ CLS & Kết luận</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </>
-          ) : isExamPaused ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                <span>Đang tạm dừng</span>
-              </span>
+          {(() => {
+            const resolvedStatus = safeEncounterDetail?.status || currentPatient?.status;
+
+            if (resolvedStatus === 'awaiting_review') {
+              return (
+                <>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-900 text-xs font-bold animate-pulse">
+                    <span className="w-2 h-2 rounded-full bg-purple-600" />
+                    <span>Đã có KQ CLS</span>
+                  </span>
+                  {onNavigateToDiagnosis && (
+                    <button
+                      type="button"
+                      onClick={onNavigateToDiagnosis}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 active:scale-98 text-white text-xs font-extrabold shadow-xs transition-all cursor-pointer"
+                      title="Xem kết quả cận lâm sàng và kết luận chẩn đoán tại Tab 2"
+                    >
+                      <span>Xem KQ CLS & Kết luận</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </>
+              );
+            }
+
+            if (resolvedStatus === 'awaiting_diagnostics') {
+              return (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+                  <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                  <span>Chờ làm CLS</span>
+                </span>
+              );
+            }
+
+            if (resolvedStatus === 'diagnostics_in_progress') {
+              return (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow-xs">
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                  <span>Đang làm CLS</span>
+                </span>
+              );
+            }
+
+            if (resolvedStatus === 'cancelled') {
+              return (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                  <span>Đã hủy</span>
+                </span>
+              );
+            }
+
+            if (isExamPaused) {
+              return (
+                <>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span>Đang tạm dừng</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onStartConsultation}
+                    disabled={isStartingAppointment}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {isStartingAppointment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
+                    <span>Tiếp tục khám</span>
+                  </button>
+                </>
+              );
+            }
+
+            if (resolvedStatus ? resolvedStatus === 'in_progress' : currentAppointment?.status === 'in_progress') {
+              return (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Đang khám</span>
+                  {safeEncounterDetail?.status === 'in_progress' && onPauseConsultation && (
+                    <button
+                      type="button"
+                      onClick={onPauseConsultation}
+                      disabled={isPausingConsultation}
+                      className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {isPausingConsultation ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PauseCircle className="w-3.5 h-3.5" />}
+                      <span>Tạm dừng khám</span>
+                    </button>
+                  )}
+                </span>
+              );
+            }
+
+            if (resolvedStatus ? resolvedStatus === 'finished' || resolvedStatus === 'completed' : currentAppointment?.status === 'completed') {
+              return (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Đã hoàn tất khám</span>
+                </span>
+              );
+            }
+
+            if (!onStartConsultation) return null;
+
+            const isPreDoctorStatus = resolvedStatus === 'arrived' || resolvedStatus === 'registered';
+            const isMissingIds =
+              !safeEncounterDetail?.encounterId &&
+              !currentPatient?.encounterId &&
+              !safeEncounterDetail?.appointmentId &&
+              !currentAppointment?.appointmentId;
+
+            return (
               <button
                 type="button"
                 onClick={onStartConsultation}
-                disabled={isStartingAppointment}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                disabled={isStartingAppointment || isMissingIds || isPreDoctorStatus}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-98 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                title={
+                  isPreDoctorStatus
+                    ? 'Bệnh nhân cần được Điều dưỡng đo chỉ số sinh hiệu trước khi bác sĩ bắt đầu khám'
+                    : 'Bác sĩ bắt đầu phiên khám lâm sàng (POST /doctor-examination/encounters/:id/start)'
+                }
               >
-                {isStartingAppointment ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlayCircle className="w-3.5 h-3.5" />}
-                <span>Tiếp tục khám</span>
+                {isStartingAppointment ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang kết nối...</span>
+                  </>
+                ) : (
+                  <>
+                    <PlayCircle className="w-3.5 h-3.5" />
+                    <span>Bắt đầu khám</span>
+                  </>
+                )}
               </button>
-            </>
-          ) : (safeEncounterDetail?.status
-              ? safeEncounterDetail.status === 'in_progress'
-              : currentAppointment?.status === 'in_progress') ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Đang khám</span>
-              {safeEncounterDetail?.status === 'in_progress' && onPauseConsultation && (
-                <button
-                  type="button"
-                  onClick={onPauseConsultation}
-                  disabled={isPausingConsultation}
-                  className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white cursor-pointer disabled:opacity-50"
-                >
-                  {isPausingConsultation ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PauseCircle className="w-3.5 h-3.5" />}
-                  <span>Tạm dừng khám</span>
-                </button>
-              )}
-            </span>
-          ) : (safeEncounterDetail?.status
-              ? safeEncounterDetail.status === 'finished'
-              : currentAppointment?.status === 'completed') ? (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold">
-              <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Đã hoàn tất khám</span>
-            </span>
-          ) : onStartConsultation ? (
-            (() => {
-              const currentEncounterStatus = safeEncounterDetail?.status || currentPatient?.status;
-              const isPreDoctorStatus =
-                currentEncounterStatus === 'arrived' || currentEncounterStatus === 'registered';
-              const isMissingIds =
-                !safeEncounterDetail?.encounterId &&
-                !currentPatient?.encounterId &&
-                !safeEncounterDetail?.appointmentId &&
-                !currentAppointment?.appointmentId;
-
-              return (
-                <button
-                  type="button"
-                  onClick={onStartConsultation}
-                  disabled={isStartingAppointment || isMissingIds || isPreDoctorStatus}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-98 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  title={
-                    isPreDoctorStatus
-                      ? 'Bệnh nhân cần được Điều dưỡng đo chỉ số sinh hiệu trước khi bác sĩ bắt đầu khám'
-                      : 'Bác sĩ bắt đầu phiên khám lâm sàng (POST /doctor-examination/encounters/:id/start)'
-                  }
-                >
-                  {isStartingAppointment ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Đang kết nối...</span>
-                    </>
-                  ) : (
-                    <>
-                      <PlayCircle className="w-3.5 h-3.5" />
-                      <span>Bắt đầu khám</span>
-                    </>
-                  )}
-                </button>
-              );
-            })()
-          ) : null}
+            );
+          })()}
         </div>
 
       </div>
