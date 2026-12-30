@@ -96,41 +96,41 @@ export const PatientPortalAppointmentsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-4 sm:space-y-6 max-w-5xl mx-auto pb-24 sm:pb-6">
       {/* HEADER WITH TABS */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 sm:gap-4">
         <div>
-          <h2 className="text-xl font-black text-slate-900 flex items-center gap-2.5">
-            <CalendarCheck className="w-6 h-6 text-blue-600" />
-            <span>Đăng Ký & Quản Lý Lịch Hẹn Khám</span>
+          <h2 className="text-base sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+            <CalendarCheck className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600 shrink-0" />
+            <span>Đăng Ký &amp; Quản Lý Lịch Hẹn</span>
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-[11px] sm:text-xs text-slate-500 mt-1 leading-relaxed">
             Đặt lịch khám trực tuyến theo chuyên khoa/bác sĩ và xuất trình mã QR check-in tại viện.
           </p>
         </div>
 
         {/* Tab Buttons */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl border border-slate-200 w-full sm:w-auto">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl border border-slate-200 w-full sm:w-auto">
           <button
             onClick={() => setActiveTab('my-appointments')}
-            className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'my-appointments'
                 ? 'bg-white text-blue-700 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Clock className="w-3.5 h-3.5" />
+            <Clock className="w-3.5 h-3.5 shrink-0" />
             <span>Lịch hẹn của tôi ({appointments.length})</span>
           </button>
           <button
             onClick={() => setActiveTab('booking')}
-            className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+            className={`flex-1 sm:flex-initial px-2.5 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
               activeTab === 'booking'
                 ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <PlusCircle className="w-3.5 h-3.5" />
+            <PlusCircle className="w-3.5 h-3.5 shrink-0" />
             <span>Đăng ký khám mới</span>
           </button>
         </div>
@@ -172,15 +172,6 @@ export const PatientPortalAppointmentsView: React.FC = () => {
                 </span>
               </div>
             )}
-
-            <button
-              onClick={() => fetchAppointments(true)}
-              disabled={loading}
-              className="text-xs font-bold text-slate-600 hover:text-blue-600 p-2 rounded-xl hover:bg-slate-50 transition-colors flex items-center gap-1.5 self-end sm:self-auto"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-              <span>Làm mới</span>
-            </button>
           </div>
 
           {errorMsg && (

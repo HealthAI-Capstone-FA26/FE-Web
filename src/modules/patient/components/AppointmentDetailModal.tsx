@@ -18,7 +18,9 @@ import {
   History,
   HeartPulse,
   ClipboardList,
-  Info
+  Info,
+  ExternalLink,
+  Paperclip
 } from 'lucide-react';
 import { Badge } from '../../../components/common/Badge';
 import {
@@ -37,6 +39,7 @@ import {
   type TreatmentConsultationItem,
 } from '../../../services/doctor/post-test-consultation.service';
 import { formatTicketCode, getQueueStatusLabel, getLocalDateString, isSlotPassed } from '../../../utils/booking.utils';
+import { resolveAttachmentUrl } from '../../../services/lab/lab-result.service';
 
 interface AppointmentDetailModalProps {
   appointmentId: string;
@@ -744,6 +747,36 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                                         })}
                                       </div>
                                     )}
+                                    {Array.isArray(res?.attachments) && res.attachments.length > 0 && (() => {
+                                      const validAttachments = res.attachments
+                                        .map((att: any) => ({
+                                          ...att,
+                                          resolvedUrl: att.accessUrl || (att.fileUrl ? resolveAttachmentUrl(att.fileUrl) : ''),
+                                        }))
+                                        .filter((att: any) => Boolean(att.resolvedUrl));
+                                      if (validAttachments.length === 0) return null;
+                                      return (
+                                        <div className="flex flex-wrap gap-1.5 pt-1.5">
+                                          {validAttachments.map((att: any, idx: number) => (
+                                            <a
+                                              key={att.attachmentId || idx}
+                                              href={att.resolvedUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold transition-colors"
+                                            >
+                                              <Paperclip className="w-3 h-3 shrink-0" />
+                                              <span>
+                                                {validAttachments.length === 1
+                                                  ? 'Xem tệp kết quả đính kèm'
+                                                  : att.description || `Xem tệp đính kèm #${idx + 1}`}
+                                              </span>
+                                              <ExternalLink className="w-3 h-3 shrink-0 opacity-75" />
+                                            </a>
+                                          ))}
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 );
                               })}

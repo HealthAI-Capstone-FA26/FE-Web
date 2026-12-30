@@ -146,14 +146,14 @@ export const PatientProfilesView: React.FC = () => {
         <div className="relative z-10">
           <h2
             data-xmas="banner-title"
-            className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2.5"
+            className="text-base sm:text-xl font-bold text-slate-900 flex items-center gap-2"
           >
-            <div data-xmas="banner-icon" className="p-2 rounded-xl bg-blue-50 text-blue-700">
-              <User className="w-5 h-5" />
+            <div data-xmas="banner-icon" className="p-1.5 sm:p-2 rounded-xl bg-blue-50 text-blue-700 shrink-0">
+              <User className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <span>Hồ Sơ Y Tế Cá Nhân</span>
           </h2>
-          <p data-xmas="banner-subtitle" className="text-xs text-slate-500 mt-1">
+          <p data-xmas="banner-subtitle" className="text-[11px] sm:text-xs text-slate-500 mt-1 leading-relaxed">
             Quản lý thông tin định danh và hồ sơ hành chính gắn với tài khoản của bạn tại Phòng Khám Tim Mạch.
           </p>
         </div>
