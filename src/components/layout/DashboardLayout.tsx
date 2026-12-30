@@ -502,37 +502,32 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar for PATIENT role (Bám đáy chuẩn mobile, không che nội dung) */}
+      {/* Mobile Bottom Navigation Bar for PATIENT role (Bám đáy chuẩn mobile, gọn nhẹ) */}
       {currentRole === 'PATIENT' && (
-        <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 backdrop-blur-xl border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] px-3 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))]">
+        <div className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 backdrop-blur-xl border-t border-slate-200/80 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] px-2 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))]">
           <nav className="max-w-md mx-auto flex items-center justify-between gap-1">
             <NavLink
               to="/benh-nhan/ho-so"
               onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
-                `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
-                } ${isActive ? 'text-blue-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 font-medium'
+                `group relative flex-1 flex flex-col items-center justify-center rounded-xl transition-all duration-200 active:scale-95 focus:outline-none py-0.5 px-1 ${isActive ? 'text-blue-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 font-medium'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
                   <div
-                    className={`rounded-xl transition-all duration-200 ${isBottomNavCompact ? 'p-1' : 'p-1.5'
-                      } ${isActive ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30 -translate-y-0.5' : 'bg-transparent text-slate-500 group-hover:text-slate-800'
+                    className={`rounded-lg transition-all duration-200 p-1 ${isActive ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/30' : 'bg-transparent text-slate-500 group-hover:text-slate-800'
                       }`}
                   >
-                    <User className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
+                    <User className="w-3.5 h-3.5 transition-all" />
                   </div>
-                  <span className={`text-[10px] tracking-tight transition-all duration-200 overflow-hidden ${isBottomNavCompact
-                    ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                    : 'max-h-4 opacity-100 mt-0.5'
-                    } ${isActive ? 'text-blue-700 font-black' : 'text-slate-500'}`}>
+                  <span className={`text-[10px] leading-tight tracking-tight transition-all duration-200 overflow-hidden ${isBottomNavCompact
+                    ? 'max-h-0 opacity-0 pointer-events-none'
+                    : 'max-h-3.5 opacity-100 mt-0.5'
+                    } ${isActive ? 'text-blue-700 font-bold' : 'text-slate-500'}`}>
                     Hồ sơ
                   </span>
-                  {isActive && !isBottomNavCompact && (
-                    <span className="w-1 h-1 rounded-full bg-blue-600 mt-0.5 animate-pulse" />
-                  )}
                 </>
               )}
             </NavLink>
@@ -541,9 +536,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               to="/benh-nhan/ho-so-y-te"
               onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
-                `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${
-                  isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
-                } ${
+                `group relative flex-1 flex flex-col items-center justify-center rounded-xl transition-all duration-200 active:scale-95 focus:outline-none py-0.5 px-1 ${
                   isActive ? 'text-blue-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 font-medium'
                 }`
               }
@@ -551,24 +544,19 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               {({ isActive }) => (
                 <>
                   <div
-                    className={`rounded-xl transition-all duration-200 ${
-                      isBottomNavCompact ? 'p-1' : 'p-1.5'
-                    } ${
-                      isActive ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30 -translate-y-0.5' : 'bg-transparent text-slate-500 group-hover:text-slate-800'
+                    className={`rounded-lg transition-all duration-200 p-1 ${
+                      isActive ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/30' : 'bg-transparent text-slate-500 group-hover:text-slate-800'
                     }`}
                   >
-                    <FileText className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
+                    <FileText className="w-3.5 h-3.5 transition-all" />
                   </div>
-                  <span className={`text-[10px] tracking-tight transition-all duration-200 overflow-hidden ${
+                  <span className={`text-[10px] leading-tight tracking-tight transition-all duration-200 overflow-hidden ${
                     isBottomNavCompact
-                      ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                      : 'max-h-4 opacity-100 mt-0.5'
-                  } ${isActive ? 'text-blue-700 font-black' : 'text-slate-500'}`}>
+                      ? 'max-h-0 opacity-0 pointer-events-none'
+                      : 'max-h-3.5 opacity-100 mt-0.5'
+                  } ${isActive ? 'text-blue-700 font-bold' : 'text-slate-500'}`}>
                     Tiền sử
                   </span>
-                  {isActive && !isBottomNavCompact && (
-                    <span className="w-1 h-1 rounded-full bg-blue-600 mt-0.5 animate-pulse" />
-                  )}
                 </>
               )}
             </NavLink>
@@ -615,29 +603,24 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
               to="/benh-nhan/lich-hen"
               onClick={() => setIsProfileOpen(false)}
               className={({ isActive }) =>
-                `group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 ${isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
-                } ${isActive ? 'text-blue-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 font-medium'
+                `group relative flex-1 flex flex-col items-center justify-center rounded-xl transition-all duration-200 active:scale-95 focus:outline-none py-0.5 px-1 ${isActive ? 'text-blue-600 font-extrabold' : 'text-slate-500 hover:text-slate-800 font-medium'
                 }`
               }
             >
               {({ isActive }) => (
                 <>
                   <div
-                    className={`rounded-xl transition-all duration-200 ${isBottomNavCompact ? 'p-1' : 'p-1.5'
-                      } ${isActive ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30 -translate-y-0.5' : 'bg-transparent text-slate-500 group-hover:text-slate-800'
+                    className={`rounded-lg transition-all duration-200 p-1 ${isActive ? 'bg-blue-600 text-white shadow-xs shadow-blue-500/30' : 'bg-transparent text-slate-500 group-hover:text-slate-800'
                       }`}
                   >
-                    <CalendarDays className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
+                    <CalendarDays className="w-3.5 h-3.5 transition-all" />
                   </div>
-                  <span className={`text-[10px] tracking-tight transition-all duration-200 overflow-hidden ${isBottomNavCompact
-                    ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                    : 'max-h-4 opacity-100 mt-0.5'
-                    } ${isActive ? 'text-blue-700 font-black' : 'text-slate-500'}`}>
+                  <span className={`text-[10px] leading-tight tracking-tight transition-all duration-200 overflow-hidden ${isBottomNavCompact
+                    ? 'max-h-0 opacity-0 pointer-events-none'
+                    : 'max-h-3.5 opacity-100 mt-0.5'
+                    } ${isActive ? 'text-blue-700 font-bold' : 'text-slate-500'}`}>
                     Lịch khám
                   </span>
-                  {isActive && !isBottomNavCompact && (
-                    <span className="w-1 h-1 rounded-full bg-blue-600 mt-0.5 animate-pulse" />
-                  )}
                 </>
               )}
             </NavLink>
@@ -645,17 +628,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children }) =>
             <button
               type="button"
               onClick={() => setIsProfileOpen(true)}
-              className={`group relative flex-1 flex flex-col items-center justify-center rounded-2xl transition-all duration-200 active:scale-90 text-slate-500 hover:text-slate-800 font-medium cursor-pointer border-none bg-transparent ${isBottomNavCompact ? 'py-0.5 px-0.5' : 'py-1 px-1'
-                }`}
+              className="group relative flex-1 flex flex-col items-center justify-center rounded-xl transition-all duration-200 active:scale-95 text-slate-500 hover:text-slate-800 font-medium cursor-pointer border-none bg-transparent py-0.5 px-1"
             >
-              <div className={`rounded-xl bg-transparent text-slate-500 group-hover:text-slate-800 transition-all ${isBottomNavCompact ? 'p-1' : 'p-1.5'
-                }`}
-              >
-                <UserCheck className={`${isBottomNavCompact ? "w-3.5 h-3.5" : "w-4 h-4"} transition-all`} />
+              <div className="rounded-lg bg-transparent text-slate-500 group-hover:text-slate-800 transition-all p-1">
+                <UserCheck className="w-3.5 h-3.5 transition-all" />
               </div>
-              <span className={`text-[10px] tracking-tight text-slate-500 transition-all duration-200 overflow-hidden ${isBottomNavCompact
-                ? 'max-h-0 opacity-0 -mt-0.5 pointer-events-none'
-                : 'max-h-4 opacity-100 mt-0.5'
+              <span className={`text-[10px] leading-tight tracking-tight text-slate-500 transition-all duration-200 overflow-hidden ${isBottomNavCompact
+                ? 'max-h-0 opacity-0 pointer-events-none'
+                : 'max-h-3.5 opacity-100 mt-0.5'
                 }`}>
                 Tài khoản
               </span>
