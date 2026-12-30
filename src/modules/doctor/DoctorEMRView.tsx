@@ -850,10 +850,14 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
 
     setIsStartingAppointment(true);
     try {
+      let nextStatus: string = 'in_progress';
       if (encId) {
-        await clinicalExamService.startExamination(encId);
+        const res = await clinicalExamService.startExamination(encId);
+        if (res?.status) nextStatus = res.status;
         appointmentService.invalidateCache();
-        setCurrentAppointment((prev) => (prev ? { ...prev, status: 'in_progress' } : null));
+        if (nextStatus === 'in_progress') {
+          setCurrentAppointment((prev) => (prev ? { ...prev, status: 'in_progress' } : null));
+        }
       } else if (apptId) {
         const updatedAppt = await appointmentService.startAppointment(apptId).catch(() => null);
         if (updatedAppt) {
@@ -861,19 +865,19 @@ export const DoctorEMRView: React.FC<DoctorEMRViewProps> = ({
         }
       }
 
-      if (encId) applyQueueStatus(encId, 'in_progress');
-
-      // Cập nhật selectedEncounterDetail sang in_progress
-      setSelectedEncounterDetail((prev) => (prev ? { ...prev, status: 'in_progress' } : null));
-
-      // Cập nhật danh sách ca khám apiEncounters
-      setApiEncounters((prev) =>
-        prev.map((e) =>
-          (encId && e.encounterId === encId) || (apptId && e.appointmentId === apptId)
-            ? { ...e, status: 'in_progress' }
-            : e
-        )
-      );
+      if (encId && nextStatus === 'in_progress') {
+        applyQueueStatus(encId, 'in_progress');
+      } else {
+        // Đồng bộ đúng trạng thái thực tế backend trả về (tránh ép sang in_progress nếu ca đang awaiting_diagnostics...)
+        setSelectedEncounterDetail((prev) => (prev ? { ...prev, status: nextStatus } : null));
+        setApiEncounters((prev) =>
+          prev.map((e) =>
+            (encId && e.encounterId === encId) || (apptId && e.appointmentId === apptId)
+              ? { ...e, status: nextStatus }
+              : e
+          )
+        );
+      }
 
       // Tải lại tổng quan ca khám nếu có encounterId
       if (encId) {
