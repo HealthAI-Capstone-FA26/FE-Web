@@ -349,8 +349,9 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
     },
     {
       header: 'Thao Tác',
+      className: 'text-center',
       cell: (row) => (
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-center gap-1.5">
           {row.status === 'pending' && (
             <>
               {row.appointmentId && (
@@ -384,7 +385,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
                     className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl flex items-center gap-1 border-none cursor-pointer transition-colors shadow-xs"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    <span>{apptChannelById[row.appointmentId || ''] === 'online' ? 'QR chuyển khoản' : 'Thanh toán'}</span>
+                    <span>Thanh toán</span>
                   </button>
                 );
               })()}
@@ -399,7 +400,7 @@ export const ReceptionBillingView: React.FC<ReceptionBillingViewProps> = ({
             </>
           )}
           {(row.status === 'paid' || row.status === 'cancelled') && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-center gap-1.5">
               {row.appointmentId && (
                 <button
                   type="button"

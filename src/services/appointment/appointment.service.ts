@@ -214,6 +214,7 @@ export interface AppointmentItem {
   appointmentType?: 'standard' | 'follow_up' | string;
   sourceEncounterId?: string | null;
   status: 'pending' | 'confirmed' | 'checked_in' | 'in_progress' | 'completed' | 'cancelled' | 'no_show';
+  seatCounted?: boolean;
   patientId: string | null;
   suggestedPatientId?: string | null;
   doctorId?: string | null;

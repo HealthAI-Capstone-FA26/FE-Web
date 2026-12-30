@@ -87,25 +87,31 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
     onPaymentSuccessRef.current();
   };
 
-  // null = đang kiểm tra kênh đặt lịch
-  const [isOnline, setIsOnline] = useState<boolean | null>(null);
+  // null = đang kiểm tra hóa đơn có thuộc lịch online chưa giữ chỗ (bắt buộc PayOS) hay không
+  const [isOnlinePrepayOnly, setIsOnlinePrepayOnly] = useState<boolean | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setIsOnline(null);
+    setIsOnlinePrepayOnly(null);
     if (!isOpen || !invoice) return;
-    if (!invoice.appointmentId) {
-      setIsOnline(false);
+    // Hóa đơn xét nghiệm (tests) hoặc không gắn lịch hẹn luôn được thu tiền mặt tại quầy
+    if (!invoice.appointmentId || invoice.invoiceType === 'tests') {
+      setIsOnlinePrepayOnly(false);
       return;
     }
     appointmentService
       .getAppointmentById(invoice.appointmentId)
       .then((appt) => {
         if (cancelled) return;
-        setIsOnline(appt?.bookingChannel === 'online');
-        if (appt?.bookingChannel === 'online') setPaymentMethod('bank_transfer');
+        // Khớp với isAwaitingPrepay ở backend: chỉ chặn tiền mặt khi lịch online chưa giữ chỗ
+        const awaitingOnlinePrepay =
+          appt?.bookingChannel === 'online' &&
+          !appt?.seatCounted &&
+          (appt?.status === 'pending' || appt?.status === 'cancelled');
+        setIsOnlinePrepayOnly(awaitingOnlinePrepay);
+        if (awaitingOnlinePrepay) setPaymentMethod('bank_transfer');
       })
       .catch(() => {
-        if (!cancelled) setIsOnline(false); // server vẫn chặn tiền mặt với lịch online
+        if (!cancelled) setIsOnlinePrepayOnly(false); // server vẫn chặn tiền mặt với lịch online chưa giữ chỗ
       });
     return () => {
       cancelled = true;
@@ -205,7 +211,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
       // PayOS lỗi với bệnh nhân online: chuyển sang QR tĩnh, lễ tân đối chiếu rồi xác nhận
       const alreadyPaid = /đã (được )?thanh toán/i.test(err?.message || '');
       const staticQr =
-        isOnline && !alreadyPaid ? buildStaticQr(Number(invoice.totalAmount), invoice.invoiceCode) : null;
+        isOnlinePrepayOnly && !alreadyPaid ? buildStaticQr(Number(invoice.totalAmount), invoice.invoiceCode) : null;
       if (staticQr) {
         setBankTransferResult(staticQr);
         setPaymentStep('qr_waiting');
@@ -316,7 +322,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
           <button
             type="button"
             onClick={paymentMethod === 'cash' ? handleCreateCashPayment : handleCreateBankTransfer}
-            disabled={isProcessing || isOnline === null}
+            disabled={isProcessing || isOnlinePrepayOnly === null}
             className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl cursor-pointer border-none flex items-center gap-1.5 disabled:opacity-60 transition-colors shadow-xs"
           >
             {isProcessing ? (
@@ -374,7 +380,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
             }}
             className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer border-none transition-colors"
           >
-            {isOnline ? 'Quay lại' : 'Đổi sang tiền mặt'}
+            {isOnlinePrepayOnly ? 'Quay lại' : 'Đổi sang tiền mặt'}
           </button>
           <div className="flex items-center gap-2">
             {bankTransferResult?.type !== 'static' && (
@@ -561,7 +567,7 @@ export const ReceptionPaymentModal: React.FC<ReceptionPaymentModalProps> = ({
             <div className="space-y-2">
               <p className="font-extrabold text-slate-800">Phương thức thanh toán</p>
               <div className="grid grid-cols-2 gap-3">
-                {isOnline === false && (
+                {isOnlinePrepayOnly === false && (
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}
