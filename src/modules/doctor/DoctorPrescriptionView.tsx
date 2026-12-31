@@ -1140,14 +1140,14 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
             <div class="section-title">4. Chẩn đoán xác định (ICD-10) & Phác đồ tư vấn điều trị</div>
             <div class="box">
               <div style="font-size:14px;color:#1e3a8a;margin-bottom:6px;">
-                <strong>Chẩn đoán chính (ICD-10):</strong> [${currentPatient?.icd10Code || 'I10'}] ${currentPatient?.diagnosis || 'Đã xác lập chẩn đoán'}
+                <strong>Chẩn đoán chính:</strong> [${currentPatient?.icd10Code || 'I10'}] ${currentPatient?.diagnosis || 'Đã xác lập chẩn đoán'}
               </div>
               ${consultData?.conditionExplanation
         ? `<div><strong>Giải thích tình trạng bệnh:</strong> ${consultData.conditionExplanation}</div>`
         : ''
       }
               ${consultData?.treatmentPlan
-        ? `<div><strong>Hướng xử trí & Phác đồ điều trị:</strong> ${consultData.treatmentPlan}</div>`
+        ? `<div><strong>Hướng xử lý & Phác đồ điều trị:</strong> ${consultData.treatmentPlan}</div>`
         : ''
       }
               ${consultData?.lifestyleAdvice
@@ -1301,30 +1301,10 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
     }
   };
 
-  // Gọi ca khám tiếp theo từ hàng đợi
-  const handleNextPatient = () => {
-    const nextCandidate =
-      apiEncounters.find((e) => e.encounterId !== activeEncounterId && e.status === 'awaiting_review') ||
-      apiEncounters.find(
-        (e) =>
-          e.encounterId !== activeEncounterId &&
-          (!e.status || e.status === 'waiting_for_doctor' || e.status === 'pending')
-      ) ||
-      apiEncounters.find((e) => e.encounterId !== activeEncounterId && e.status !== 'finished' && e.status !== 'completed');
-
+  // Quay về danh sách chờ khám để bác sĩ chủ động gọi số / bắt đầu ca tiếp theo
+  const handleBackToQueue = () => {
     setCompletionModal(null);
-
-    if (nextCandidate) {
-      setSelectedPatientId(nextCandidate.encounterId);
-      localStorage.setItem('doctor_selected_patient_id', nextCandidate.encounterId);
-      if (nextCandidate.status === 'awaiting_review') {
-        navigateTab('diagnosis');
-      } else {
-        navigateTab('emr');
-      }
-    } else {
-      showToast('info', 'Đã hết ca khám chờ trong hàng đợi!');
-    }
+    navigateTab('patient-queue');
   };
 
   const isPrescriptionSigned = currentPrescription?.status === 'signed';
@@ -2683,10 +2663,10 @@ export const DoctorPrescriptionView: React.FC<DoctorPrescriptionViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleNextPatient}
+              onClick={handleBackToQueue}
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl flex items-center gap-2 cursor-pointer border-none shadow-md"
             >
-              <span>Gọi khám ca tiếp theo</span>
+              <span>Về danh sách chờ khám</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
