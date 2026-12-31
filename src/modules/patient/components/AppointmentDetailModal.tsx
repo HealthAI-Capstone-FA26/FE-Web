@@ -789,19 +789,19 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
                           <div className="bg-white p-3 rounded-xl border border-emerald-100 space-y-1.5">
                             <div className="font-bold text-slate-800">Tư vấn & Phác đồ điều trị</div>
                             <p className="text-slate-700">
-                              <strong>Giải thích tình trạng:</strong> {visitSummary.encounter.treatmentConsultation.conditionExplanation}
+                              <strong>Giải thích tình trạng bệnh:</strong> {visitSummary.encounter.treatmentConsultation.conditionExplanation}
                             </p>
                             <p className="text-slate-700">
-                              <strong>Kế hoạch điều trị:</strong> {visitSummary.encounter.treatmentConsultation.treatmentPlan}
+                              <strong>Hướng xử lý & Phác đồ điều trị:</strong> {visitSummary.encounter.treatmentConsultation.treatmentPlan}
                             </p>
                             {visitSummary.encounter.treatmentConsultation.lifestyleAdvice && (
-                              <p className="text-slate-600 text-[11px]">
-                                <strong>Lời dặn sinh hoạt:</strong> {visitSummary.encounter.treatmentConsultation.lifestyleAdvice}
+                              <p className="text-slate-700">
+                                <strong>Tư vấn lối sống & vận động:</strong> {visitSummary.encounter.treatmentConsultation.lifestyleAdvice}
                               </p>
                             )}
                             {visitSummary.encounter.treatmentConsultation.nutritionAdvice && (
-                              <p className="text-slate-600 text-[11px]">
-                                <strong>Dinh dưỡng:</strong> {visitSummary.encounter.treatmentConsultation.nutritionAdvice}
+                              <p className="text-slate-700">
+                                <strong>Tư vấn chế độ dinh dưỡng:</strong> {visitSummary.encounter.treatmentConsultation.nutritionAdvice}
                               </p>
                             )}
                           </div>
